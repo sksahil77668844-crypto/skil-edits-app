@@ -218,7 +218,7 @@ nav button.on{color:#f43f4e}
 <h1>Messages</h1>
 <p class="sub" id="convCount" style="margin-bottom:22px"></p>
 <div id="convList"></div>
-<p class="small">Chat is currently in preview on this device. Full messaging will be available soon.</p>
+<p class="small" id="cloudNote"></p>
 </div>
 
 <div id="tab-services" class="hidden">
@@ -268,14 +268,16 @@ nav button.on{color:#f43f4e}
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
 const firebaseConfig={apiKey:"AIzaSyCOgW5gos-JLX3MR5dL_FLBkg_iaQviMNI",authDomain:"skil-edits.firebaseapp.com",projectId:"skil-edits",storageBucket:"skil-edits.firebasestorage.app",messagingSenderId:"813113104620",appId:"1:813113104620:web:ab9c345e6bd200aa09adc9",measurementId:"G-WXTGF697LT"};
 const $=id=>document.getElementById(id);
-let fbAuth=null;
+let fbAuth=null,fbDb=null,cloudReady=false,cloudUnsubs=[],chatUnsubs={};
 try{
  if(typeof firebase==="undefined"||!firebase.auth)throw new Error("firebase-load-failed");
  firebase.initializeApp(firebaseConfig);
  fbAuth=firebase.auth();
+ try{fbDb=firebase.firestore()}catch(e){fbDb=null}
 }catch(e){fbAuth=null}
 const SKILLS=["Color Grading","Sound Design","Subtitles & Captions","Transitions","VFX","Thumbnails","Storyboarding","Motion Tracking","Green Screen","Audio Mixing","Intro & Outro","Speed Ramping"];
 const SOFTWARE=["Premiere Pro","After Effects","DaVinci Resolve","CapCut","Blender","Final Cut Pro","Filmora","Photoshop","Audition","Cinema 4D"];
@@ -299,7 +301,7 @@ function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";set
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function chooseRole(r){role=r;$("roleClient").classList.toggle("sel",r==="client");$("roleEditor").classList.toggle("sel",r==="editor");$("roleContinue").disabled=false}
 function showRolePage(){role="";$("loginPage").classList.add("hidden");$("appPage").classList.add("hidden");$("bottomNav").classList.add("hidden");$("rolePage").classList.remove("hidden");$("roleClient").classList.remove("sel");$("roleEditor").classList.remove("sel");$("roleContinue").disabled=true;window.scrollTo(0,0)}
-function confirmRole(){if(!role||!user)return;user.role=role;store.set("role_"+user.uid,role);store.set("user",user);loadMyPackages();enterApp();toast("Welcome, "+user.name+" 👋")}
+function confirmRole(){if(!role||!user)return;user.role=role;store.set("role_"+user.uid,role);store.set("user",user);loadMyPackages();enterApp();syncOwnToCloud();toast("Welcome, "+user.name+" 👋")}
 function loadMyPackages(){if(!user)return;if(user.role==="editor"){const own=store.get("packages_"+user.uid,null);packages=own!==null?own:store.get("packages",[]);store.set("packages_"+user.uid,packages);store.set("packages",packages)}else{packages=[]}}
 let authMode="signup";
 function setAuthMode(m){authMode=m;$("authErr").style.display="none";$("authOk").style.display="none";$("authStatus").style.display="none";
@@ -369,7 +371,7 @@ async function login(){
  }catch(e){authError(fbErr(e))}
  setBusy(false);
 }
-async function logout(){try{if(fbAuth)await fbAuth.signOut()}catch(e){}store.set("user",null);user=null;location.reload()}
+async function logout(){stopCloud();try{if(fbAuth)await fbAuth.signOut()}catch(e){}store.set("user",null);user=null;location.reload()}
 function downloadMyData(){
  const data={exportedAt:new Date().toISOString(),account:user,profile:profile,packages:packages,requests:requests,orders:store.get("orders",[]),messages:chats,chatMeta:chatMeta,favourites:favs,portfolio:works};
  const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
@@ -385,6 +387,7 @@ async function deleteMyAccount(){
  if(!confirm("Are you sure? Tap OK to delete your account."))return;
  const btn=$("deleteAccountBtn");if(btn){btn.disabled=true;btn.textContent="Deleting..."}
  try{
+  if(fbDb&&user){try{await fbDb.collection("editors").doc(user.uid).delete()}catch(e){}try{await fbDb.collection("users").doc(user.uid).delete()}catch(e){}}
   const fbUser=fbAuth?fbAuth.currentUser:null;
   if(fbUser){
    try{await fbUser.delete()}
@@ -428,6 +431,90 @@ function onFbUser(fbUser){
 }
 if(fbAuth){fbAuth.onAuthStateChanged(onFbUser)}else{authError("Please check your internet connection and reload the page.")}
 window.addEventListener("error",function(ev){const lp=$("loginPage");if(lp&&!lp.classList.contains("hidden")&&$("authErr").style.display!=="block")authError("Something went wrong. Please check your internet connection and try again.")});
+
+/* ===== Firestore shared data =====
+   editors/{uid}  : public editor directory (profile + packages). Client yahan kabhi nahi.
+   users/{uid}    : private apna profile/role (sirf khud padh sakta hai, rules se).
+   chats/{clientId_editorId} + messages subcollection: sirf client shuru karta hai.
+   orders/{id}    : clientId + editorId dono ko dikhta hai.
+   Firestore on na ho to app local mode mein chalta rehta hai. */
+function cloudNote(t){const e=$("cloudNote");if(e)e.textContent=t||""}
+function cloudFail(e){cloudReady=false;cloudNote("Online sync is not active yet. Your data is saved on this device for now.");console.warn("Firestore:",e&&e.code||e)}
+function stopCloud(){cloudUnsubs.forEach(u=>{try{u()}catch(e){}});cloudUnsubs=[];Object.values(chatUnsubs).forEach(u=>{try{u()}catch(e){}});chatUnsubs={}}
+function publicEditorDoc(){
+ return{role:"editor",uid:user.uid,name:profile.fullName||user.name||"Editor",username:profile.username||"",
+ photo:profile.photo||"",cat:profile.spec||"",about:profile.bio||"",price:profile.price||"",
+ available:!!profile.available,skills:profile.skills||[],software:profile.software||[],
+ exp:profile.exp||"",packages:packages||[],updatedAt:Date.now()};
+}
+async function syncOwnToCloud(){
+ if(!fbDb||!user||!profile)return;
+ try{
+  await fbDb.collection("users").doc(user.uid).set({role:user.role||"",profile:profile,packages:user.role==="editor"?packages:[],updatedAt:Date.now()},{merge:true});
+  if(user.role==="editor")await fbDb.collection("editors").doc(user.uid).set(publicEditorDoc());
+  else if(user.role==="client")await fbDb.collection("editors").doc(user.uid).delete().catch(()=>{});
+  cloudReady=true;cloudNote("");
+ }catch(e){cloudFail(e)}
+}
+function startCloud(){
+ stopCloud();
+ if(!fbDb||!user)return;
+ /* Public editor directory - dusre phone ke editors/packages */
+ cloudUnsubs.push(fbDb.collection("editors").onSnapshot(snap=>{
+  sharedEditors=snap.docs.map(d=>{const x=d.data();return{...x,id:d.id,uid:d.id,role:"editor"}}).filter(e=>e.role==="editor");
+  cloudReady=true;cloudNote("");
+  if(!$("tab-discover").classList.contains("hidden"))renderDiscover();
+  if(!$("tab-home").classList.contains("hidden"))renderHome();
+ },cloudFail));
+ /* Apna private profile cloud se wapas (dusra phone login) */
+ fbDb.collection("users").doc(user.uid).get().then(doc=>{
+  if(doc.exists){const x=doc.data();
+   if(x.profile&&(!profile||!profile.bio&&!profile.username)){profile={...profile,...x.profile};store.set("profile_"+user.uid,profile);store.set("profile",profile)}
+   if(x.role&&!user.role){user.role=x.role;store.set("role_"+user.uid,x.role);store.set("user",user)}
+  }
+  syncOwnToCloud();
+ }).catch(cloudFail);
+ /* Orders: client ko apne, editor ko apne naam ke */
+ const field=user.role==="editor"?"editorId":"clientId";
+ if(user.role)cloudUnsubs.push(fbDb.collection("orders").where(field,"==",user.uid).onSnapshot(snap=>{
+  const cloud=snap.docs.map(d=>({id:d.id,...d.data()}));
+  const localOnly=requests.filter(r=>!r.id);
+  requests=[...cloud,...localOnly].sort((a,b)=>(b.at||0)-(a.at||0));
+  store.set("requests",requests);
+  if(!$("tab-home").classList.contains("hidden"))renderHome();
+  if(!$("tab-orders").classList.contains("hidden"))renderOrders();
+ },cloudFail));
+ /* Chats jahan main client ya editor hoon */
+ if(user.role)cloudUnsubs.push(fbDb.collection("chats").where(field,"==",user.uid).onSnapshot(snap=>{
+  snap.docs.forEach(d=>{
+   const m=d.data();if(m.initiatedByRole!=="client")return;
+   chatMeta[d.id]={...chatMeta[d.id],...m};store.set("chatMeta",chatMeta);
+   if(!chatUnsubs[d.id])chatUnsubs[d.id]=fbDb.collection("chats").doc(d.id).collection("messages").orderBy("at").onSnapshot(ms=>{
+    chats[d.id]=ms.docs.map(x=>x.data());store.set("chats",chats);
+    if(chatId===d.id&&$("chatBody"))paintChat();
+    if(!$("tab-messages").classList.contains("hidden"))renderMessages();
+   },cloudFail);
+  });
+  if(!$("tab-messages").classList.contains("hidden"))renderMessages();
+ },cloudFail));
+}
+async function cloudCreateOrder(req){
+ if(!fbDb)return null;
+ try{const ref=await fbDb.collection("orders").add(req);cloudReady=true;return ref.id}catch(e){cloudFail(e);return null}
+}
+async function cloudUpdateOrder(req,status){
+ if(!fbDb||!req||!req.id)return;
+ try{await fbDb.collection("orders").doc(req.id).update({status:status,updatedAt:Date.now()})}catch(e){cloudFail(e)}
+}
+function cloudEnsureThread(tid){
+ if(!fbDb||!chatMeta[tid])return;
+ fbDb.collection("chats").doc(tid).set(chatMeta[tid],{merge:true}).catch(cloudFail);
+}
+function cloudPushMsg(tid,msg){
+ if(!fbDb)return;
+ cloudEnsureThread(tid);
+ fbDb.collection("chats").doc(tid).collection("messages").add(msg).catch(cloudFail);
+}
 function enterApp(){
  $("loginPage").classList.add("hidden");$("rolePage").classList.add("hidden");$("appPage").classList.remove("hidden");$("bottomNav").classList.remove("hidden");
  const svcBtn=document.querySelector('nav button[data-tab="services"]');
@@ -439,7 +526,7 @@ function enterApp(){
  $("discoverTitle").textContent=isClient?"Explore":"Discover";
  document.querySelector(".nav-in").style.gridTemplateColumns="repeat(5,1fr)";
  $("filterSkill").innerHTML='<option value="">All skills & software</option>'+[...SKILLS,...SOFTWARE].map(s=>`<option>${s}</option>`).join("");
- renderCats();showTab("home");
+ renderCats();showTab("home");startCloud();
 }
 function showTab(t){
  if(t==="services"&&user&&user.role==="client")t="orders";
@@ -535,7 +622,7 @@ function renderHome(){
   const eds=discoverEditors();$("homeBody").innerHTML="<h2>Editors</h2>"+(eds.length?eds.map(editorCardHTML).join(""):'<div class="empty"><div class="ic">▦</div><h3>No editors yet</h3><p>Editors will appear here once they join.</p></div>');
  }
 }
-function setReq(i,s){requests[i].status=s;store.set("requests",requests);renderHome();toast("Status: "+s)}
+function setReq(i,s){requests[i].status=s;store.set("requests",requests);cloudUpdateOrder(requests[i],s);renderHome();toast("Status: "+s)}
 function editorCardHTML(e){
  const fav=favs.includes(e.id);
  const own=!!(user&&e.id===user.uid);
@@ -594,8 +681,9 @@ function hirePkg(edId,i){
  if(edId===user.uid)return toast("You cannot hire your own package.");
  const e=findEditor(edId);if(!e||e.role!=="editor")return;
  const p=e.packages[i];if(!p)return;
- requests.unshift({from:profile.fullName||user.name,clientId:user.uid,clientUsername:profile.username||"",to:e.name,editorId:e.id,pkg:p.name,price:p.price,status:"pending",at:Date.now()});
- store.set("requests",requests);
+ const req={from:profile.fullName||user.name,clientId:user.uid,clientUsername:profile.username||"",to:e.name,editorId:e.id,pkg:p.name,price:p.price,status:"pending",at:Date.now()};
+ requests.unshift(req);store.set("requests",requests);
+ cloudCreateOrder(req).then(id=>{if(id){req.id=id;store.set("requests",requests)}});
  const tid=ensureClientThread(e);
  if(tid)pushMsg(tid,`Hi! I would like to hire your "${p.name}" package (₹${p.price}). ${p.included}`);
  closeSheet();toast("Request sent ✅ The editor has been notified.");
@@ -606,7 +694,7 @@ function renderPackages(){
  <button class="btn danger" onclick="delPackage(${i})">🗑 Delete</button></div>`)).join("")
  :'<div class="empty"><div class="ic">▤</div><h3>No packages yet</h3><p>Create your first package, for example<br>Basic ₹199, Standard ₹499, Premium ₹999.</p></div>';
 }
-function delPackage(i){packages.splice(i,1);store.set("packages",packages);if(user)store.set("packages_"+user.uid,packages);renderPackages();toast("Package deleted.")}
+function delPackage(i){packages.splice(i,1);store.set("packages",packages);if(user)store.set("packages_"+user.uid,packages);renderPackages();syncOwnToCloud();toast("Package deleted.")}
 function openPackage(i){
  editPkgIdx=(typeof i==="number")?i:-1;
  const p=editPkgIdx>=0?packages[editPkgIdx]:{name:"",price:"",included:"",days:3,revisions:1};
@@ -631,7 +719,7 @@ function savePackage(){
  if(!included)return toast("Please describe what is included in this package.");
  const p={name,price,included,days:+$("pkgDays").value||3,revisions:+$("pkgRev").value||0};
  if(editPkgIdx>=0)packages[editPkgIdx]=p;else packages.unshift(p);
- store.set("packages",packages);if(user)store.set("packages_"+user.uid,packages);closeSheet();showTab("services");toast("Package published successfully 🎉");
+ store.set("packages",packages);if(user)store.set("packages_"+user.uid,packages);closeSheet();showTab("services");syncOwnToCloud();toast("Package published successfully 🎉");
 }
 function threadIdFor(clientId,editorId){return clientId+"__"+editorId}
 function clientIdLine(m){
@@ -650,6 +738,7 @@ function ensureClientThread(e){
  if(!chatMeta[tid])chatMeta[tid]={...identity,editorId:e.id,editorName:e.name,editorUsername:e.username||"",initiatedByRole:"client",initiatedByUid:user.uid,createdAt:Date.now()};
  else Object.assign(chatMeta[tid],identity,{editorName:e.name,editorUsername:e.username||""});
  store.set("chatMeta",chatMeta);
+ cloudEnsureThread(tid);
  if(!chats[tid])chats[tid]=[];
  return tid;
 }
@@ -662,8 +751,8 @@ function canAccessThread(tid){
 function pushMsg(tid,text){
  if(!canAccessThread(tid))return false;
  if(!chats[tid])chats[tid]=[];
- chats[tid].push({from:user.uid,fromRole:user.role,text:text,at:Date.now()});
- store.set("chats",chats);
+ const msg={from:user.uid,fromRole:user.role,text:text,at:Date.now()};
+ chats[tid].push(msg);store.set("chats",chats);cloudPushMsg(tid,msg);
  return true;
 }
 function renderMessages(){
@@ -736,8 +825,8 @@ function renderProfile(){
  <button class="btn danger" style="padding:11px" onclick="delWork(${i})">Delete</button></div>`}).join("")
  :'<p class="sub" style="margin-bottom:16px">No portfolio work added yet.</p>';
 }
-function changeDP(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{const c=document.createElement("canvas");const m=Math.min(1,400/Math.max(img.width,img.height));c.width=img.width*m;c.height=img.height*m;c.getContext("2d").drawImage(img,0,0,c.width,c.height);profile.photo=c.toDataURL("image/jpeg",.85);try{store.set("profile",profile);if(user&&user.uid)store.set("profile_"+user.uid,profile)}catch(e){}renderProfile();toast("Profile photo updated ✅")};img.src=r.result};r.readAsDataURL(f)}
-function toggleAvailable(){profile.available=!profile.available;store.set("profile",profile);if(user&&user.uid)store.set("profile_"+user.uid,profile);renderProfile()}
+function changeDP(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{const c=document.createElement("canvas");const m=Math.min(1,400/Math.max(img.width,img.height));c.width=img.width*m;c.height=img.height*m;c.getContext("2d").drawImage(img,0,0,c.width,c.height);profile.photo=c.toDataURL("image/jpeg",.85);try{store.set("profile",profile);if(user&&user.uid)store.set("profile_"+user.uid,profile)}catch(e){}renderProfile();syncOwnToCloud();toast("Profile photo updated ✅")};img.src=r.result};r.readAsDataURL(f)}
+function toggleAvailable(){profile.available=!profile.available;store.set("profile",profile);if(user&&user.uid)store.set("profile_"+user.uid,profile);renderProfile();syncOwnToCloud()}
 let sessionMedia={},pendingWorkFile=null;
 function openWork(){pendingWorkFile=null;
  openSheet(`<h2>Add portfolio work</h2><label>Title</label><input id="workTitle" placeholder="Your portfolio name">
@@ -778,7 +867,7 @@ function saveProfile(){
  profile={...profile,fullName:$("pfName").value.trim(),username:$("pfUser").value.trim(),bio:$("pfBio").value.trim()};
  if(user.role==="editor")profile={...profile,spec:$("pfSpec").value,exp:$("pfExp").value.trim(),
  price:$("pfPrice").value?+$("pfPrice").value:"",skills:[...pickSkills],software:[...pickSoftware]};
- store.set("profile",profile);if(user&&user.uid)store.set("profile_"+user.uid,profile);closeSheet();renderProfile();toast("Profile saved successfully ✅");
+ store.set("profile",profile);if(user&&user.uid)store.set("profile_"+user.uid,profile);closeSheet();renderProfile();syncOwnToCloud();toast("Profile saved successfully ✅");
 }
 function openSheet(html){$("sheetRoot").innerHTML=`<div class="sheet-bg" onclick="if(event.target===this)closeSheet()"><div class="sheet">${html}</div></div>`}
 function closeSheet(){$("sheetRoot").innerHTML=""}

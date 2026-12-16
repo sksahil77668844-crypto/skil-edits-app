@@ -1,0 +1,77 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // Public editor directory: profile + packages.
+    // Sirf editor apna doc likh sakta hai; client ka doc yahan ban hi nahi sakta
+    // kyunki app client ke liye editors doc delete karta hai aur role check hai.
+    match /editors/{uid} {
+      allow read: if signedIn();
+      allow create, update: if isSelf(uid)
+        && request.resource.data.role == 'editor'
+        && request.resource.data.uid == uid;
+      allow delete: if isSelf(uid);
+    }
+
+    // Private apna profile/role: sirf khud.
+    match /users/{uid} {
+      allow read, write: if isSelf(uid);
+    }
+
+    // Chat: sirf client shuru kar sakta hai (initiatedByRole == 'client',
+    // initiatedByUid == clientId == apni uid). Editor sirf reply kar sakta hai.
+    match /chats/{chatId} {
+      allow read: if signedIn()
+        && (resource.data.clientId == request.auth.uid
+            || resource.data.editorId == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.initiatedByRole == 'client'
+        && request.resource.data.initiatedByUid == request.auth.uid
+        && request.resource.data.clientId == request.auth.uid
+        && request.resource.data.editorId != request.auth.uid;
+      allow update: if signedIn()
+        && (resource.data.clientId == request.auth.uid
+            || resource.data.editorId == request.auth.uid)
+        && request.resource.data.clientId == resource.data.clientId
+        && request.resource.data.editorId == resource.data.editorId
+        && request.resource.data.initiatedByRole == 'client';
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if signedIn()
+          && (get(/databases/$(database)/documents/chats/$(chatId)).data.clientId == request.auth.uid
+              || get(/databases/$(database)/documents/chats/$(chatId)).data.editorId == request.auth.uid);
+        allow create: if signedIn()
+          && request.resource.data.from == request.auth.uid
+          && (get(/databases/$(database)/documents/chats/$(chatId)).data.clientId == request.auth.uid
+              || get(/databases/$(database)/documents/chats/$(chatId)).data.editorId == request.auth.uid);
+        allow update, delete: if false;
+      }
+    }
+
+    // Orders: client banata hai, client/editor dono dekhte hain,
+    // status editor badalta hai (client cancel kar sakta hai).
+    match /orders/{orderId} {
+      allow read: if signedIn()
+        && (resource.data.clientId == request.auth.uid
+            || resource.data.editorId == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.clientId == request.auth.uid
+        && request.resource.data.editorId != request.auth.uid
+        && request.resource.data.status == 'pending';
+      allow update: if signedIn()
+        && (resource.data.editorId == request.auth.uid
+            || resource.data.clientId == request.auth.uid)
+        && request.resource.data.clientId == resource.data.clientId
+        && request.resource.data.editorId == resource.data.editorId;
+      allow delete: if false;
+    }
+  }
+}
