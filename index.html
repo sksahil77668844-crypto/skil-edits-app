@@ -587,8 +587,8 @@ function allEditors(){
  });
  return[...map.values()];
 }
-/* Explore/Discover: client ko saare editors/packages; editor ko dusre editors ke saath apna profile/package bhi. */
-function discoverEditors(){return allEditors()}
+/* Explore/Discover: sirf dusre editors/packages; apna khud ka card kabhi nahi. */
+function discoverEditors(){return allEditors().filter(e=>!user||e.id!==user.uid)}
 function otherEditors(){return allEditors().filter(e=>!user||e.id!==user.uid)}
 function avatarHTML(e){return e.photo?`<div class="avatar"><img src="${e.photo}" alt=""></div>`:e.logo?`<div class="avatar">📷</div>`:`<div class="avatar">${esc(e.name.trim()[0]||"E")}</div>`}
 function renderHome(){
