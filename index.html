@@ -202,7 +202,7 @@ nav button.on{color:#f43f4e}
 </div>
 
 <div id="tab-discover" class="hidden">
-<h1>Discover</h1>
+<h1 id="discoverTitle">Discover</h1>
 <p class="sub" style="margin-bottom:20px">Find editors, view packages, and contact them directly.</p>
 <input id="searchBox" placeholder="Search editors by name" oninput="renderDiscover()" style="margin-bottom:14px">
 <select id="filterSkill" onchange="renderDiscover()" style="margin-bottom:14px"></select>
@@ -227,6 +227,12 @@ nav button.on{color:#f43f4e}
 <div id="pkgList" style="margin-top:24px"></div>
 </div>
 
+<div id="tab-orders" class="hidden">
+<h1>Orders</h1>
+<p class="sub" style="margin-bottom:20px">Your video editing orders will appear here.</p>
+<div id="orderList"></div>
+</div>
+
 <div id="tab-profile" class="hidden">
 <div id="profileBody"></div>
 <div class="port-head" id="portHead"><h2>Portfolio</h2><button class="btn" onclick="openWork()">+ Add work</button></div>
@@ -240,9 +246,10 @@ nav button.on{color:#f43f4e}
 
 <nav id="bottomNav" class="hidden"><div class="nav-in">
 <button data-tab="home" class="on" onclick="showTab('home')"><span class="ni">⌂</span>Home</button>
-<button data-tab="discover" onclick="showTab('discover')"><span class="ni">◎</span>Discover</button>
+<button data-tab="discover" onclick="showTab('discover')"><span class="ni" id="discoverIcon">◎</span><span id="discoverLabel">Discover</span></button>
 <button data-tab="messages" onclick="showTab('messages')"><span class="ni">💬</span>Messages</button>
 <button data-tab="services" onclick="showTab('services')"><span class="ni">▤</span>Services</button>
+<button data-tab="orders" onclick="showTab('orders')" style="display:none"><span class="ni">⬡</span>Orders</button>
 <button data-tab="profile" onclick="showTab('profile')"><span class="ni">👤</span>Profile</button>
 </div></nav>
 
@@ -369,18 +376,30 @@ window.addEventListener("error",function(ev){const lp=$("loginPage");if(lp&&!lp.
 function enterApp(){
  $("loginPage").classList.add("hidden");$("rolePage").classList.add("hidden");$("appPage").classList.remove("hidden");$("bottomNav").classList.remove("hidden");
  const svcBtn=document.querySelector('nav button[data-tab="services"]');
+ const ordBtn=document.querySelector('nav button[data-tab="orders"]');
  const isClient=user&&user.role==="client";
  if(svcBtn)svcBtn.style.display=isClient?"none":"";
- document.querySelector(".nav-in").style.gridTemplateColumns=isClient?"repeat(4,1fr)":"repeat(5,1fr)";
+ if(ordBtn)ordBtn.style.display=isClient?"":"none";
+ $("discoverLabel").textContent=isClient?"Explore":"Discover";
+ $("discoverIcon").textContent=isClient?"🧭":"◎";
+ $("discoverTitle").textContent=isClient?"Explore":"Discover";
+ document.querySelector(".nav-in").style.gridTemplateColumns="repeat(5,1fr)";
  $("filterSkill").innerHTML='<option value="">All skills & software</option>'+[...SKILLS,...SOFTWARE].map(s=>`<option>${s}</option>`).join("");
  renderCats();showTab("home");
 }
 function showTab(t){
- if(t==="services"&&user&&user.role==="client")t="home";
- ["home","discover","messages","services","profile"].forEach(x=>$("tab-"+x).classList.toggle("hidden",x!==t));
+ if(t==="services"&&user&&user.role==="client")t="orders";
+ if(t==="orders"&&user&&user.role!=="client")t="home";
+ ["home","discover","messages","services","orders","profile"].forEach(x=>$("tab-"+x).classList.toggle("hidden",x!==t));
  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.tab===t));
  window.scrollTo(0,0);
- if(t==="home")renderHome();if(t==="discover")renderDiscover();if(t==="messages")renderMessages();if(t==="services")renderPackages();if(t==="profile")renderProfile();
+ if(t==="home")renderHome();if(t==="discover")renderDiscover();if(t==="messages")renderMessages();if(t==="services")renderPackages();if(t==="orders")renderOrders();if(t==="profile")renderProfile();
+}
+function renderOrders(){
+ $("orderList").innerHTML=requests.length?requests.map(r=>`
+  <div class="req"><b>${esc(r.pkg||"Video editing order")}</b> <b style="color:#f43f4e">₹${r.price||0}</b>
+  <p>Status: ${esc(r.status||"pending")}</p></div>`).join(""):
+  `<div class="empty"><div class="ic"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg></div><h3>No orders yet</h3><p>Your orders will appear here.</p></div>`;
 }
 function myEditorCard(){
  return{id:"me",name:profile.fullName||(user?user.name:""),photo:profile.photo||"",cat:profile.spec,rating:0,reviews:0,about:profile.bio,price:profile.price,available:profile.available,skills:profile.skills,software:profile.software,packages:packages,logo:true};
