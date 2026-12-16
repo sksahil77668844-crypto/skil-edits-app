@@ -190,6 +190,8 @@ nav button.on{color:#f43f4e}
 .eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:0;color:#a3a3a3;font-size:19px;cursor:pointer;padding:8px}
 .auth-switch{text-align:center;color:#a3a3a3;margin-top:18px;font-size:15px}
 .auth-switch a{color:#f43f4e;font-weight:800;text-decoration:none;cursor:pointer}
+.forgot-row{text-align:right;margin-top:10px;font-size:14.5px}
+.forgot-row a{color:#f43f4e;font-weight:700;text-decoration:none;cursor:pointer}
 
 /* ROLE CHOOSE PAGE */
 #rolePage{min-height:calc(100vh - 32px);display:flex;flex-direction:column;justify-content:center;padding:28px 4px 20px;position:relative}
@@ -230,6 +232,7 @@ nav button.on{color:#f43f4e}
 <label>Password</label>
 <div class="passwrap"><input id="loginPass" type="password" placeholder="Enter 6 digit password" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()"><button class="eye" onclick="togglePass()" aria-label="Show password">👁</button></div>
 <p class="small" style="margin-top:7px">This is your SKIL Edits password. Do not use your Gmail password.</p>
+<p class="forgot-row hidden" id="forgotRow"><a onclick="forgotPassword()">Forgot password?</a></p>
 <div class="auth-err" id="authStatus" style="background:#0b1e3a;border-color:#1d4ed8;color:#93c5fd;font-weight:700"></div><div class="auth-err" id="authErr" role="alert"></div><div class="auth-err" id="authOk" style="background:#0b241a;border-color:#14532d;color:#34d399"></div>
 <button class="btn" id="authBtn" onclick="login()">Sign up</button>
 <p class="auth-switch" id="authSwitch">Already have an account? <a onclick="setAuthMode('login')">Log in</a></p>
@@ -362,6 +365,7 @@ function loadMyPackages(){if(!user)return;if(user.role==="editor"){const own=sto
 let authMode="signup";
 function setAuthMode(m){authMode=m;$("authErr").style.display="none";$("authOk").style.display="none";$("authStatus").style.display="none";
  $("signupExtra").classList.toggle("hidden",m==="login");
+ $("forgotRow").classList.toggle("hidden",m!=="login");
  $("authTitle").textContent=m==="login"?"Welcome back":"Create account";
  $("authSub").textContent=m==="login"?"Log in to SKIL Edits.":"Join SKIL Edits in seconds.";
  $("authBtn").textContent=m==="login"?"Log in":"Sign up";
@@ -397,6 +401,21 @@ async function googleLogin(){
  try{await fbAuth.signInWithPopup(new firebase.auth.GoogleAuthProvider())}
  catch(e){authError(fbErr(e))}
  finally{setBusy(false)}
+}
+async function forgotPassword(){
+ const email=$("loginEmail").value.trim().toLowerCase();
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)){$("loginEmail").focus();return authError("Please enter your email above, then tap Forgot password.")}
+ if(!fbReady())return;
+ setBusy(true);
+ try{
+  await fbAuth.sendPasswordResetEmail(email);
+  authOk("Password reset link sent to your email. Please check your inbox and spam folder, set a new password, then log in.");
+ }catch(e){
+  const c=e&&e.code||"";
+  if(c.includes("user-not-found"))authError("No account found with this email. Please check the email or sign up.");
+  else authError(fbErr(e));
+ }
+ setBusy(false);
 }
 async function login(){
  if(authMode==="signup"&&!$("termsBox").checked)return authError("Please accept the Terms above before creating your account.");
