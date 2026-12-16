@@ -560,7 +560,7 @@ function startCloud(){
    const m=d.data();if(m.initiatedByRole!=="client")return;
    chatMeta[d.id]={...chatMeta[d.id],...m};store.set("chatMeta",chatMeta);
    if(!chatUnsubs[d.id])chatUnsubs[d.id]=fbDb.collection("chats").doc(d.id).collection("messages").orderBy("at").onSnapshot(ms=>{
-    chats[d.id]=ms.docs.map(x=>({...x.data(),_id:x.id}));(chats[d.id]||[]).forEach(m=>handleCallSignal(d.id,m));try{store.set("chats",chats)}catch(e){}
+    chats[d.id]=ms.docs.map(x=>({...x.data(),_id:x.id}));[...(chats[d.id]||[])].sort((a,b)=>((a.at||0)-(b.at||0))||(signalOrder(a)-signalOrder(b))).forEach(m=>handleCallSignal(d.id,m));try{store.set("chats",chats)}catch(e){}
     if(chatId===d.id&&$("chatBody"))paintChat();
     if(!$("tab-messages").classList.contains("hidden"))renderMessages();
    },cloudFail);
@@ -577,12 +577,12 @@ async function cloudUpdateOrder(req,status){
  try{await fbDb.collection("orders").doc(req.id).update({status:status,updatedAt:Date.now()})}catch(e){cloudFail(e)}
 }
 function cloudEnsureThread(tid){
- if(!fbDb||!chatMeta[tid])return;
- fbDb.collection("chats").doc(tid).set(chatMeta[tid],{merge:true}).catch(cloudFail);
+ if(!fbDb||!chatMeta[tid])return Promise.resolve();
+ return fbDb.collection("chats").doc(tid).set(chatMeta[tid],{merge:true}).catch(cloudFail);
 }
-function cloudPushMsg(tid,msg){
+function cloudPushMsg(tid,msg,skipEnsure){
  if(!fbDb)return Promise.reject(new Error("no-db"));
- cloudEnsureThread(tid);
+ if(!skipEnsure)cloudEnsureThread(tid);
  return fbDb.collection("chats").doc(tid).collection("messages").add(msg);
 }
 function enterApp(){
@@ -844,9 +844,21 @@ function ensureClientThread(e){
 }
 function canAccessThread(tid){
  if(tid===DEMO_CHAT_ID)return !!user;
- const m=chatMeta[tid];if(!m||!user||m.initiatedByRole!=="client")return false;
- if(user.role==="client")return m.clientId===user.uid;
- if(user.role==="editor")return m.editorId===user.uid;
+ if(!user||!tid)return false;
+ const m=chatMeta[tid];
+ if(m&&m.initiatedByRole==="client"){
+  if(user.role==="client")return m.clientId===user.uid;
+  if(user.role==="editor")return m.editorId===user.uid;
+  return false;
+ }
+ /* Meta abhi cloud se nahi aaya / purana hai: thread id hi clientId__editorId hai.
+    Firestore rules phir bhi wahi thread allow karenge jo client ne shuru kiya ho,
+    isliye editor kisi naye client ko khud se message/call nahi kar sakta, lekin
+    maujooda conversation mein editor aur client dono call kar sakte hain. */
+ const parts=String(tid).split("__");
+ if(parts.length!==2)return false;
+ if(user.role==="client")return parts[0]===user.uid;
+ if(user.role==="editor")return parts[1]===user.uid;
  return false;
 }
 const CHAT_VIDEO_MAX=8*1024*1024;/* 8 MB tak ki video hisso mein online jayegi */
@@ -1160,7 +1172,11 @@ function cancelRecord(silent){if(recState)stopRecord(true)}
    screen par kabhi nahi dikhta. TURN server nahi hai, isliye kuch network par call jud nahi payegi -
    tab saaf English message aayega, fake call nahi dikhegi. */
 let callState=null;
+let callStarting=false;
 const seenSignals=new Set();
+const earlyCandidates={};/* offer/answer se pehle aa gaye ICE candidate, callId ke hisaab se */
+const finishedCalls=new Set();
+function signalOrder(m){return m&&m.type==="callSignal"?({offer:0,answer:1,candidate:2,camera:3,reject:4,end:4}[m.signalKind]??5):5}
 function callOtherName(tid){if(tid===DEMO_CHAT_ID)return "Demo Account";const m=chatMeta[tid]||{};return user&&user.role==="editor"?(m.clientName||"Client"):(m.editorName||"Editor")}
 function callOtherPhoto(tid){
  if(callState&&callState.remotePhoto)return callState.remotePhoto;
@@ -1185,7 +1201,7 @@ function updateCallDPs(){
 }
 function sendSignal(tid,obj){
  if(!fbDb)return Promise.reject(new Error("offline"));
- return cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:Date.now(),type:"callSignal",...obj});
+ return cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:Date.now(),type:"callSignal",...obj},true);
 }
 function callCtl(id,label,icon,on,fn){
  return`<div class="call-ctl"><button id="${id}" class="${on?"on":""}" title="${label}" aria-label="${label}" onclick="${fn}">${icon}</button><span>${label}</span></div>`;
@@ -1216,7 +1232,7 @@ function showCallUI(name,status,incoming){
     +`<div class="call-ctl"><button class="end" title="End call" aria-label="End call" onclick="endCall(true)">${SVG_PHONE}</button><span>End</span></div>`}
   </div></div>`;
  if(callState&&callState.localStream){const lv=$("localVid");if(lv)lv.srcObject=callState.localStream}
- if(callState&&callState.remoteStream){const rv=$("remoteVid");if(rv){rv.srcObject=callState.remoteStream;rv.volume=spk?1:.3}}
+ if(callState&&callState.remoteStream){const rv=$("remoteVid");if(rv){rv.srcObject=callState.remoteStream;playRemote();applySpeaker()}}
  updateCallDPs();
 }
 function refreshCallBtns(){
@@ -1233,6 +1249,8 @@ function setCallStatus(t){const e=$("callStatus");if(e)e.textContent=t}
 function cleanupCall(){
  if(!callState)return;
  clearTimeout(callState.timeout);clearInterval(callState.timerInt);
+ clearTimeout(callState.disconnectTimeout);clearInterval(callState.ringInt);
+ try{if(navigator.vibrate)navigator.vibrate(0)}catch(e){}
  if(callState.pc){try{callState.pc.close()}catch(e){}}
  if(callState.localStream)callState.localStream.getTracks().forEach(t=>t.stop());
  callState=null;
@@ -1270,7 +1288,7 @@ async function toggleCallCam(){
  if(!callState){cam.getTracks().forEach(t=>t.stop());return}
  const track=cam.getVideoTracks()[0];
  callState.localStream.addTrack(track);
- callState.video=true;
+ callState.video=true;callState.speakerOn=true;
  const st=$("callStatus")?$("callStatus").textContent:"";
  showCallUI(callOtherName(callState.tid),st,false);
  toast("Camera on");
@@ -1315,30 +1333,63 @@ async function switchCallCamera(){
  updateCallDPs();
  toast(next==="environment"?"Back camera on":"Front camera on");
 }
-async function toggleCallSpeaker(){
- if(!callState)return;
- const want=callState.speakerOn===false;
- const rv=$("remoteVid");
- /* Phone par alag speaker/earpiece output mile to wahi badlo, warna awaaz tez/dheemi karo */
+function playRemote(){const rv=$("remoteVid");if(rv&&rv.srcObject){const pr=rv.play&&rv.play();if(pr&&pr.catch)pr.catch(()=>{})}}
+/* Speaker ON = phone ka main (loud) speaker, OFF = kaan wala earpiece/receiver.
+   Browser jitna allow kare utna asli output badlo (setSinkId); jahan phone/browser
+   alag output deta hi nahi, wahan awaaz tez (speaker) / dheemi (earpiece) karo,
+   taaki farak phir bhi mehsoos ho. */
+async function applySpeaker(){
+ if(!callState)return false;
+ const want=callState.speakerOn!==false;
+ const rv=$("remoteVid");if(!rv)return false;
  let switched=false;
  try{
-  const outs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="audiooutput");
-  if(rv&&rv.setSinkId&&outs.length>1){
-   const pick=want?(outs.find(d=>/speaker/i.test(d.label))||outs[0])
-                  :(outs.find(d=>/earpiece|receiver/i.test(d.label))||outs.find(d=>!/speaker/i.test(d.label))||outs[0]);
-   if(pick){await rv.setSinkId(pick.deviceId);switched=true}
+  if(rv.setSinkId&&navigator.mediaDevices&&navigator.mediaDevices.enumerateDevices){
+   const outs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="audiooutput");
+   const byLabel=re=>outs.find(d=>re.test(d.label||""));
+   const pick=want
+    ?(byLabel(/loudspeaker|speakerphone|main speaker|^speaker/i)||outs.find(d=>d.deviceId==="default")||byLabel(/speaker/i))
+    :(byLabel(/earpiece|receiver|handset/i)||outs.find(d=>d.deviceId==="communications")||outs.find(d=>d.deviceId&&d.deviceId!=="default"&&!/speaker|bluetooth|headphone|headset|usb/i.test(d.label||"")));
+   if(pick&&pick.deviceId){await rv.setSinkId(pick.deviceId);switched=true}
   }
  }catch(e){}
- callState.speakerOn=want;
- if(rv&&!switched)rv.volume=want?1:.3;
+ if(callState)callState.speakerRouted=switched;
+ rv.volume=switched?1:(want?1:.25);
+ playRemote();
+ return switched;
+}
+async function toggleCallSpeaker(){
+ if(!callState)return;
+ callState.speakerOn=callState.speakerOn===false;
  refreshCallBtns();
- toast(want?"Speaker on":"Speaker off");
+ await applySpeaker();
+ toast(callState.speakerOn?"Speaker on":"Speaker off");
+}
+function markCallConnected(){
+ if(!callState||callState.connectedAt)return;
+ clearTimeout(callState.timeout);clearTimeout(callState.disconnectTimeout);
+ callState.connectedAt=Date.now();
+ callState.timerInt=setInterval(()=>{if(callState)setCallStatus(fmtDur((Date.now()-callState.connectedAt)/1000))},1000);
+ setCallStatus("00:00");
+}
+async function restartCallIce(){
+ if(!callState||!callState.pc||!callState.caller||callState.restarting)return;
+ callState.restarting=true;
+ try{
+  if(callState.pc.restartIce)callState.pc.restartIce();
+  const offer=await callState.pc.createOffer({iceRestart:true});
+  await callState.pc.setLocalDescription(offer);
+  await sendSignal(callState.tid,{callId:callState.callId,signalKind:"offer",video:!!callState.video,renegotiate:true,sdp:{type:offer.type,sdp:offer.sdp}});
+ }catch(e){}
+ if(callState)callState.restarting=false;
 }
 function newPeerConnection(){
- const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}]});
+ const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"},{urls:"stun:stun2.l.google.com:19302"},{urls:"stun:stun.cloudflare.com:3478"}]});
  pc.ontrack=e=>{
   if(!callState)return;
-  callState.remoteStream=e.streams[0];
+  if(e.streams&&e.streams[0])callState.remoteStream=e.streams[0];
+  else{if(!callState.remoteStream)callState.remoteStream=new MediaStream();
+   if(!callState.remoteStream.getTracks().includes(e.track))callState.remoteStream.addTrack(e.track)}
   if(e.track&&e.track.kind==="video"){
    callState.remoteCamOff=!!e.track.muted;
    e.track.onmute=()=>{if(callState){callState.remoteCamOff=true;updateCallDPs()}};
@@ -1351,7 +1402,7 @@ function newPeerConnection(){
    showCallUI(callOtherName(callState.tid),st,false);
    return;
   }
-  const rv=$("remoteVid");if(rv){rv.srcObject=e.streams[0];rv.volume=callState.speakerOn===false?.3:1}
+  const rv=$("remoteVid");if(rv){rv.srcObject=callState.remoteStream;playRemote();applySpeaker()}
   updateCallDPs();
  };
  pc.onicecandidate=e=>{
@@ -1359,63 +1410,76 @@ function newPeerConnection(){
  };
  pc.onconnectionstatechange=()=>{
   if(!callState||callState.pc!==pc)return;
-  if(pc.connectionState==="connected"){
-   clearTimeout(callState.timeout);
-   if(!callState.connectedAt){callState.connectedAt=Date.now();
-    callState.timerInt=setInterval(()=>{if(callState)setCallStatus(fmtDur((Date.now()-callState.connectedAt)/1000))},1000);
-    setCallStatus("00:00");}
-  }
+  if(pc.connectionState==="connected"){clearTimeout(callState.disconnectTimeout);markCallConnected()}
   if(pc.connectionState==="failed"){
+   if(callState.caller&&!callState.restartTried){callState.restartTried=true;setCallStatus("Reconnecting...");restartCallIce();
+    callState.disconnectTimeout=setTimeout(()=>{if(callState&&callState.pc===pc&&pc.connectionState==="failed"){toast("The call could not connect on this network. Please try again.");endCall(true)}},15000);return}
    toast("The call could not connect on this network. Please try again.");
    endCall(true);
   }
-  if(pc.connectionState==="disconnected")setCallStatus("Reconnecting...");
+  if(pc.connectionState==="disconnected"){setCallStatus("Reconnecting...");
+   clearTimeout(callState.disconnectTimeout);
+   callState.disconnectTimeout=setTimeout(()=>{if(callState&&callState.pc===pc&&pc.connectionState==="disconnected")restartCallIce()},4000);}
+ };
+ pc.oniceconnectionstatechange=()=>{
+  if(!callState||callState.pc!==pc)return;
+  if(pc.iceConnectionState==="connected"||pc.iceConnectionState==="completed"){clearTimeout(callState.disconnectTimeout);markCallConnected()}
  };
  return pc;
 }
 async function getCallStream(video){
- return navigator.mediaDevices.getUserMedia({audio:true,video:video?{facingMode:"user"}:false});
+ return navigator.mediaDevices.getUserMedia({
+  audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},
+  video:video?{facingMode:"user",width:{ideal:1280},height:{ideal:720}}:false});
 }
 async function startCall(video){
  const tid=chatId;
- if(!tid||!canAccessThread(tid))return toast("Only clients can start a conversation.");
- if(callState)return toast("A call is already in progress.");
+ /* Conversation client ne shuru ki ho to uske andar editor aur client,
+    dono ek dusre ko voice/video call kar sakte hain. */
+ if(!tid||!canAccessThread(tid))return toast("Open a conversation first to make a call.");
+ if(callState||callStarting)return toast("A call is already in progress.");
  if(typeof RTCPeerConnection==="undefined"||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)
   return toast("Calls are not supported on this browser.");
  if(!fbDb&&tid!==DEMO_CHAT_ID)return toast("Calls need an online connection. Please check your internet and try again.");
- let stream;
+ let stream;callStarting=true;
  try{stream=await getCallStream(video)}
- catch(e){return toast(video?"Camera and microphone permission is needed for a video call. Please allow it and try again.":"Microphone permission is needed for a call. Please allow it and try again.")}
+ catch(e){callStarting=false;return toast(video?"Camera and microphone permission is needed for a video call. Please allow it and try again.":"Microphone permission is needed for a call. Please allow it and try again.")}
+ callStarting=false;
  const callId="c"+Date.now()+Math.random().toString(36).slice(2,9);
  if(tid===DEMO_CHAT_ID){
-  callState={tid:tid,callId:callId,video:!!video,pc:null,localStream:stream,remoteStream:null,caller:true,demo:true,pendingCandidates:[]};
+  callState={tid:tid,callId:callId,video:!!video,pc:null,localStream:stream,remoteStream:null,caller:true,demo:true,speakerOn:!!video,pendingCandidates:[]};
   showCallUI("Demo Account",video?"Demo video call preview...":"Demo voice call preview...",false);
   callState.timeout=setTimeout(()=>{if(callState&&callState.demo){callState.connectedAt=Date.now();
    callState.timerInt=setInterval(()=>{if(callState)setCallStatus("Demo connected • "+fmtDur((Date.now()-callState.connectedAt)/1000))},1000);
    setCallStatus("Demo connected • 00:00")}},900);
   return;
  }
- callState={tid:tid,callId:callId,video:!!video,pc:newPeerConnection(),localStream:stream,remoteStream:null,caller:true,pendingCandidates:[]};
+ callState={tid:tid,callId:callId,video:!!video,pc:newPeerConnection(),localStream:stream,remoteStream:null,caller:true,speakerOn:!!video,pendingCandidates:earlyCandidates[callId]||[]};
+ delete earlyCandidates[callId];
  stream.getTracks().forEach(t=>callState.pc.addTrack(t,stream));
  showCallUI(callOtherName(tid),video?"Calling (video)...":"Calling...",false);
  callState.timeout=setTimeout(()=>{if(callState&&!callState.connectedAt){toast("No answer. Please try again later.");endCall(true)}},45000);
  try{
+  /* Client ne abhi-abhi thread banaya ho to chat doc pehle pakka kar lo,
+     warna signal Firestore rules se ruk sakta hai. */
+  await cloudEnsureThread(tid);
   const offer=await callState.pc.createOffer();
   await callState.pc.setLocalDescription(offer);
-  await sendSignal(tid,{callId:callId,signalKind:"offer",video:!!video,fromPhoto:profile?profile.photo||"":"",sdp:{type:offer.type,sdp:offer.sdp}});
+  await sendSignal(tid,{callId:callId,signalKind:"offer",video:!!video,sdp:{type:offer.type,sdp:offer.sdp}});
  }catch(e){
   cleanupCall();
   toast("The call could not start. Please check your connection and try again.");
  }
 }
 async function acceptCall(){
- if(!callState||!callState.incomingOffer)return;
+ if(!callState||!callState.incomingOffer||callState.accepting)return;
+ callState.accepting=true;
  const offer=callState.incomingOffer;
  let stream;
  try{stream=await getCallStream(callState.video)}
  catch(e){
   toast(callState.video?"Camera and microphone permission is needed for a video call. Please allow it and try again.":"Microphone permission is needed for a call. Please allow it and try again.");
-  rejectCall();return;
+  callState.accepting=false;rejectCall();return;
  }
  callState.localStream=stream;
  callState.pc=newPeerConnection();
@@ -1427,7 +1491,7 @@ async function acceptCall(){
   callState.pendingCandidates=[];
   const answer=await callState.pc.createAnswer();
   await callState.pc.setLocalDescription(answer);
-  await sendSignal(callState.tid,{callId:callState.callId,signalKind:"answer",fromPhoto:profile?profile.photo||"":"",sdp:{type:answer.type,sdp:answer.sdp}});
+  await sendSignal(callState.tid,{callId:callState.callId,signalKind:"answer",sdp:{type:answer.type,sdp:answer.sdp}});
  }catch(e){
   cleanupCall();
   toast("The call could not connect. Please try again.");
@@ -1438,27 +1502,47 @@ function handleCallSignal(tid,m){
  const key=tid+"|"+(m._id||(m.callId+m.signalKind+m.at));
  if(seenSignals.has(key))return;
  seenSignals.add(key);
- if(Date.now()-(m.at||0)>90000)return;/* purana signal, ignore */
+ if(m.signalKind==="end"||m.signalKind==="reject")finishedCalls.add(m.callId);
  if(m.signalKind==="offer"){
+  /* Chalti call mein dusri taraf ne camera on / ICE restart kiya */
   if(callState&&callState.pc&&callState.tid===tid&&callState.callId===m.callId){
-   /* Chalti call mein dusri taraf ne camera on kiya */
+   if(callState.pc.signalingState!=="stable")return;
+   if(m.video&&!callState.video){callState.video=true;callState.speakerOn=true;
+    const st=$("callStatus")?$("callStatus").textContent:"";showCallUI(callOtherName(tid),st,false)}
    callState.pc.setRemoteDescription(new RTCSessionDescription(m.sdp)).then(async()=>{
+    for(const c of callState.pendingCandidates||[]){try{await callState.pc.addIceCandidate(new RTCIceCandidate(c))}catch(e){}}
+    if(callState)callState.pendingCandidates=[];
     const answer=await callState.pc.createAnswer();
     await callState.pc.setLocalDescription(answer);
     await sendSignal(tid,{callId:m.callId,signalKind:"answer",sdp:{type:answer.type,sdp:answer.sdp}});
    }).catch(()=>{});
    return;
   }
+  if(callState&&callState.callId===m.callId)return;/* wahi call dobara, ignore */
+  if(finishedCalls.has(m.callId))return;
+  /* Sirf taaza offer par ghanti baje; phone ki ghadi aage-peeche ho to bhi
+     (at future mein ho to) call miss na ho. */
+  const age=Date.now()-(m.at||0);
+  if(age>180000)return;
   if(callState){sendSignal(tid,{callId:m.callId,signalKind:"reject"}).catch(()=>{});return}
   if(!canAccessThread(tid))return;
-  callState={tid:tid,callId:m.callId,video:!!m.video,pc:null,localStream:null,remoteStream:null,caller:false,incomingOffer:m.sdp,pendingCandidates:[],remotePhoto:m.fromPhoto||"",remoteCamOff:true};
+  callState={tid:tid,callId:m.callId,video:!!m.video,pc:null,localStream:null,remoteStream:null,caller:false,incomingOffer:m.sdp,speakerOn:!!m.video,pendingCandidates:earlyCandidates[m.callId]||[],remotePhoto:m.fromPhoto||"",remoteCamOff:true};
+  delete earlyCandidates[m.callId];
   showCallUI(callOtherName(tid),m.video?"Incoming video call":"Incoming voice call",true);
+  try{if(navigator.vibrate){navigator.vibrate([400,200,400]);
+   callState.ringInt=setInterval(()=>{try{navigator.vibrate([400,200,400])}catch(e){}},2000)}}catch(e){}
   callState.timeout=setTimeout(()=>{if(callState&&callState.incomingOffer&&!callState.pc)cleanupCall()},45000);
+  return;
+ }
+ /* Candidate offer/answer se pehle aa gaya ho to phenko mat, sambhal kar rakho */
+ if(m.signalKind==="candidate"&&m.candidate&&(!callState||m.callId!==callState.callId)){
+  (earlyCandidates[m.callId]=earlyCandidates[m.callId]||[]).push(m.candidate);
   return;
  }
  if(!callState||m.callId!==callState.callId)return;
  if(m.signalKind==="camera"){callState.remoteCamOff=!m.camOn;updateCallDPs()}
  if(m.signalKind==="answer"&&callState.pc){
+  if(callState.pc.signalingState==="stable")return;/* duplicate answer */
   if(m.fromPhoto){callState.remotePhoto=m.fromPhoto;const rd=$("remoteDP");if(rd)rd.innerHTML=callDPHTML(m.fromPhoto,callOtherName(tid))+"<span>"+esc(callOtherName(tid))+"</span>"}
   callState.pc.setRemoteDescription(new RTCSessionDescription(m.sdp)).then(async()=>{
    for(const c of callState.pendingCandidates||[]){try{await callState.pc.addIceCandidate(new RTCIceCandidate(c))}catch(e){}}
