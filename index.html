@@ -238,6 +238,14 @@ nav button.on{color:#f43f4e}
 <div class="port-head" id="portHead"><h2>Portfolio</h2><button class="btn" onclick="openWork()">+ Add work</button></div>
 <p class="sub" id="portSub" style="margin-bottom:16px">Show your best edits here - images or short video clips.</p>
 <div id="workList"></div>
+<div style="margin-top:26px">
+<h2>Privacy &amp; data</h2>
+<p class="sub" style="margin:8px 0 14px">Your data, your choice. See our <span style="color:#f43f4e;font-weight:600">Privacy Policy</span>.</p>
+<div class="row2">
+<button class="btn ghost" onclick="downloadMyData()">Download my data</button>
+<button class="btn danger" id="deleteAccountBtn" onclick="deleteMyAccount()">Delete my account</button>
+</div>
+</div>
 <button class="btn danger" onclick="logout()">Log out</button>
 </div>
 
@@ -358,6 +366,47 @@ async function login(){
  setBusy(false);
 }
 async function logout(){try{if(fbAuth)await fbAuth.signOut()}catch(e){}store.set("user",null);user=null;location.reload()}
+function downloadMyData(){
+ const data={exportedAt:new Date().toISOString(),account:user,profile:profile,packages:packages,requests:requests,orders:store.get("orders",[]),messages:chats,favourites:favs,portfolio:works};
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+ const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="skil-edits-my-data.json";
+ document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+ toast("Your data has been downloaded ✅");
+}
+function clearMyLocalData(){
+ Object.keys(localStorage).filter(k=>k.startsWith("skil5_")).forEach(k=>localStorage.removeItem(k));
+}
+async function deleteMyAccount(){
+ if(!confirm("Delete your account permanently? Your profile and app data on this device will be removed. This cannot be undone."))return;
+ if(!confirm("Are you sure? Tap OK to delete your account."))return;
+ const btn=$("deleteAccountBtn");if(btn){btn.disabled=true;btn.textContent="Deleting..."}
+ try{
+  const fbUser=fbAuth?fbAuth.currentUser:null;
+  if(fbUser){
+   try{await fbUser.delete()}
+   catch(e){
+    if(e&&e.code==="auth/requires-recent-login"){
+     const isGoogle=fbUser.providerData.some(p=>p.providerId==="google.com");
+     if(isGoogle){await fbUser.reauthenticateWithPopup(new firebase.auth.GoogleAuthProvider())}
+     else{
+      const pass=prompt("For your security, please enter your password to delete your account.");
+      if(!pass)throw new Error("cancelled");
+      const cred=firebase.auth.EmailAuthProvider.credential(fbUser.email,pass);
+      await fbUser.reauthenticateWithCredential(cred);
+     }
+     await fbUser.delete();
+    }else throw e;
+   }
+  }
+  clearMyLocalData();
+  alert("Your account has been deleted.");
+  location.reload();
+ }catch(e){
+  if(btn){btn.disabled=false;btn.textContent="Delete my account"}
+  if(e&&e.message==="cancelled")return;
+  alert("Your account could not be deleted. Please log out, log in again, and try again.");
+ }
+}
 function onFbUser(fbUser){
  if(!fbUser){$("loginPage").classList.remove("hidden");$("rolePage").classList.add("hidden");$("appPage").classList.add("hidden");$("bottomNav").classList.add("hidden");return}
  const isGoogle=fbUser.providerData.some(p=>p.providerId==="google.com");
