@@ -623,20 +623,21 @@ function renderHome(){
  }
 }
 function setReq(i,s){requests[i].status=s;store.set("requests",requests);cloudUpdateOrder(requests[i],s);renderHome();toast("Status: "+s)}
-function cleanUsername(u){u=String(u||"").trim().replace(/^@/,"");if(!u||u.includes("://")||u.includes("/")||u.includes(".com")||u.includes(" "))return "";return u}
+function cleanUsername(u){u=String(u||"").trim().replace(/^@/,"");if(!/^[A-Za-z0-9._]{1,30}$/.test(u))return "";return u}
+function startPrice(e){const ps=(e.packages||[]).map(p=>+p.price).filter(x=>x>0);return +e.price||(ps.length?Math.min(...ps):0)}
 function editorCardHTML(e){
  const fav=favs.includes(e.id);
  const own=!!(user&&e.id===user.uid);
  const canContact=!!(user&&user.role==="client"&&!own);/* Message sirf client shuru kar sakta hai */
  return`<div class="ed-card">
  <div class="ed-top">${avatarHTML(e)}
- <div><div class="ed-name">${esc(e.name)}${own?' <span style="color:#f43f4e;font-size:13px">(You)</span>':""}</div>
+ <div><div class="ed-name">${esc(e.name)}</div>
  ${cleanUsername(e.username)?`<div class="ed-cat">@${esc(cleanUsername(e.username))}</div>`:""}
  ${e.cat?`<div class="ed-cat">${esc(e.cat)}</div>`:""}
  ${e.rating?`<div class="ed-rate">★ ${e.rating} <span>(${e.reviews})</span></div>`:""}</div>
  ${own?"":`<button class="heart ${fav?"on":""}" onclick="toggleFav('${e.id}')">${fav?"♥":"♡"}</button>`}</div>
  ${e.about?`<p class="ed-about">${esc(e.about)}</p>`:""}
- <div class="ed-price-row"><div class="ed-price">From <b>${e.price?"₹"+e.price:"—"}</b></div>
+ <div class="ed-price-row"><div class="ed-price">From <b>${startPrice(e)?"₹"+startPrice(e):"—"}</b></div>
  <span class="avail ${e.available?"":"off"}">● ${e.available?"Available":"Busy"}</span></div>
  <div class="row2"><button class="btn ghost" onclick="viewEditor('${e.id}')">👁 View Profile</button>
  ${canContact?`<button class="btn" onclick="openChat('${e.id}')">💬 Contact</button>`:own?`<button class="btn" onclick="showTab('services')">My packages</button>`:""}</div></div>`;
@@ -650,7 +651,7 @@ function renderDiscover(){
   if(availOnly&&!e.available)return false;
   if(cat!=="All categories"&&!(e.cat||"").toLowerCase().includes(cat.split(" ")[0].toLowerCase()))return false;
   if(sk&&![...(e.skills||[]),...(e.software||[])].includes(sk))return false;
-  if(bud&&(!e.price||e.price>+bud))return false;
+  if(bud&&(!startPrice(e)||startPrice(e)>+bud))return false;
   if(q&&!(e.name+" "+(e.username||"")+" "+(e.cat||"")+" "+(e.skills||[]).join(" ")).toLowerCase().includes(q))return false;
   return true;
  });
@@ -660,13 +661,13 @@ function findEditor(id){return allEditors().find(e=>e.id===id)}
 function viewEditor(id){
  const e=findEditor(id);if(!e)return;
  openSheet(`<div style="text-align:center">${e.photo?`<img class="p-photo" src="${e.photo}">`:e.logo?'<div class="p-empty"><span class="cam">📷</span></div>':`<div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">${esc(e.name[0])}</div>`}
- <div class="p-name" style="margin-top:16px">${esc(e.name)}${user&&e.id===user.uid?' <span style="color:#f43f4e;font-size:14px">(You)</span>':""}</div>
+ <div class="p-name" style="margin-top:16px">${esc(e.name)}</div>
  ${cleanUsername(e.username)?`<div class="p-user">@${esc(cleanUsername(e.username))}</div>`:""}
  <div class="p-user">${esc(e.cat)}</div>
  ${e.rating?`<div class="ed-rate" style="margin-top:8px">★ ${e.rating} <span>(${e.reviews} reviews)</span></div>`:""}
  <p class="p-bio">${esc(e.about)}</p>
  <div class="skill-chips">${e.skills.map(s=>`<span class="chip">${esc(s)}</span>`).join("")}${e.software.map(s=>`<span class="chip red">${esc(s)}</span>`).join("")}</div>
- <p class="sub">Starting price: <b style="color:#fff">${e.price?"₹"+e.price:"—"}</b> &nbsp;•&nbsp; ${e.available?"🟢 Available":"Busy"}</p></div>
+ <p class="sub">Starting price: <b style="color:#fff">${startPrice(e)?"₹"+startPrice(e):"—"}</b> &nbsp;•&nbsp; ${e.available?"🟢 Available":"Busy"}</p></div>
  <h2 style="margin:26px 0 14px">Packages</h2>
  ${e.packages&&e.packages.length?e.packages.map((p,i)=>pkgHTML(p,user&&user.role==="client"&&e.id!==user.uid?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire this package — ₹${p.price}</button>`:"")).join(""):'<p class="sub">No packages available yet.</p>'}
  ${user&&user.role==="client"&&e.id!==user.uid?`<button class="btn" onclick="closeSheet();openChat('${e.id}')">💬 Contact</button>`:user&&e.id===user.uid?`<button class="btn" onclick="closeSheet();showTab('services')">Manage my packages</button>`:'<p class="sub" style="text-align:center">Only clients can start a conversation with an editor.</p>'}
