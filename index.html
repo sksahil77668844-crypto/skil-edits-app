@@ -133,7 +133,8 @@ nav button.on{color:#f43f4e}
 .chat-head .call-btn svg{width:20px;height:20px}
 .chat-input{position:relative}
 .chat-input button.attach{border-radius:50%;width:44px;flex:0 0 44px;font-size:26px;line-height:1}
-.chat-input button.mic{background:#1f1f1f;border:1px solid #2e2e2e;font-size:19px;width:44px;flex:0 0 44px;border-radius:50%}
+.chat-input button.mic{background:#1f1f1f;border:1px solid #2e2e2e;color:#fff;width:44px;flex:0 0 44px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.chat-input button.mic svg{width:22px;height:22px}
 .chat-input button.mic.rec{background:#f43f4e;border-color:#f43f4e}
 .attach-menu{position:absolute;left:14px;bottom:calc(100% + 10px);background:#fff;color:#111;border-radius:24px;padding:14px 22px 14px 18px;box-shadow:0 12px 40px rgba(0,0,0,.55);z-index:95;min-width:210px}
 .attach-menu button{display:flex;align-items:center;gap:20px;width:100%;background:none;border:0;color:#111;font-size:19px;font-weight:500;padding:13px 4px;cursor:pointer;text-align:left}
@@ -152,11 +153,15 @@ nav button.on{color:#f43f4e}
 .call-videos{position:relative;flex:1;width:100%;max-width:520px;margin:20px 0;display:flex;align-items:center;justify-content:center}
 .call-videos video.remote{width:100%;height:100%;max-height:62vh;object-fit:cover;border-radius:20px;background:#161616}
 .call-videos video.local{position:absolute;right:12px;bottom:12px;width:104px;height:140px;object-fit:cover;border-radius:14px;background:#222;border:2px solid #333}
-.call-btns{display:flex;gap:18px;align-items:center}
-.call-btns button{width:62px;height:62px;border-radius:50%;border:0;font-size:25px;cursor:pointer;background:#262626;color:#fff;display:flex;align-items:center;justify-content:center}
-.call-btns button svg{width:27px;height:27px}
-.call-btns button.end{background:#e11d48}.call-btns button.accept{background:#16a34a}
-.call-btns button.off{background:#f43f4e}
+.call-btns{display:flex;gap:20px;align-items:flex-start;background:rgba(31,31,31,.94);border:1px solid #2e2e2e;border-radius:30px;padding:16px 22px 12px;box-shadow:0 14px 40px rgba(0,0,0,.55)}
+.call-ctl{display:flex;flex-direction:column;align-items:center;gap:7px}
+.call-ctl span{font-size:11px;color:#c9c9c9;font-weight:600}
+.call-btns button{width:56px;height:56px;border-radius:50%;border:0;cursor:pointer;background:#3a3a3a;color:#fff;display:flex;align-items:center;justify-content:center;transition:background .15s,color .15s}
+.call-btns button svg{width:26px;height:26px}
+.call-btns button.on{background:#fff;color:#111}
+.call-btns button.end{background:#e11d48;color:#fff}.call-btns button.accept{background:#16a34a;color:#fff}
+.call-btns button.end svg{transform:rotate(135deg)}
+.call-spacer{flex:1;display:flex;align-items:center;justify-content:center}
 .img-viewer{position:fixed;inset:0;background:rgba(0,0,0,.94);z-index:130;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px;cursor:pointer}
 .img-viewer img{max-width:100%;max-height:82vh;border-radius:14px;background:#fff}
 .img-viewer p{color:#c9c9c9;font-size:13px;margin-top:14px;text-align:center}
@@ -878,6 +883,11 @@ const SVG_VID='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 const SVG_CAM='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3.5"/></svg>';
 const SVG_IMG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4.5-4.5L6 21"/></svg>';
 const SVG_PLAY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4V8z"/></svg>';
+const SVG_MIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>';
+const SVG_MIC_OFF='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="2" x2="22" y1="2" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" x2="12" y1="19" y2="22"/></svg>';
+const SVG_VID_OFF='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.66 6H14a2 2 0 0 1 2 2v2.34l1 1L22 8v8"/><path d="M16 16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2l10 10Z"/><line x1="2" x2="22" y1="2" y2="22"/></svg>';
+const SVG_SPK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+const SVG_SPK_OFF='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/></svg>';
 const SVG_CLIP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
 function openChatUI(title,subtitle,avatar){
  $("chatRoot").innerHTML=`<div class="chat-wrap">
@@ -901,7 +911,7 @@ function openChatUI(title,subtitle,avatar){
  <input type="file" id="chatVideos" accept="video/mp4,video/webm,video/ogg,video/quicktime,.mov" style="display:none" onchange="pickChatFile(this)">
  <input type="file" id="chatFiles" style="display:none" onchange="pickChatFile(this)">
  <input id="chatText" placeholder="Message" onkeydown="if(event.key==='Enter')sendMsg()">
- <button class="mic" id="chatMic" title="Voice message" aria-label="Voice message" onclick="toggleRecord()">🎙️</button>
+ <button class="mic" id="chatMic" title="Voice message" aria-label="Voice message" onclick="toggleRecord()">${SVG_MIC}</button>
  <button id="chatSend" onclick="sendMsg()">➤</button></div></div>`;
  pendingChatMedia=null;
  paintChat();
@@ -1071,27 +1081,42 @@ function sendSignal(tid,obj){
  if(!fbDb)return Promise.reject(new Error("offline"));
  return cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:Date.now(),type:"callSignal",...obj});
 }
+function callCtl(id,label,icon,on,fn){
+ return`<div class="call-ctl"><button id="${id}" class="${on?"on":""}" title="${label}" aria-label="${label}" onclick="${fn}">${icon}</button><span>${label}</span></div>`;
+}
 function showCallUI(name,status,incoming){
  let w=$("callWrap");
  if(!w){w=document.createElement("div");w.id="callWrap";document.body.appendChild(w)}
  const video=callState&&callState.video;
+ const aTr=callState&&callState.localStream?callState.localStream.getAudioTracks()[0]:null;
+ const vTr=callState&&callState.localStream?callState.localStream.getVideoTracks()[0]:null;
+ const muted=!!(aTr&&!aTr.enabled), camOff=!(vTr&&vTr.enabled), spk=!callState||callState.speakerOn!==false;
  w.innerHTML=`<div class="call-wrap">
-  <div class="avatar" style="width:84px;height:84px;font-size:34px">${esc(String(name||"?").trim()[0]||"?")}</div>
   <h2>${esc(name)}</h2><div class="call-status" id="callStatus">${esc(status)}</div>
-  <div class="call-videos" style="${video?"":"display:none"}">
+  ${video?"":`<div class="call-spacer"><div class="avatar" style="width:110px;height:110px;font-size:44px">${esc(String(name||"?").trim()[0]||"?")}</div></div>`}
+  ${video?`<div class="call-videos">
    <video class="remote" id="remoteVid" autoplay playsinline></video>
    <video class="local" id="localVid" autoplay playsinline muted></video>
-  </div>
-  ${video?"":'<video id="remoteVid" autoplay playsinline style="width:1px;height:1px;opacity:0"></video>'}
+  </div>`:'<video id="remoteVid" autoplay playsinline style="width:1px;height:1px;opacity:0"></video><div style="flex:1"></div>'}
   <div class="call-btns">
-   ${incoming?`<button class="end" title="Reject" aria-label="Reject" onclick="rejectCall()">${SVG_PHONE}</button>
-   <button class="accept" title="Accept" aria-label="Accept" onclick="acceptCall()">${SVG_PHONE}</button>`
-   :`<button id="callMute" title="Mute" aria-label="Mute" onclick="toggleCallMute()">🎙️</button>
-   ${video?`<button id="callCam" title="Camera" aria-label="Camera" onclick="toggleCallCam()">${SVG_VID}</button>`:""}
-   <button class="end" title="End call" aria-label="End call" onclick="endCall(true)">${SVG_PHONE}</button>`}
+   ${incoming?`<div class="call-ctl"><button class="end" title="Reject" aria-label="Reject" onclick="rejectCall()">${SVG_PHONE}</button><span>Reject</span></div>
+   <div class="call-ctl"><button class="accept" title="Accept" aria-label="Accept" onclick="acceptCall()">${SVG_PHONE}</button><span>Accept</span></div>`
+   :callCtl("callMute","Mute",muted?SVG_MIC_OFF:SVG_MIC,muted,"toggleCallMute()")
+    +callCtl("callCam","Camera",camOff?SVG_VID_OFF:SVG_VID,camOff,"toggleCallCam()")
+    +callCtl("callSpk","Speaker",spk?SVG_SPK:SVG_SPK_OFF,spk,"toggleCallSpeaker()")
+    +`<div class="call-ctl"><button class="end" title="End call" aria-label="End call" onclick="endCall(true)">${SVG_PHONE}</button><span>End</span></div>`}
   </div></div>`;
  if(callState&&callState.localStream){const lv=$("localVid");if(lv)lv.srcObject=callState.localStream}
- if(callState&&callState.remoteStream){const rv=$("remoteVid");if(rv)rv.srcObject=callState.remoteStream}
+ if(callState&&callState.remoteStream){const rv=$("remoteVid");if(rv){rv.srcObject=callState.remoteStream;rv.volume=spk?1:.3}}
+}
+function refreshCallBtns(){
+ if(!callState)return;
+ const aTr=callState.localStream?callState.localStream.getAudioTracks()[0]:null;
+ const vTr=callState.localStream?callState.localStream.getVideoTracks()[0]:null;
+ const muted=!!(aTr&&!aTr.enabled), camOff=!(vTr&&vTr.enabled), spk=callState.speakerOn!==false;
+ const m=$("callMute");if(m){m.innerHTML=muted?SVG_MIC_OFF:SVG_MIC;m.classList.toggle("on",muted)}
+ const c=$("callCam");if(c){c.innerHTML=camOff?SVG_VID_OFF:SVG_VID;c.classList.toggle("on",camOff)}
+ const sp=$("callSpk");if(sp){sp.innerHTML=spk?SVG_SPK:SVG_SPK_OFF;sp.classList.toggle("on",spk)}
 }
 function setCallStatus(t){const e=$("callStatus");if(e)e.textContent=t}
 function cleanupCall(){
@@ -1118,21 +1143,64 @@ function toggleCallMute(){
  if(!callState||!callState.localStream)return;
  const tr=callState.localStream.getAudioTracks()[0];if(!tr)return;
  tr.enabled=!tr.enabled;
- const b=$("callMute");if(b)b.classList.toggle("off",!tr.enabled);
+ refreshCallBtns();
  toast(tr.enabled?"Microphone on":"Microphone muted");
 }
-function toggleCallCam(){
+async function toggleCallCam(){
  if(!callState||!callState.localStream)return;
- const tr=callState.localStream.getVideoTracks()[0];if(!tr)return;
- tr.enabled=!tr.enabled;
- const b=$("callCam");if(b)b.classList.toggle("off",!tr.enabled);
+ const tr=callState.localStream.getVideoTracks()[0];
+ if(tr){tr.enabled=!tr.enabled;refreshCallBtns();toast(tr.enabled?"Camera on":"Camera off");return}
+ /* Voice call par camera on: camera jodo aur dusri taraf ko naya offer bhejo */
+ let cam;
+ try{cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"}})}
+ catch(e){return toast("Camera permission is needed. Please allow it and try again.")}
+ if(!callState){cam.getTracks().forEach(t=>t.stop());return}
+ const track=cam.getVideoTracks()[0];
+ callState.localStream.addTrack(track);
+ callState.video=true;
+ const st=$("callStatus")?$("callStatus").textContent:"";
+ showCallUI(callOtherName(callState.tid),st,false);
+ toast("Camera on");
+ if(callState.pc&&callState.tid!==DEMO_CHAT_ID){
+  try{
+   callState.pc.addTrack(track,callState.localStream);
+   const offer=await callState.pc.createOffer();
+   await callState.pc.setLocalDescription(offer);
+   await sendSignal(callState.tid,{callId:callState.callId,signalKind:"offer",video:true,renegotiate:true,sdp:{type:offer.type,sdp:offer.sdp}});
+  }catch(e){toast("Camera could not be shared. Please try again.")}
+ }
+}
+async function toggleCallSpeaker(){
+ if(!callState)return;
+ const want=callState.speakerOn===false;
+ const rv=$("remoteVid");
+ /* Phone par alag speaker/earpiece output mile to wahi badlo, warna awaaz tez/dheemi karo */
+ let switched=false;
+ try{
+  const outs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="audiooutput");
+  if(rv&&rv.setSinkId&&outs.length>1){
+   const pick=want?(outs.find(d=>/speaker/i.test(d.label))||outs[0])
+                  :(outs.find(d=>/earpiece|receiver/i.test(d.label))||outs.find(d=>!/speaker/i.test(d.label))||outs[0]);
+   if(pick){await rv.setSinkId(pick.deviceId);switched=true}
+  }
+ }catch(e){}
+ callState.speakerOn=want;
+ if(rv&&!switched)rv.volume=want?1:.3;
+ refreshCallBtns();
+ toast(want?"Speaker on":"Speaker off");
 }
 function newPeerConnection(){
  const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}]});
  pc.ontrack=e=>{
   if(!callState)return;
   callState.remoteStream=e.streams[0];
-  const rv=$("remoteVid");if(rv)rv.srcObject=e.streams[0];
+  if(e.track&&e.track.kind==="video"&&!callState.video){
+   callState.video=true;
+   const st=$("callStatus")?$("callStatus").textContent:"";
+   showCallUI(callOtherName(callState.tid),st,false);
+   return;
+  }
+  const rv=$("remoteVid");if(rv){rv.srcObject=e.streams[0];rv.volume=callState.speakerOn===false?.3:1}
  };
  pc.onicecandidate=e=>{
   if(e.candidate&&callState)sendSignal(callState.tid,{callId:callState.callId,signalKind:"candidate",candidate:e.candidate.toJSON()}).catch(()=>{});
@@ -1220,6 +1288,15 @@ function handleCallSignal(tid,m){
  seenSignals.add(key);
  if(Date.now()-(m.at||0)>90000)return;/* purana signal, ignore */
  if(m.signalKind==="offer"){
+  if(callState&&callState.pc&&callState.tid===tid&&callState.callId===m.callId){
+   /* Chalti call mein dusri taraf ne camera on kiya */
+   callState.pc.setRemoteDescription(new RTCSessionDescription(m.sdp)).then(async()=>{
+    const answer=await callState.pc.createAnswer();
+    await callState.pc.setLocalDescription(answer);
+    await sendSignal(tid,{callId:m.callId,signalKind:"answer",sdp:{type:answer.type,sdp:answer.sdp}});
+   }).catch(()=>{});
+   return;
+  }
   if(callState){sendSignal(tid,{callId:m.callId,signalKind:"reject"}).catch(()=>{});return}
   if(!canAccessThread(tid))return;
   callState={tid:tid,callId:m.callId,video:!!m.video,pc:null,localStream:null,remoteStream:null,caller:false,incomingOffer:m.sdp,pendingCandidates:[]};
