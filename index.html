@@ -202,7 +202,7 @@ nav button.on{color:#f43f4e}
 
 <!-- LOGIN -->
 <section id="loginPage">
-<div class="auth-card">
+<div class="auth-card" id="authCard">
 <h2 id="authTitle">Create account</h2>
 <p class="auth-sub" id="authSub">Join SKIL Edits in seconds.</p>
 <div id="signupExtra">
@@ -376,6 +376,7 @@ function setBusy(b){
  if(b)authStatus("Please wait...");else $("authStatus").style.display="none";
 }
 function fbReady(){if(fbAuth)return true;authError("Please check your internet connection and reload the page.");return false}
+
 async function googleLogin(){
  if(!$("termsBox").checked)return authError("Please accept the Terms above before continuing with Google.");
  if(!fbReady())return;
@@ -397,19 +398,13 @@ async function login(){
    if(!$("termsBox").checked){setBusy(false);return authError("Please accept the Terms to continue.")}
    const name=$("loginName").value.trim();
    if(!name){setBusy(false);return authError("Enter your name")}
+   store.set("pendingName_"+email,name);
    const cred=await fbAuth.createUserWithEmailAndPassword(email,pass);
-   await cred.user.updateProfile({displayName:name});
-   await cred.user.sendEmailVerification();
-   await fbAuth.signOut();
-   setAuthMode("login");$("loginEmail").value=email;
-   authOk("A verification link has been sent to your email. Please verify your email, then log in.");
+   await cred.user.updateProfile({displayName:name}).catch(()=>{});
+   /* Seedha andar: onAuthStateChanged role page / dashboard khol dega */
   }else{
-   const cred=await fbAuth.signInWithEmailAndPassword(email,pass);
-   if(!cred.user.emailVerified){
-    await cred.user.sendEmailVerification().catch(()=>{});
-    await fbAuth.signOut();
-    authError("Your email is not verified yet. A verification link has been sent to your email. Please verify your email, then log in.");
-   }
+   await fbAuth.signInWithEmailAndPassword(email,pass);
+   /* Seedha andar: onAuthStateChanged dashboard khol dega */
   }
  }catch(e){authError(fbErr(e))}
  setBusy(false);
@@ -460,15 +455,15 @@ async function deleteMyAccount(){
 function onFbUser(fbUser){
  if(!fbUser){$("loginPage").classList.remove("hidden");$("rolePage").classList.add("hidden");$("appPage").classList.add("hidden");$("bottomNav").classList.add("hidden");return}
  const isGoogle=fbUser.providerData.some(p=>p.providerId==="google.com");
- if(!isGoogle&&!fbUser.emailVerified)return;
  const googleName=isGoogle&&fbUser.displayName?fbUser.displayName.trim():"";
  const emailName=fbUser.email?fbUser.email.split("@")[0]:"";
- const name=googleName||fbUser.displayName||emailName;
+ const pendingName=fbUser.email?store.get("pendingName_"+fbUser.email.toLowerCase(),""):"";
+ const name=googleName||fbUser.displayName||pendingName||emailName;
  const savedRole=store.get("role_"+fbUser.uid,"");
  user={name:name,email:fbUser.email||"",role:savedRole,uid:fbUser.uid};store.set("user",user);
  const savedProfile=store.get("profile_"+fbUser.uid,null);
  profile=savedProfile||{fullName:name,username:"",bio:"",spec:"",exp:"",price:"",skills:[],software:[],available:false,photo:""};
- if(!profile.fullName||!profile.fullName.trim()||(googleName&&profile.fullName.trim()===emailName))profile.fullName=name;
+ if(!profile.fullName||!profile.fullName.trim()||((googleName||pendingName)&&profile.fullName.trim()===emailName))profile.fullName=name;
  store.set("profile_"+fbUser.uid,profile);store.set("profile",profile);if(user&&user.uid)store.set("profile_"+user.uid,profile);
  if(savedRole){loadMyPackages();enterApp()}else{showRolePage()}
 }
