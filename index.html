@@ -161,7 +161,7 @@ nav button.on{color:#f43f4e}
 .call-local-dp img{width:62px;height:62px;border-radius:50%;object-fit:cover}
 .call-local-dp .avatar{width:62px;height:62px;font-size:26px}
 .rec-wave{flex:1;min-width:60px;height:38px;display:block}
-.call-btns{display:flex;gap:20px;align-items:flex-start;background:rgba(31,31,31,.94);border:1px solid #2e2e2e;border-radius:30px;padding:16px 22px 12px;box-shadow:0 14px 40px rgba(0,0,0,.55)}
+.call-btns{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;max-width:100%;align-items:flex-start;background:rgba(31,31,31,.94);border:1px solid #2e2e2e;border-radius:30px;padding:16px 22px 12px;box-shadow:0 14px 40px rgba(0,0,0,.55)}
 .call-ctl{display:flex;flex-direction:column;align-items:center;gap:7px}
 .call-ctl span{font-size:11px;color:#c9c9c9;font-weight:600}
 .call-btns button{width:56px;height:56px;border-radius:50%;border:0;cursor:pointer;background:#3a3a3a;color:#fff;display:flex;align-items:center;justify-content:center;transition:background .15s,color .15s}
@@ -844,9 +844,16 @@ function pushMsg(tid,text,media){
   const b64=String(media.data).split(",")[1]||"";
   chunks=[];for(let i=0;i<b64.length;i+=600000)chunks.push(b64.slice(i,i+600000));
   msg.chunks=chunks.length;msg.videoChunks=chunks.length;
+  /* Voice note chhota hota hai: data message ke saath hi save karo, taaki page
+     band karke dobara kholne par bhi play ho (sirf memory cache par na rahe). */
+  if(media.kind==="voice"&&String(media.data).length<=800000){msg.data=media.data;msg.chunks=0;msg.videoChunks=0;chunks=null}
   chatVideoCache[msg.id]=media.data;
  }
- chats[tid].push(msg);try{store.set("chats",chats)}catch(e){}
+ chats[tid].push(msg);
+ /* Demo chat cloud par nahi jata, isliye uske media chunks phone par hi save
+    karo, warna page dobara khulne par "loading" hi dikhta rahega. */
+ if(tid===DEMO_CHAT_ID&&chunks)chunks.forEach((c,i)=>chats[tid].push({from:user.uid,fromRole:user.role,text:"",at:msg.at,type:"chunk",chunkOf:msg.id,index:i,data:c}));
+ try{store.set("chats",chats)}catch(e){}
  if(tid===DEMO_CHAT_ID){demoReply(text,media);return true}
  (async()=>{
   await cloudPushMsg(tid,msg);
@@ -858,6 +865,7 @@ function pushMsg(tid,text,media){
 }
 function isChatImage(v){return typeof v==="string"&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v)}
 function chatVideoSrc(tid,m){
+ if(m.data)return m.data;
  if(chatVideoCache[m.id])return chatVideoCache[m.id];
  const parts=(chats[tid]||[]).filter(x=>(x.type==="chunk"||x.type==="videoChunk")&&x.chunkOf===m.id)
   .sort((a,b)=>a.index-b.index);
@@ -896,6 +904,7 @@ const SVG_MIC_OFF='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const SVG_VID_OFF='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.66 6H14a2 2 0 0 1 2 2v2.34l1 1L22 8v8"/><path d="M16 16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2l10 10Z"/><line x1="2" x2="22" y1="2" y2="22"/></svg>';
 const SVG_SPK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
 const SVG_SPK_OFF='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/></svg>';
+const SVG_FLIP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/><path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"/><circle cx="12" cy="12" r="3"/><path d="m18 22-3-3 3-3"/><path d="m6 2 3 3-3 3"/></svg>';
 const SVG_CLIP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
 function openChatUI(title,subtitle,avatar){
  $("chatRoot").innerHTML=`<div class="chat-wrap">
@@ -1181,6 +1190,7 @@ function showCallUI(name,status,incoming){
    <div class="call-ctl"><button class="accept" title="Accept" aria-label="Accept" onclick="acceptCall()">${SVG_PHONE}</button><span>Accept</span></div>`
    :callCtl("callMute","Mute",muted?SVG_MIC_OFF:SVG_MIC,muted,"toggleCallMute()")
     +callCtl("callCam","Camera",camOff?SVG_VID_OFF:SVG_VID,camOff,"toggleCallCam()")
+    +(video?callCtl("callFlip","Flip",SVG_FLIP,false,"switchCallCamera()"):"")
     +callCtl("callSpk","Speaker",spk?SVG_SPK:SVG_SPK_OFF,spk,"toggleCallSpeaker()")
     +`<div class="call-ctl"><button class="end" title="End call" aria-label="End call" onclick="endCall(true)">${SVG_PHONE}</button><span>End</span></div>`}
   </div></div>`;
@@ -1234,7 +1244,7 @@ async function toggleCallCam(){
   return}
  /* Voice call par camera on: camera jodo aur dusri taraf ko naya offer bhejo */
  let cam;
- try{cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"}})}
+ try{cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:callState.facingMode||"user"}})}
  catch(e){return toast("Camera permission is needed. Please allow it and try again.")}
  if(!callState){cam.getTracks().forEach(t=>t.stop());return}
  const track=cam.getVideoTracks()[0];
@@ -1251,6 +1261,38 @@ async function toggleCallCam(){
    await sendSignal(callState.tid,{callId:callState.callId,signalKind:"offer",video:true,renegotiate:true,sdp:{type:offer.type,sdp:offer.sdp}});
   }catch(e){toast("Camera could not be shared. Please try again.")}
  }
+}
+/* Front/back camera badlo: naya track lekar purane ki jagah lagao,
+   dusri taraf ko bhi wahi naya camera jayega (replaceTrack). */
+async function switchCallCamera(){
+ if(!callState||!callState.localStream||callState.switchingCam)return;
+ const old=callState.localStream.getVideoTracks()[0];
+ if(!old)return toast("Turn the camera on first, then tap Flip.");
+ const cur=callState.facingMode||(old.getSettings&&old.getSettings().facingMode)||"user";
+ const next=cur==="environment"?"user":"environment";
+ callState.switchingCam=true;
+ let cam;
+ try{cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:{exact:next}}})}
+ catch(e){
+  try{cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:next}})}
+  catch(e2){callState.switchingCam=false;return toast("The other camera could not be opened on this phone.")}
+ }
+ if(!callState){cam.getTracks().forEach(t=>t.stop());return}
+ const track=cam.getVideoTracks()[0];
+ track.enabled=old.enabled;
+ try{
+  if(callState.pc){
+   const sender=callState.pc.getSenders().find(sn=>sn.track&&sn.track.kind==="video");
+   if(sender)await sender.replaceTrack(track);
+  }
+ }catch(e){track.stop();callState.switchingCam=false;return toast("Camera could not be switched. Please try again.")}
+ callState.localStream.removeTrack(old);old.stop();
+ callState.localStream.addTrack(track);
+ callState.facingMode=next;
+ callState.switchingCam=false;
+ const lv=$("localVid");if(lv)lv.srcObject=callState.localStream;
+ updateCallDPs();
+ toast(next==="environment"?"Back camera on":"Front camera on");
 }
 async function toggleCallSpeaker(){
  if(!callState)return;
