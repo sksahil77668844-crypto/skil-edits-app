@@ -718,6 +718,7 @@ function toggleAvailOnly(){availOnly=!availOnly;$("availOnly").classList.toggle(
 function renderDiscover(){
  const q=($("searchBox").value||"").toLowerCase(),sk=$("filterSkill").value,bud=$("filterBudget").value;
  let list=discoverEditors().filter(e=>{
+  if(!(e.packages&&e.packages.length))return false;/* Explore/Discover: sirf package launch karne wale editors; Home par profile card waisa hi */
   if(availOnly&&!e.available)return false;
   if(cat!=="All categories"&&!(e.cat||"").toLowerCase().includes(cat.split(" ")[0].toLowerCase()))return false;
   if(sk&&![...(e.skills||[]),...(e.software||[])].includes(sk))return false;
@@ -725,7 +726,7 @@ function renderDiscover(){
   if(q&&!(e.name+" "+(e.username||"")+" "+(e.cat||"")+" "+(e.skills||[]).join(" ")).toLowerCase().includes(q))return false;
   return true;
  });
- $("editorList").innerHTML=list.length?list.map(editorCardHTML).join(""):'<div class="empty"><div class="ic">◎</div><h3>No editors yet</h3><p>When an editor creates a profile,<br>they will appear here.</p></div>';
+ $("editorList").innerHTML=list.length?list.map(editorCardHTML).join(""):'<div class="empty"><div class="ic">◎</div><h3>No packages yet</h3><p>When an editor launches a package,<br>it will appear here.</p></div>';
 }
 function findEditor(id){return allEditors().find(e=>e.id===id)}
 function viewEditor(id){
