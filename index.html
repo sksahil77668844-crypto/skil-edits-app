@@ -775,6 +775,32 @@ function editorIdLine(m){
  const un=m.editorUsername?("@"+String(m.editorUsername).replace(/^@/,"")+" • "):"";
  return un+"ID: "+m.editorId;
 }
+/* Demo chat sirf app check karne ke liye hai. Ye asli account nahi hai,
+   Discover mein nahi aata aur iska data cloud par nahi jata. */
+const DEMO_CHAT_ID="demo-check";
+const DEMO_UID="demo-account";
+function ensureDemoChat(){
+ if(!user)return;
+ if(!chatMeta[DEMO_CHAT_ID])chatMeta[DEMO_CHAT_ID]={demo:true,clientId:user.uid,clientName:"Demo Account",clientUsername:"demo",editorId:DEMO_UID,editorName:"Demo Account",editorUsername:"demo",initiatedByRole:"client",initiatedByUid:user.uid,createdAt:Date.now()};
+ if(!chats[DEMO_CHAT_ID]||!chats[DEMO_CHAT_ID].length)chats[DEMO_CHAT_ID]=[{from:DEMO_UID,fromRole:"demo",text:"Hi! This is a demo account for testing. Send a message, photo, video, file or voice note, and I will reply here.",at:Date.now()}];
+ try{store.set("chatMeta",chatMeta);store.set("chats",chats)}catch(e){}
+}
+function demoReply(text,media){
+ let reply="Demo reply received. Chat is working correctly ✅";
+ if(media&&media.kind==="image")reply="Demo reply: Photo received successfully ✅";
+ else if(media&&media.kind==="video")reply="Demo reply: Video received successfully ✅";
+ else if(media&&media.kind==="voice")reply="Demo reply: Voice message received successfully ✅";
+ else if(media&&media.kind==="file")reply="Demo reply: File received successfully ✅";
+ else if(/\b(hi|hello|hey)\b/i.test(text||""))reply="Hello! This is the demo account. Everything you send here is only for testing.";
+ else if(/price|package|cost/i.test(text||""))reply="This is only a demo account, so there is no real package or price here.";
+ setTimeout(()=>{
+  if(!chats[DEMO_CHAT_ID])chats[DEMO_CHAT_ID]=[];
+  chats[DEMO_CHAT_ID].push({from:DEMO_UID,fromRole:"demo",text:reply,at:Date.now()});
+  try{store.set("chats",chats)}catch(e){}
+  if(chatId===DEMO_CHAT_ID&&$("chatBody"))paintChat();
+  if(!$("tab-messages").classList.contains("hidden"))renderMessages();
+ },900);
+}
 /* Conversation sirf client shuru kar sakta hai; editor ko tabhi dikhegi jab client ne message/hire kiya ho. */
 function ensureClientThread(e){
  if(!user||user.role!=="client"||!e||e.role!=="editor"||e.id===user.uid)return null;
@@ -788,6 +814,7 @@ function ensureClientThread(e){
  return tid;
 }
 function canAccessThread(tid){
+ if(tid===DEMO_CHAT_ID)return !!user;
  const m=chatMeta[tid];if(!m||!user||m.initiatedByRole!=="client")return false;
  if(user.role==="client")return m.clientId===user.uid;
  if(user.role==="editor")return m.editorId===user.uid;
@@ -812,6 +839,7 @@ function pushMsg(tid,text,media){
   chatVideoCache[msg.id]=media.data;
  }
  chats[tid].push(msg);try{store.set("chats",chats)}catch(e){}
+ if(tid===DEMO_CHAT_ID){demoReply(text,media);return true}
  (async()=>{
   await cloudPushMsg(tid,msg);
   if(chunks)for(let i=0;i<chunks.length;i++)
@@ -832,15 +860,17 @@ function chatVideoSrc(tid,m){
 }
 function isHiddenMsg(m){return m.type==="chunk"||m.type==="videoChunk"||m.type==="callSignal"}
 function renderMessages(){
+ ensureDemoChat();
  const ids=Object.keys(chatMeta).filter(id=>canAccessThread(id)&&chats[id]&&chats[id].length)
-  .sort((a,b)=>(chats[b][chats[b].length-1].at||0)-(chats[a][chats[a].length-1].at||0));
+  .sort((a,b)=>(a===DEMO_CHAT_ID?-1:b===DEMO_CHAT_ID?1:(chats[b][chats[b].length-1].at||0)-(chats[a][chats[a].length-1].at||0)));
  $("convCount").textContent=ids.length+" conversations";
  $("convList").innerHTML=ids.length?ids.map(id=>{
   const m=chatMeta[id],vis=chats[id].filter(x=>!isHiddenMsg(x)),last=vis[vis.length-1]||chats[id][chats[id].length-1];
+  const isDemo=id===DEMO_CHAT_ID;
   const isEd=user.role==="editor";
-  const otherName=isEd?m.clientName:m.editorName;
-  const idLine=isEd?clientIdLine(m):editorIdLine(m);
-  const av=isEd?`<div class="avatar">${esc(String(otherName||"C").trim()[0]||"C")}</div>`:avatarHTML(findEditor(m.editorId)||{name:otherName});
+  const otherName=isDemo?"Demo Account":(isEd?m.clientName:m.editorName);
+  const idLine=isDemo?"Demo • For testing only":(isEd?clientIdLine(m):editorIdLine(m));
+  const av=isDemo?`<div class="avatar">D</div>`:isEd?`<div class="avatar">${esc(String(otherName||"C").trim()[0]||"C")}</div>`:avatarHTML(findEditor(m.editorId)||{name:otherName});
   const d=new Date(last.at).toLocaleDateString("en-IN",{day:"numeric",month:"short"});
   return`<div class="conv" onclick="openChat('${id}')">${av}
   <div style="min-width:0"><div class="conv-name">${esc(otherName)}</div><div class="small">${esc(idLine)}</div><div class="conv-last">${esc(last.text||(last.type==="video"?"🎥 Video":last.type==="voice"?"🎙️ Voice message":last.type==="file"?"📄 File":last.image?"📷 Photo":""))}</div></div>
@@ -889,6 +919,7 @@ function pickAttach(kind){
  const el=$(id);if(el)el.click();
 }
 function openChat(id){
+ if(id===DEMO_CHAT_ID){ensureDemoChat();chatId=DEMO_CHAT_ID;openChatUI("Demo Account","Demo • For testing only",`<div class="avatar">D</div>`);return}
  if(chatMeta[id]){
   if(!canAccessThread(id))return toast("Only clients can start a conversation.");
   chatId=id;const m=chatMeta[id];
@@ -1040,7 +1071,7 @@ function cancelRecord(silent){if(recState)stopRecord(true)}
    tab saaf English message aayega, fake call nahi dikhegi. */
 let callState=null;
 const seenSignals=new Set();
-function callOtherName(tid){const m=chatMeta[tid]||{};return user&&user.role==="editor"?(m.clientName||"Client"):(m.editorName||"Editor")}
+function callOtherName(tid){if(tid===DEMO_CHAT_ID)return "Demo Account";const m=chatMeta[tid]||{};return user&&user.role==="editor"?(m.clientName||"Client"):(m.editorName||"Editor")}
 function sendSignal(tid,obj){
  if(!fbDb)return Promise.reject(new Error("offline"));
  return cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:Date.now(),type:"callSignal",...obj});
@@ -1080,13 +1111,13 @@ function endCall(notify){
  if(!callState)return;
  const tid=callState.tid,callId=callState.callId;
  cleanupCall();
- if(notify)sendSignal(tid,{callId:callId,signalKind:"end"}).catch(()=>{});
+ if(notify&&tid!==DEMO_CHAT_ID)sendSignal(tid,{callId:callId,signalKind:"end"}).catch(()=>{});
 }
 function rejectCall(){
  if(!callState)return;
  const tid=callState.tid,callId=callState.callId;
  cleanupCall();
- sendSignal(tid,{callId:callId,signalKind:"reject"}).catch(()=>{});
+ if(tid!==DEMO_CHAT_ID)sendSignal(tid,{callId:callId,signalKind:"reject"}).catch(()=>{});
 }
 function toggleCallMute(){
  if(!callState||!callState.localStream)return;
@@ -1136,11 +1167,19 @@ async function startCall(video){
  if(callState)return toast("A call is already in progress.");
  if(typeof RTCPeerConnection==="undefined"||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)
   return toast("Calls are not supported on this browser.");
- if(!fbDb)return toast("Calls need an online connection. Please check your internet and try again.");
+ if(!fbDb&&tid!==DEMO_CHAT_ID)return toast("Calls need an online connection. Please check your internet and try again.");
  let stream;
  try{stream=await getCallStream(video)}
  catch(e){return toast(video?"Camera and microphone permission is needed for a video call. Please allow it and try again.":"Microphone permission is needed for a call. Please allow it and try again.")}
  const callId="c"+Date.now()+Math.random().toString(36).slice(2,9);
+ if(tid===DEMO_CHAT_ID){
+  callState={tid:tid,callId:callId,video:!!video,pc:null,localStream:stream,remoteStream:null,caller:true,demo:true,pendingCandidates:[]};
+  showCallUI("Demo Account",video?"Demo video call preview...":"Demo voice call preview...",false);
+  callState.timeout=setTimeout(()=>{if(callState&&callState.demo){callState.connectedAt=Date.now();
+   callState.timerInt=setInterval(()=>{if(callState)setCallStatus("Demo connected • "+fmtDur((Date.now()-callState.connectedAt)/1000))},1000);
+   setCallStatus("Demo connected • 00:00")}},900);
+  return;
+ }
  callState={tid:tid,callId:callId,video:!!video,pc:newPeerConnection(),localStream:stream,remoteStream:null,caller:true,pendingCandidates:[]};
  stream.getTracks().forEach(t=>callState.pc.addTrack(t,stream));
  showCallUI(callOtherName(tid),video?"Calling (video)...":"Calling...",false);
