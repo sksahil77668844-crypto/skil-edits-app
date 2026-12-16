@@ -98,7 +98,7 @@ textarea{min-height:86px;resize:vertical}
 nav{position:fixed;left:0;right:0;bottom:0;background:#0d0d0d;border-top:1px solid #222;z-index:50}
 .nav-in{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr);padding:7px 3px calc(7px + env(safe-area-inset-bottom))}
 nav button{background:none;border:0;color:#a3a3a3;font-size:11px;font-weight:600;cursor:pointer;padding:4px 0}
-nav button .ni{font-size:21px;display:block;margin-bottom:2px}
+nav button .ni{font-size:21px;display:block;margin-bottom:2px;line-height:1}nav button .ni svg{width:24px;height:24px;display:block;margin:0 auto}
 nav button.on{color:#f43f4e}
 .sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:80;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:#141414;width:100%;max-width:560px;max-height:92vh;overflow-y:auto;border-radius:22px 22px 0 0;padding:20px 16px calc(20px + env(safe-area-inset-bottom));border-top:1px solid #2e2e2e}
@@ -254,10 +254,10 @@ nav button.on{color:#f43f4e}
 
 <nav id="bottomNav" class="hidden"><div class="nav-in">
 <button data-tab="home" class="on" onclick="showTab('home')"><span class="ni">⌂</span>Home</button>
-<button data-tab="discover" onclick="showTab('discover')"><span class="ni" id="discoverIcon">◎</span><span id="discoverLabel">Discover</span></button>
+<button data-tab="discover" onclick="showTab('discover')"><span class="ni" id="discoverIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5" fill="currentColor" stroke="none"/></svg></span><span id="discoverLabel">Discover</span></button>
 <button data-tab="messages" onclick="showTab('messages')"><span class="ni">💬</span>Messages</button>
 <button data-tab="services" onclick="showTab('services')"><span class="ni">▤</span>Services</button>
-<button data-tab="orders" onclick="showTab('orders')" style="display:none"><span class="ni">⬡</span>Orders</button>
+<button data-tab="orders" onclick="showTab('orders')" style="display:none"><span class="ni"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg></span>Orders</button>
 <button data-tab="profile" onclick="showTab('profile')"><span class="ni">👤</span>Profile</button>
 </div></nav>
 
@@ -411,12 +411,14 @@ function onFbUser(fbUser){
  if(!fbUser){$("loginPage").classList.remove("hidden");$("rolePage").classList.add("hidden");$("appPage").classList.add("hidden");$("bottomNav").classList.add("hidden");return}
  const isGoogle=fbUser.providerData.some(p=>p.providerId==="google.com");
  if(!isGoogle&&!fbUser.emailVerified)return;
- const name=fbUser.displayName||(fbUser.email?fbUser.email.split("@")[0]:"");
+ const googleName=isGoogle&&fbUser.displayName?fbUser.displayName.trim():"";
+ const emailName=fbUser.email?fbUser.email.split("@")[0]:"";
+ const name=googleName||fbUser.displayName||emailName;
  const savedRole=store.get("role_"+fbUser.uid,"");
  user={name:name,email:fbUser.email||"",role:savedRole,uid:fbUser.uid};store.set("user",user);
  const savedProfile=store.get("profile_"+fbUser.uid,null);
  profile=savedProfile||{fullName:name,username:"",bio:"",spec:"",exp:"",price:"",skills:[],software:[],available:false,photo:""};
- if(!profile.fullName)profile.fullName=name;
+ if(!profile.fullName||!profile.fullName.trim()||(googleName&&profile.fullName.trim()===emailName))profile.fullName=name;
  store.set("profile_"+fbUser.uid,profile);store.set("profile",profile);if(user&&user.uid)store.set("profile_"+user.uid,profile);
  if(savedRole){enterApp()}else{showRolePage()}
 }
@@ -430,7 +432,6 @@ function enterApp(){
  if(svcBtn)svcBtn.style.display=isClient?"none":"";
  if(ordBtn)ordBtn.style.display=isClient?"":"none";
  $("discoverLabel").textContent=isClient?"Explore":"Discover";
- $("discoverIcon").textContent=isClient?"🧭":"◎";
  $("discoverTitle").textContent=isClient?"Explore":"Discover";
  document.querySelector(".nav-in").style.gridTemplateColumns="repeat(5,1fr)";
  $("filterSkill").innerHTML='<option value="">All skills & software</option>'+[...SKILLS,...SOFTWARE].map(s=>`<option>${s}</option>`).join("");
