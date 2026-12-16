@@ -116,7 +116,19 @@ nav button.on{color:#f43f4e}
 .msg.them{background:#1f1f1f;float:left;border-bottom-left-radius:6px}
 .chat-input{max-width:560px;width:100%;margin:0 auto;display:flex;gap:8px;padding:10px 14px calc(10px + env(safe-area-inset-bottom));border-top:1px solid #222}
 .chat-input input{flex:1}
-.chat-input button{background:#f43f4e;border:0;color:#fff;width:48px;border-radius:13px;font-size:19px;cursor:pointer}
+.chat-input button{background:#f43f4e;border:0;color:#fff;width:48px;flex:0 0 48px;border-radius:13px;font-size:19px;cursor:pointer}
+.chat-input button.attach{background:#1f1f1f;border:1px solid #2e2e2e;font-size:20px}
+.chat-input button:disabled{opacity:.55}
+.msg-img{display:block;width:100%;max-width:260px;border-radius:12px;cursor:pointer;background:#fff}
+.msg.has-img{padding:6px}.msg.has-img .msg-cap{padding:7px 7px 3px}
+.chat-preview{max-width:560px;width:100%;margin:0 auto;display:flex;align-items:center;gap:11px;padding:10px 14px;border-top:1px solid #222;background:#101010}
+.chat-preview img{width:52px;height:52px;object-fit:cover;border-radius:10px;background:#fff}
+.chat-preview .cp-text{flex:1;min-width:0;font-size:14px;font-weight:600}
+.chat-preview .cp-text span{display:block;color:#8a8a8a;font-size:12px;font-weight:500;margin-top:2px}
+.chat-preview button{background:#1f1f1f;border:1px solid #2e2e2e;color:#fff;width:38px;height:38px;border-radius:11px;font-size:16px;cursor:pointer}
+.img-viewer{position:fixed;inset:0;background:rgba(0,0,0,.94);z-index:130;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px;cursor:pointer}
+.img-viewer img{max-width:100%;max-height:82vh;border-radius:14px;background:#fff}
+.img-viewer p{color:#c9c9c9;font-size:13px;margin-top:14px;text-align:center}
 #toast{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);background:#fff;color:#000;padding:13px 22px;border-radius:999px;font-weight:700;z-index:120;display:none;max-width:90vw;text-align:center}
 .req{background:#161616;border:1px solid #262626;border-radius:16px;padding:14px;margin-bottom:10px}
 .req b{font-size:15px}.req p{color:#a3a3a3;margin-top:4px;line-height:1.45;font-size:14px}
@@ -490,7 +502,7 @@ function startCloud(){
    const m=d.data();if(m.initiatedByRole!=="client")return;
    chatMeta[d.id]={...chatMeta[d.id],...m};store.set("chatMeta",chatMeta);
    if(!chatUnsubs[d.id])chatUnsubs[d.id]=fbDb.collection("chats").doc(d.id).collection("messages").orderBy("at").onSnapshot(ms=>{
-    chats[d.id]=ms.docs.map(x=>x.data());store.set("chats",chats);
+    chats[d.id]=ms.docs.map(x=>x.data());try{store.set("chats",chats)}catch(e){}
     if(chatId===d.id&&$("chatBody"))paintChat();
     if(!$("tab-messages").classList.contains("hidden"))renderMessages();
    },cloudFail);
@@ -511,9 +523,9 @@ function cloudEnsureThread(tid){
  fbDb.collection("chats").doc(tid).set(chatMeta[tid],{merge:true}).catch(cloudFail);
 }
 function cloudPushMsg(tid,msg){
- if(!fbDb)return;
+ if(!fbDb)return Promise.reject(new Error("no-db"));
  cloudEnsureThread(tid);
- fbDb.collection("chats").doc(tid).collection("messages").add(msg).catch(cloudFail);
+ return fbDb.collection("chats").doc(tid).collection("messages").add(msg);
 }
 function enterApp(){
  $("loginPage").classList.add("hidden");$("rolePage").classList.add("hidden");$("appPage").classList.remove("hidden");$("bottomNav").classList.remove("hidden");
@@ -750,13 +762,16 @@ function canAccessThread(tid){
  if(user.role==="editor")return m.editorId===user.uid;
  return false;
 }
-function pushMsg(tid,text){
+function pushMsg(tid,text,image){
  if(!canAccessThread(tid))return false;
  if(!chats[tid])chats[tid]=[];
- const msg={from:user.uid,fromRole:user.role,text:text,at:Date.now()};
- chats[tid].push(msg);store.set("chats",chats);cloudPushMsg(tid,msg);
+ const msg={from:user.uid,fromRole:user.role,text:text||"",at:Date.now()};
+ if(image){msg.type="image";msg.image=image}
+ chats[tid].push(msg);try{store.set("chats",chats)}catch(e){}
+ cloudPushMsg(tid,msg).catch(e=>{cloudFail(e);if(image)toast("Photo could not be sent online. Please check your connection and try again.")});
  return true;
 }
+function isChatImage(v){return typeof v==="string"&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v)}
 function renderMessages(){
  const ids=Object.keys(chatMeta).filter(id=>canAccessThread(id)&&chats[id]&&chats[id].length)
   .sort((a,b)=>(chats[b][chats[b].length-1].at||0)-(chats[a][chats[a].length-1].at||0));
@@ -769,7 +784,7 @@ function renderMessages(){
   const av=isEd?`<div class="avatar">${esc(String(otherName||"C").trim()[0]||"C")}</div>`:avatarHTML(findEditor(m.editorId)||{name:otherName});
   const d=new Date(last.at).toLocaleDateString("en-IN",{day:"numeric",month:"short"});
   return`<div class="conv" onclick="openChat('${id}')">${av}
-  <div style="min-width:0"><div class="conv-name">${esc(otherName)}</div><div class="small">${esc(idLine)}</div><div class="conv-last">${esc(last.text)}</div></div>
+  <div style="min-width:0"><div class="conv-name">${esc(otherName)}</div><div class="small">${esc(idLine)}</div><div class="conv-last">${esc(last.text||(last.image?"📷 Photo":""))}</div></div>
   <div class="conv-date">${d}</div></div>`;
  }).join(""):'<div class="empty"><div class="ic">💬</div><h3>No messages</h3></div>';
 }
@@ -779,8 +794,12 @@ function openChatUI(title,subtitle,avatar){
  <div class="chat-head"><button class="back" onclick="closeChat()">←</button>${avatar}
  <div style="min-width:0"><div class="conv-name">${esc(title)}</div><div class="small">${esc(subtitle)}</div></div></div>
  <div class="chat-body" id="chatBody"></div>
- <div class="chat-input"><input id="chatText" placeholder="Write a message..." onkeydown="if(event.key==='Enter')sendMsg()">
- <button onclick="sendMsg()">➤</button></div></div>`;
+ <div id="chatPreview"></div>
+ <div class="chat-input"><button class="attach" id="chatAttach" title="Send a photo or QR scanner" aria-label="Send a photo or QR scanner" onclick="document.getElementById('chatFile').click()">📷</button>
+ <input type="file" id="chatFile" accept="image/*" style="display:none" onchange="pickChatImage(this)">
+ <input id="chatText" placeholder="Write a message..." onkeydown="if(event.key==='Enter')sendMsg()">
+ <button id="chatSend" onclick="sendMsg()">➤</button></div></div>`;
+ pendingChatImage=null;
  paintChat();
 }
 function openChat(id){
@@ -799,15 +818,62 @@ function openChat(id){
  openChatUI(e.name,editorIdLine(chatMeta[tid]),avatarHTML(e));
 }
 function paintChat(){
- $("chatBody").innerHTML=(chats[chatId]||[]).map(m=>`<div class="msg ${(m.from===user.uid||m.from==="me")?"me":"them"}">${esc(m.text)}</div>`).join("");
+ $("chatBody").innerHTML=(chats[chatId]||[]).map(m=>{
+  const side=(m.from===user.uid||m.from==="me")?"me":"them";
+  if(isChatImage(m.image))return`<div class="msg has-img ${side}"><img class="msg-img" src="${m.image}" alt="Photo" onclick="viewChatImage(this)">${m.text?`<div class="msg-cap">${esc(m.text)}</div>`:""}</div>`;
+  return`<div class="msg ${side}">${esc(m.text)}</div>`;
+ }).join("");
  $("chatBody").scrollTop=999999;
 }
-function sendMsg(){
- const t=$("chatText").value.trim();if(!t)return;
- if(!pushMsg(chatId,t))return toast("Only clients can start a conversation.");
- $("chatText").value="";paintChat();
+function viewChatImage(img){
+ const v=document.createElement("div");v.className="img-viewer";
+ v.innerHTML=`<img src="${img.src}" alt="Photo"><p>Tap anywhere to close. To pay, scan this QR code with your payment app.</p>`;
+ v.onclick=()=>v.remove();document.body.appendChild(v);
 }
-function closeChat(){$("chatRoot").innerHTML="";chatId=null;if(!$("tab-messages").classList.contains("hidden"))renderMessages()}
+let pendingChatImage=null;
+function clearChatPreview(){pendingChatImage=null;const e=$("chatPreview");if(e)e.innerHTML="";const t=$("chatText");if(t)t.placeholder="Write a message..."}
+function showChatPreview(){
+ $("chatPreview").innerHTML=`<div class="chat-preview"><img src="${pendingChatImage}" alt="Selected photo">
+ <div class="cp-text">Photo ready to send<span>Add a caption below if you like, then tap send.</span></div>
+ <button title="Remove photo" aria-label="Remove photo" onclick="clearChatPreview()">✕</button></div>`;
+ $("chatText").placeholder="Add a caption (optional)...";$("chatText").focus();
+}
+/* Photo ko chhota karke bhejo taaki Firestore mein ja sake (QR scanner saaf dikhe, isliye size zyada chhota nahi). */
+async function compressChatImage(file){
+ let bmp=null;
+ try{bmp=await createImageBitmap(file,{imageOrientation:"from-image"})}catch(e){}
+ if(!bmp){bmp=await new Promise((res,rej)=>{const img=new Image();const url=URL.createObjectURL(file);
+  img.onload=()=>{URL.revokeObjectURL(url);res(img)};img.onerror=()=>{URL.revokeObjectURL(url);rej(new Error("bad-image"))};img.src=url})}
+ const W=bmp.width,H=bmp.height;
+ for(const maxDim of[1280,1024,800,640]){
+  const m=Math.min(1,maxDim/Math.max(W,H));
+  const c=document.createElement("canvas");c.width=Math.max(1,Math.round(W*m));c.height=Math.max(1,Math.round(H*m));
+  const ctx=c.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(bmp,0,0,c.width,c.height);
+  for(const q of[.85,.75,.65,.55]){
+   const out=c.toDataURL("image/jpeg",q);
+   if(out.length<=650000)return out;
+  }
+ }
+ return null;
+}
+async function pickChatImage(inp){
+ const f=inp.files&&inp.files[0];inp.value="";if(!f)return;
+ if(!/^image\//.test(f.type||""))return toast("Please choose a photo or QR scanner image.");
+ const btn=$("chatAttach");if(btn)btn.disabled=true;
+ toast("Please wait, preparing photo...");
+ try{
+  const data=await compressChatImage(f);
+  if(!data)return toast("This photo is too large. Please try a smaller photo.");
+  pendingChatImage=data;showChatPreview();
+ }catch(e){toast("Could not read this photo. Please try another one.")}
+ finally{if(btn)btn.disabled=false}
+}
+function sendMsg(){
+ const t=$("chatText").value.trim();if(!t&&!pendingChatImage)return;
+ if(!pushMsg(chatId,t,pendingChatImage))return toast("Only clients can start a conversation.");
+ $("chatText").value="";clearChatPreview();paintChat();
+}
+function closeChat(){pendingChatImage=null;$("chatRoot").innerHTML="";chatId=null;if(!$("tab-messages").classList.contains("hidden"))renderMessages()}
 function renderProfile(){
  $("profileBody").innerHTML=`<div class="profile-card">
  <div class="p-photo-wrap" onclick="document.getElementById('dpInput').click()" style="cursor:pointer">${profile.photo?`<img class="p-photo" src="${profile.photo}" alt="DP">`:'<div class="p-empty"><span class="cam">📷</span><span>No profile photo</span></div>'}
