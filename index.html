@@ -228,8 +228,9 @@ nav button.on{color:#f43f4e}
 </div>
 
 <div id="tab-orders" class="hidden">
-<h1>Orders</h1>
-<p class="sub" style="margin-bottom:20px">Your video editing orders will appear here.</p>
+<h1>My orders</h1>
+<p class="sub" id="orderCount" style="margin-bottom:20px">0 orders</p>
+<div class="chips" id="orderChips"></div>
 <div id="orderList"></div>
 </div>
 
@@ -445,11 +446,28 @@ function showTab(t){
  window.scrollTo(0,0);
  if(t==="home")renderHome();if(t==="discover")renderDiscover();if(t==="messages")renderMessages();if(t==="services")renderPackages();if(t==="orders")renderOrders();if(t==="profile")renderProfile();
 }
+let orderFilter="All";
+const ORDER_FILTERS=["All","Pending","Accepted","In Progress","Delivered","Completed","Cancelled"];
+function orderMatches(r){
+ const st=String(r.status||"pending").toLowerCase();
+ if(orderFilter==="All")return true;
+ if(orderFilter==="Pending")return st==="pending";
+ if(orderFilter==="Accepted")return st==="accepted";
+ if(orderFilter==="In Progress")return st==="active"||st==="in progress"||st==="in_progress";
+ if(orderFilter==="Delivered")return st==="delivered";
+ if(orderFilter==="Completed")return st==="completed";
+ if(orderFilter==="Cancelled")return st==="cancelled"||st==="canceled"||st==="rejected";
+ return true;
+}
+function setOrderFilter(f){orderFilter=f;renderOrders()}
 function renderOrders(){
- $("orderList").innerHTML=requests.length?requests.map(r=>`
+ $("orderCount").textContent=requests.length+" orders";
+ $("orderChips").innerHTML=ORDER_FILTERS.map(f=>`<button class="chip ${f===orderFilter?"sel":""}" onclick="setOrderFilter('${f}')">${f}</button>`).join("");
+ const list=requests.filter(orderMatches);
+ $("orderList").innerHTML=list.length?list.map(r=>`
   <div class="req"><b>${esc(r.pkg||"Video editing order")}</b> <b style="color:#f43f4e">₹${r.price||0}</b>
   <p>Status: ${esc(r.status||"pending")}</p></div>`).join(""):
-  `<div class="empty"><div class="ic"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg></div><h3>No orders yet</h3><p>Your orders will appear here.</p></div>`;
+  `<div class="empty"><div class="ic"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg></div><h3>No orders here</h3><p>Hire an editor from the Explore page to<br>start a project.</p></div>`;
 }
 function myEditorCard(){
  return{id:"me",name:profile.fullName||(user?user.name:""),photo:profile.photo||"",cat:profile.spec,rating:0,reviews:0,about:profile.bio,price:profile.price,available:profile.available,skills:profile.skills,software:profile.software,packages:packages,logo:true};
@@ -458,7 +476,8 @@ function allEditors(){return profile?[myEditorCard()]:[]}
 function otherEditors(){return allEditors().filter(e=>e.id!=="me")}
 function avatarHTML(e){return e.photo?`<div class="avatar"><img src="${e.photo}" alt=""></div>`:e.logo?`<div class="avatar">📷</div>`:`<div class="avatar">${esc(e.name.trim()[0]||"E")}</div>`}
 function renderHome(){
- $("homeTitle").textContent="Hey, "+(profile.fullName||user.name)+" 👋";
+ const firstName=String(profile.fullName||user.name||"").trim().split(/\s+/)[0]||"";
+ $("homeTitle").textContent=(user.role==="client"?"Welcome, ":"Hey, ")+firstName+" 👋";
  const pending=requests.filter(r=>r.status==="pending").length;
  const active=requests.filter(r=>r.status==="active").length;
  const done=requests.filter(r=>r.status==="completed").length;
