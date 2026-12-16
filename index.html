@@ -702,8 +702,8 @@ function editorCardHTML(e){
  return`<div class="ed-card">
  <div class="ed-top">${avatarHTML(e)}
  <div><div class="ed-name">${esc(e.name)}</div>
+ <div class="ed-cat">Video Editor</div>
  ${cleanUsername(e.username)?`<div class="ed-cat">@${esc(cleanUsername(e.username))}</div>`:""}
- ${e.cat?`<div class="ed-cat">${esc(e.cat)}</div>`:""}
  ${e.rating?`<div class="ed-rate">★ ${e.rating} <span>(${e.reviews})</span></div>`:""}</div>
  ${own?"":`<button class="heart ${fav?"on":""}" onclick="toggleFav('${e.id}')">${fav?"♥":"♡"}</button>`}</div>
  ${e.about?`<p class="ed-about">${esc(e.about)}</p>`:""}
@@ -731,17 +731,18 @@ function renderDiscover(){
 function findEditor(id){return allEditors().find(e=>e.id===id)}
 function viewEditor(id){
  const e=findEditor(id);if(!e)return;
- openSheet(`<div style="text-align:center">${e.photo?`<img class="p-photo" src="${e.photo}">`:e.logo?'<div class="p-empty"><span class="cam">📷</span></div>':`<div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">${esc(e.name[0])}</div>`}
+ const skills=e.skills||[],software=e.software||[],pkgs=e.packages||[];
+ openSheet(`<div style="text-align:center">${e.photo?`<img class="p-photo" src="${e.photo}">`:`<div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">${esc((e.name||"E")[0])}</div>`}
  <div class="p-name" style="margin-top:16px">${esc(e.name)}</div>
+ <div><span class="p-pill">VIDEO EDITOR</span></div>
  ${cleanUsername(e.username)?`<div class="p-user">@${esc(cleanUsername(e.username))}</div>`:""}
- <div class="p-user">${esc(e.cat)}</div>
+ ${e.cat?`<div class="p-user">${esc(e.cat)}</div>`:""}
  ${e.rating?`<div class="ed-rate" style="margin-top:8px">★ ${e.rating} <span>(${e.reviews} reviews)</span></div>`:""}
- <p class="p-bio">${esc(e.about)}</p>
- <div class="skill-chips">${e.skills.map(s=>`<span class="chip">${esc(s)}</span>`).join("")}${e.software.map(s=>`<span class="chip red">${esc(s)}</span>`).join("")}</div>
- <p class="sub">Starting price: <b style="color:#fff">${startPrice(e)?"₹"+startPrice(e):"—"}</b> &nbsp;•&nbsp; ${e.available?"🟢 Available":"Busy"}</p></div>
- <h2 style="margin:26px 0 14px">Packages</h2>
- ${e.packages&&e.packages.length?e.packages.map((p,i)=>pkgHTML(p,user&&user.role==="client"&&e.id!==user.uid?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire this package — ₹${p.price}</button>`:"")).join(""):'<p class="sub">No packages available yet.</p>'}
+ <p class="p-bio">${esc(e.about||"No bio yet")}</p>
+ ${skills.length||software.length?`<div class="skill-chips">${skills.map(s=>`<span class="chip">${esc(s)}</span>`).join("")}${software.map(s=>`<span class="chip red">${esc(s)}</span>`).join("")}</div>`:""}
+ <p class="sub">${startPrice(e)?`Starting price: <b style="color:#fff">₹${startPrice(e)}</b> &nbsp;•&nbsp; `:""}${e.available?"🟢 Available":"Busy"}</p></div>
  ${user&&user.role==="client"&&e.id!==user.uid?`<button class="btn" onclick="closeSheet();openChat('${e.id}')">💬 Contact</button>`:user&&e.id===user.uid?`<button class="btn" onclick="closeSheet();showTab('services')">Manage my packages</button>`:'<p class="sub" style="text-align:center">Only clients can start a conversation with an editor.</p>'}
+ ${pkgs.length?`<h2 style="margin:26px 0 14px">Packages</h2>${pkgs.map((p,i)=>pkgHTML(p,user&&user.role==="client"&&e.id!==user.uid?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire this package — ₹${p.price}</button>`:"")).join("")}`:""}
  <button class="btn ghost" onclick="closeSheet()">Close</button>`);
 }
 function pkgHTML(p,actions){
