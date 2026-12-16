@@ -289,6 +289,8 @@ let user=store.get("user",null);
 let profile=store.get("profile",null);
 let packages=store.get("packages",[]);
 let chats=store.get("chats",{});
+let chatMeta=store.get("chatMeta",{});
+let sharedEditors=[];/* Firestore se aane wale editor profiles yahan bhare jayenge; client accounts is list mein kabhi nahi aayenge. */
 let requests=store.get("requests",[]);
 let favs=store.get("favs",[]);
 let works=store.get("works",[]);
@@ -297,7 +299,8 @@ function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";set
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function chooseRole(r){role=r;$("roleClient").classList.toggle("sel",r==="client");$("roleEditor").classList.toggle("sel",r==="editor");$("roleContinue").disabled=false}
 function showRolePage(){role="";$("loginPage").classList.add("hidden");$("appPage").classList.add("hidden");$("bottomNav").classList.add("hidden");$("rolePage").classList.remove("hidden");$("roleClient").classList.remove("sel");$("roleEditor").classList.remove("sel");$("roleContinue").disabled=true;window.scrollTo(0,0)}
-function confirmRole(){if(!role||!user)return;user.role=role;store.set("role_"+user.uid,role);store.set("user",user);enterApp();toast("Welcome, "+user.name+" 👋")}
+function confirmRole(){if(!role||!user)return;user.role=role;store.set("role_"+user.uid,role);store.set("user",user);loadMyPackages();enterApp();toast("Welcome, "+user.name+" 👋")}
+function loadMyPackages(){if(!user)return;if(user.role==="editor"){const own=store.get("packages_"+user.uid,null);packages=own!==null?own:store.get("packages",[]);store.set("packages_"+user.uid,packages);store.set("packages",packages)}else{packages=[]}}
 let authMode="signup";
 function setAuthMode(m){authMode=m;$("authErr").style.display="none";$("authOk").style.display="none";$("authStatus").style.display="none";
  $("signupExtra").classList.toggle("hidden",m==="login");
@@ -368,7 +371,7 @@ async function login(){
 }
 async function logout(){try{if(fbAuth)await fbAuth.signOut()}catch(e){}store.set("user",null);user=null;location.reload()}
 function downloadMyData(){
- const data={exportedAt:new Date().toISOString(),account:user,profile:profile,packages:packages,requests:requests,orders:store.get("orders",[]),messages:chats,favourites:favs,portfolio:works};
+ const data={exportedAt:new Date().toISOString(),account:user,profile:profile,packages:packages,requests:requests,orders:store.get("orders",[]),messages:chats,chatMeta:chatMeta,favourites:favs,portfolio:works};
  const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="skil-edits-my-data.json";
  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
@@ -421,7 +424,7 @@ function onFbUser(fbUser){
  profile=savedProfile||{fullName:name,username:"",bio:"",spec:"",exp:"",price:"",skills:[],software:[],available:false,photo:""};
  if(!profile.fullName||!profile.fullName.trim()||(googleName&&profile.fullName.trim()===emailName))profile.fullName=name;
  store.set("profile_"+fbUser.uid,profile);store.set("profile",profile);if(user&&user.uid)store.set("profile_"+user.uid,profile);
- if(savedRole){enterApp()}else{showRolePage()}
+ if(savedRole){loadMyPackages();enterApp()}else{showRolePage()}
 }
 if(fbAuth){fbAuth.onAuthStateChanged(onFbUser)}else{authError("Please check your internet connection and reload the page.")}
 window.addEventListener("error",function(ev){const lp=$("loginPage");if(lp&&!lp.classList.contains("hidden")&&$("authErr").style.display!=="block")authError("Something went wrong. Please check your internet connection and try again.")});
@@ -469,11 +472,37 @@ function renderOrders(){
   <p>Status: ${esc(r.status||"pending")}</p></div>`).join(""):
   `<div class="empty"><div class="ic"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg></div><h3>No orders here</h3><p>Hire an editor from the Explore page to<br>start a project.</p></div>`;
 }
-function myEditorCard(){
- return{id:"me",name:profile.fullName||(user?user.name:""),photo:profile.photo||"",cat:profile.spec,rating:0,reviews:0,about:profile.bio,price:profile.price,available:profile.available,skills:profile.skills,software:profile.software,packages:packages,logo:true};
+function editorCardFromProfile(uid,pr,pkgs){
+ return{id:uid,uid:uid,role:"editor",name:pr.fullName||"Editor",username:pr.username||"",photo:pr.photo||"",cat:pr.spec||"",rating:0,reviews:0,about:pr.bio||"",price:pr.price||"",available:!!pr.available,skills:pr.skills||[],software:pr.software||[],packages:pkgs||[],logo:!pr.photo};
 }
-function allEditors(){return profile?[myEditorCard()]:[]}
-function otherEditors(){return allEditors().filter(e=>e.id!=="me")}
+function myEditorCard(){
+ if(!user||user.role!=="editor"||!profile)return null;
+ return editorCardFromProfile(user.uid,profile,packages);
+}
+function localEditors(){
+ const map=new Map();
+ Object.keys(localStorage).forEach(k=>{
+  const m=k.match(/^skil5_profile_(.+)$/);if(!m)return;
+  const uid=m[1];
+  if(store.get("role_"+uid,"")!=="editor")return;/* Client account kabhi directory mein nahi */
+  const pr=store.get("profile_"+uid,null);
+  if(pr)map.set(uid,editorCardFromProfile(uid,pr,store.get("packages_"+uid,[])));
+ });
+ const mine=myEditorCard();if(mine)map.set(mine.id,mine);
+ return[...map.values()];
+}
+function allEditors(){
+ const map=new Map();
+ [...sharedEditors,...localEditors()].forEach(e=>{
+  if(!e||e.role!=="editor")return;/* Sirf editor accounts/packages; client kabhi nahi */
+  const id=e.id||e.uid;if(!id)return;
+  map.set(id,{...e,id:id,uid:id,cat:e.cat||"",skills:e.skills||[],software:e.software||[],packages:e.packages||[]});
+ });
+ return[...map.values()];
+}
+/* Explore/Discover: client ko saare editors/packages; editor ko dusre editors ke saath apna profile/package bhi. */
+function discoverEditors(){return allEditors()}
+function otherEditors(){return allEditors().filter(e=>!user||e.id!==user.uid)}
 function avatarHTML(e){return e.photo?`<div class="avatar"><img src="${e.photo}" alt=""></div>`:e.logo?`<div class="avatar">📷</div>`:`<div class="avatar">${esc(e.name.trim()[0]||"E")}</div>`}
 function renderHome(){
  const firstName=String(profile.fullName||user.name||"").trim().split(/\s+/)[0]||"";
@@ -502,36 +531,39 @@ function renderHome(){
    <div class="stat"><div class="k">MY<br>REQUESTS</div><div class="v">${requests.length}</div></div>
    <div class="stat"><div class="k">ACTIVE ORDERS</div><div class="v">${active}</div></div>
    <div class="stat"><div class="k">COMPLETED</div><div class="v">${done}</div></div>
-   <div class="stat"><div class="k">EDITORS</div><div class="v red">${otherEditors().length}</div></div>`;
-  const eds=otherEditors();$("homeBody").innerHTML="<h2>Editors</h2>"+(eds.length?eds.map(editorCardHTML).join(""):'<div class="empty"><div class="ic">▦</div><h3>No editors yet</h3><p>Editors will appear here once they join.</p></div>');
+   <div class="stat"><div class="k">EDITORS</div><div class="v red">${discoverEditors().length}</div></div>`;
+  const eds=discoverEditors();$("homeBody").innerHTML="<h2>Editors</h2>"+(eds.length?eds.map(editorCardHTML).join(""):'<div class="empty"><div class="ic">▦</div><h3>No editors yet</h3><p>Editors will appear here once they join.</p></div>');
  }
 }
 function setReq(i,s){requests[i].status=s;store.set("requests",requests);renderHome();toast("Status: "+s)}
 function editorCardHTML(e){
  const fav=favs.includes(e.id);
+ const own=!!(user&&e.id===user.uid);
+ const canContact=!!(user&&user.role==="client"&&!own);/* Message sirf client shuru kar sakta hai */
  return`<div class="ed-card">
  <div class="ed-top">${avatarHTML(e)}
- <div><div class="ed-name">${esc(e.name)}</div>
+ <div><div class="ed-name">${esc(e.name)}${own?' <span style="color:#f43f4e;font-size:13px">(You)</span>':""}</div>
+ ${e.username?`<div class="ed-cat">@${esc(String(e.username).replace(/^@/,""))}</div>`:""}
  ${e.cat?`<div class="ed-cat">${esc(e.cat)}</div>`:""}
  ${e.rating?`<div class="ed-rate">★ ${e.rating} <span>(${e.reviews})</span></div>`:""}</div>
- <button class="heart ${fav?"on":""}" onclick="toggleFav('${e.id}')">${fav?"♥":"♡"}</button></div>
+ ${own?"":`<button class="heart ${fav?"on":""}" onclick="toggleFav('${e.id}')">${fav?"♥":"♡"}</button>`}</div>
  ${e.about?`<p class="ed-about">${esc(e.about)}</p>`:""}
  <div class="ed-price-row"><div class="ed-price">From <b>${e.price?"₹"+e.price:"—"}</b></div>
  <span class="avail ${e.available?"":"off"}">● ${e.available?"Available":"Busy"}</span></div>
  <div class="row2"><button class="btn ghost" onclick="viewEditor('${e.id}')">👁 View Profile</button>
- <button class="btn" onclick="openChat('${e.id}')">💬 Contact</button></div></div>`;
+ ${canContact?`<button class="btn" onclick="openChat('${e.id}')">💬 Contact</button>`:own?`<button class="btn" onclick="showTab('services')">My packages</button>`:""}</div></div>`;
 }
 function toggleFav(id){favs=favs.includes(id)?favs.filter(x=>x!==id):[...favs,id];store.set("favs",favs);renderDiscover()}
 function renderCats(){$("catChips").innerHTML=CATS.map(c=>`<button class="chip ${c===cat?"sel":""}" onclick="cat='${c}';renderCats();renderDiscover()">${c}</button>`).join("")}
 function toggleAvailOnly(){availOnly=!availOnly;$("availOnly").classList.toggle("on",availOnly);renderDiscover()}
 function renderDiscover(){
  const q=($("searchBox").value||"").toLowerCase(),sk=$("filterSkill").value,bud=$("filterBudget").value;
- let list=otherEditors().filter(e=>{
+ let list=discoverEditors().filter(e=>{
   if(availOnly&&!e.available)return false;
-  if(cat!=="All categories"&&!e.cat.toLowerCase().includes(cat.split(" ")[0].toLowerCase()))return false;
-  if(sk&&![...e.skills,...e.software].includes(sk))return false;
+  if(cat!=="All categories"&&!(e.cat||"").toLowerCase().includes(cat.split(" ")[0].toLowerCase()))return false;
+  if(sk&&![...(e.skills||[]),...(e.software||[])].includes(sk))return false;
   if(bud&&(!e.price||e.price>+bud))return false;
-  if(q&&!(e.name+" "+e.cat+" "+e.skills.join(" ")).toLowerCase().includes(q))return false;
+  if(q&&!(e.name+" "+(e.username||"")+" "+(e.cat||"")+" "+(e.skills||[]).join(" ")).toLowerCase().includes(q))return false;
   return true;
  });
  $("editorList").innerHTML=list.length?list.map(editorCardHTML).join(""):'<div class="empty"><div class="ic">◎</div><h3>No editors yet</h3><p>When an editor creates a profile,<br>they will appear here.</p></div>';
@@ -540,15 +572,16 @@ function findEditor(id){return allEditors().find(e=>e.id===id)}
 function viewEditor(id){
  const e=findEditor(id);if(!e)return;
  openSheet(`<div style="text-align:center">${e.photo?`<img class="p-photo" src="${e.photo}">`:e.logo?'<div class="p-empty"><span class="cam">📷</span></div>':`<div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">${esc(e.name[0])}</div>`}
- <div class="p-name" style="margin-top:16px">${esc(e.name)}</div>
+ <div class="p-name" style="margin-top:16px">${esc(e.name)}${user&&e.id===user.uid?' <span style="color:#f43f4e;font-size:14px">(You)</span>':""}</div>
+ ${e.username?`<div class="p-user">@${esc(String(e.username).replace(/^@/,""))}</div>`:""}
  <div class="p-user">${esc(e.cat)}</div>
  ${e.rating?`<div class="ed-rate" style="margin-top:8px">★ ${e.rating} <span>(${e.reviews} reviews)</span></div>`:""}
  <p class="p-bio">${esc(e.about)}</p>
  <div class="skill-chips">${e.skills.map(s=>`<span class="chip">${esc(s)}</span>`).join("")}${e.software.map(s=>`<span class="chip red">${esc(s)}</span>`).join("")}</div>
  <p class="sub">Starting price: <b style="color:#fff">${e.price?"₹"+e.price:"—"}</b> &nbsp;•&nbsp; ${e.available?"🟢 Available":"Busy"}</p></div>
  <h2 style="margin:26px 0 14px">Packages</h2>
- ${e.packages&&e.packages.length?e.packages.map((p,i)=>pkgHTML(p,`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire this package — ₹${p.price}</button>`)).join(""):'<p class="sub">No packages available yet.</p>'}
- <button class="btn" onclick="closeSheet();openChat('${e.id}')">💬 Contact</button>
+ ${e.packages&&e.packages.length?e.packages.map((p,i)=>pkgHTML(p,user&&user.role==="client"&&e.id!==user.uid?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire this package — ₹${p.price}</button>`:"")).join(""):'<p class="sub">No packages available yet.</p>'}
+ ${user&&user.role==="client"&&e.id!==user.uid?`<button class="btn" onclick="closeSheet();openChat('${e.id}')">💬 Contact</button>`:user&&e.id===user.uid?`<button class="btn" onclick="closeSheet();showTab('services')">Manage my packages</button>`:'<p class="sub" style="text-align:center">Only clients can start a conversation with an editor.</p>'}
  <button class="btn ghost" onclick="closeSheet()">Close</button>`);
 }
 function pkgHTML(p,actions){
@@ -557,11 +590,14 @@ function pkgHTML(p,actions){
  <div class="meta">🕐 ${p.days}-day delivery<br>↻ ${p.revisions} revision</div>${actions||""}</div>`;
 }
 function hirePkg(edId,i){
- if(edId==="me")return toast("You cannot hire your own package.");
- const e=findEditor(edId),p=e.packages[i];
- requests.unshift({from:user.name,to:e.name,pkg:p.name,price:p.price,status:"pending",at:Date.now()});
+ if(!user||user.role!=="client")return toast("Only clients can hire an editor.");
+ if(edId===user.uid)return toast("You cannot hire your own package.");
+ const e=findEditor(edId);if(!e||e.role!=="editor")return;
+ const p=e.packages[i];if(!p)return;
+ requests.unshift({from:profile.fullName||user.name,clientId:user.uid,clientUsername:profile.username||"",to:e.name,editorId:e.id,pkg:p.name,price:p.price,status:"pending",at:Date.now()});
  store.set("requests",requests);
- pushMsg(edId,"me",`Hi! I would like to hire your "${p.name}" package (₹${p.price}). ${p.included}`);
+ const tid=ensureClientThread(e);
+ if(tid)pushMsg(tid,`Hi! I would like to hire your "${p.name}" package (₹${p.price}). ${p.included}`);
  closeSheet();toast("Request sent ✅ The editor has been notified.");
 }
 function renderPackages(){
@@ -570,7 +606,7 @@ function renderPackages(){
  <button class="btn danger" onclick="delPackage(${i})">🗑 Delete</button></div>`)).join("")
  :'<div class="empty"><div class="ic">▤</div><h3>No packages yet</h3><p>Create your first package, for example<br>Basic ₹199, Standard ₹499, Premium ₹999.</p></div>';
 }
-function delPackage(i){packages.splice(i,1);store.set("packages",packages);renderPackages();toast("Package deleted.")}
+function delPackage(i){packages.splice(i,1);store.set("packages",packages);if(user)store.set("packages_"+user.uid,packages);renderPackages();toast("Package deleted.")}
 function openPackage(i){
  editPkgIdx=(typeof i==="number")?i:-1;
  const p=editPkgIdx>=0?packages[editPkgIdx]:{name:"",price:"",included:"",days:3,revisions:1};
@@ -595,44 +631,90 @@ function savePackage(){
  if(!included)return toast("Please describe what is included in this package.");
  const p={name,price,included,days:+$("pkgDays").value||3,revisions:+$("pkgRev").value||0};
  if(editPkgIdx>=0)packages[editPkgIdx]=p;else packages.unshift(p);
- store.set("packages",packages);closeSheet();showTab("services");toast("Package published successfully 🎉");
+ store.set("packages",packages);if(user)store.set("packages_"+user.uid,packages);closeSheet();showTab("services");toast("Package published successfully 🎉");
 }
-function pushMsg(edId,from,text){
- if(edId==="me")return;
- if(!chats[edId])chats[edId]=[];
- chats[edId].push({from,text,at:Date.now()});store.set("chats",chats);
+function threadIdFor(clientId,editorId){return clientId+"__"+editorId}
+function clientIdLine(m){
+ const un=m.clientUsername?("@"+String(m.clientUsername).replace(/^@/,"")+" • "):"";
+ return un+"ID: "+m.clientId;
+}
+function editorIdLine(m){
+ const un=m.editorUsername?("@"+String(m.editorUsername).replace(/^@/,"")+" • "):"";
+ return un+"ID: "+m.editorId;
+}
+/* Conversation sirf client shuru kar sakta hai; editor ko tabhi dikhegi jab client ne message/hire kiya ho. */
+function ensureClientThread(e){
+ if(!user||user.role!=="client"||!e||e.role!=="editor"||e.id===user.uid)return null;
+ const tid=threadIdFor(user.uid,e.id);
+ const identity={clientId:user.uid,clientName:profile.fullName||user.name,clientUsername:profile.username||"",clientEmail:user.email||""};
+ if(!chatMeta[tid])chatMeta[tid]={...identity,editorId:e.id,editorName:e.name,editorUsername:e.username||"",initiatedByRole:"client",initiatedByUid:user.uid,createdAt:Date.now()};
+ else Object.assign(chatMeta[tid],identity,{editorName:e.name,editorUsername:e.username||""});
+ store.set("chatMeta",chatMeta);
+ if(!chats[tid])chats[tid]=[];
+ return tid;
+}
+function canAccessThread(tid){
+ const m=chatMeta[tid];if(!m||!user||m.initiatedByRole!=="client")return false;
+ if(user.role==="client")return m.clientId===user.uid;
+ if(user.role==="editor")return m.editorId===user.uid;
+ return false;
+}
+function pushMsg(tid,text){
+ if(!canAccessThread(tid))return false;
+ if(!chats[tid])chats[tid]=[];
+ chats[tid].push({from:user.uid,fromRole:user.role,text:text,at:Date.now()});
+ store.set("chats",chats);
+ return true;
 }
 function renderMessages(){
- const ids=Object.keys(chats).filter(id=>id!=="me"&&chats[id].length&&findEditor(id));
+ const ids=Object.keys(chatMeta).filter(id=>canAccessThread(id)&&chats[id]&&chats[id].length)
+  .sort((a,b)=>(chats[b][chats[b].length-1].at||0)-(chats[a][chats[a].length-1].at||0));
  $("convCount").textContent=ids.length+" conversations";
  $("convList").innerHTML=ids.length?ids.map(id=>{
-  const e=findEditor(id)||{name:id};const last=chats[id][chats[id].length-1];
+  const m=chatMeta[id],last=chats[id][chats[id].length-1];
+  const isEd=user.role==="editor";
+  const otherName=isEd?m.clientName:m.editorName;
+  const idLine=isEd?clientIdLine(m):editorIdLine(m);
+  const av=isEd?`<div class="avatar">${esc(String(otherName||"C").trim()[0]||"C")}</div>`:avatarHTML(findEditor(m.editorId)||{name:otherName});
   const d=new Date(last.at).toLocaleDateString("en-IN",{day:"numeric",month:"short"});
-  return`<div class="conv" onclick="openChat('${id}')">${avatarHTML(e)}
-  <div style="min-width:0"><div class="conv-name">${esc(e.name)}</div><div class="conv-last">${esc(last.text)}</div></div>
+  return`<div class="conv" onclick="openChat('${id}')">${av}
+  <div style="min-width:0"><div class="conv-name">${esc(otherName)}</div><div class="small">${esc(idLine)}</div><div class="conv-last">${esc(last.text)}</div></div>
   <div class="conv-date">${d}</div></div>`;
  }).join(""):'<div class="empty"><div class="ic">💬</div><h3>No messages</h3></div>';
 }
 let chatId=null;
-function openChat(id){
- if(id==="me")return toast("You cannot message yourself.");
- chatId=id;const e=findEditor(id);if(!e)return;
- if(!chats[id]){chats[id]=[];store.set("chats",chats)}
+function openChatUI(title,subtitle,avatar){
  $("chatRoot").innerHTML=`<div class="chat-wrap">
- <div class="chat-head"><button class="back" onclick="closeChat()">←</button>${avatarHTML(e)}
- <div><div class="conv-name">${esc(e.name)}</div><div class="small">${e.available?"🟢 Available":""}</div></div></div>
+ <div class="chat-head"><button class="back" onclick="closeChat()">←</button>${avatar}
+ <div style="min-width:0"><div class="conv-name">${esc(title)}</div><div class="small">${esc(subtitle)}</div></div></div>
  <div class="chat-body" id="chatBody"></div>
  <div class="chat-input"><input id="chatText" placeholder="Write a message..." onkeydown="if(event.key==='Enter')sendMsg()">
  <button onclick="sendMsg()">➤</button></div></div>`;
  paintChat();
 }
+function openChat(id){
+ if(chatMeta[id]){
+  if(!canAccessThread(id))return toast("Only clients can start a conversation.");
+  chatId=id;const m=chatMeta[id];
+  if(user.role==="editor")openChatUI(m.clientName,clientIdLine(m),`<div class="avatar">${esc(String(m.clientName||"C").trim()[0]||"C")}</div>`);
+  else{const e=findEditor(m.editorId)||{name:m.editorName};openChatUI(m.editorName,editorIdLine(m),avatarHTML(e))}
+  return;
+ }
+ const e=findEditor(id);if(!e||e.role!=="editor")return;
+ if(!user||user.role!=="client")return toast("Only clients can start a conversation with an editor.");
+ if(e.id===user.uid)return toast("You cannot message yourself.");
+ const tid=ensureClientThread(e);if(!tid)return;
+ chatId=tid;
+ openChatUI(e.name,editorIdLine(chatMeta[tid]),avatarHTML(e));
+}
 function paintChat(){
- $("chatBody").innerHTML=(chats[chatId]||[]).map(m=>`<div class="msg ${m.from==="me"?"me":"them"}">${esc(m.text)}</div>`).join("");
+ $("chatBody").innerHTML=(chats[chatId]||[]).map(m=>`<div class="msg ${(m.from===user.uid||m.from==="me")?"me":"them"}">${esc(m.text)}</div>`).join("");
  $("chatBody").scrollTop=999999;
 }
 function sendMsg(){
  const t=$("chatText").value.trim();if(!t)return;
- pushMsg(chatId,"me",t);$("chatText").value="";paintChat();
+ if(!pushMsg(chatId,t))return toast("Only clients can start a conversation.");
+ $("chatText").value="";paintChat();
 }
 function closeChat(){$("chatRoot").innerHTML="";chatId=null;if(!$("tab-messages").classList.contains("hidden"))renderMessages()}
 function renderProfile(){
