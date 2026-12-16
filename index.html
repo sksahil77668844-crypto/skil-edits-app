@@ -123,6 +123,9 @@ nav button.on{color:#f43f4e}
 .msg.has-img{padding:6px}.msg.has-img .msg-cap{padding:7px 7px 3px}
 .chat-preview{max-width:560px;width:100%;margin:0 auto;display:flex;align-items:center;gap:11px;padding:10px 14px;border-top:1px solid #222;background:#101010}
 .chat-preview img{width:52px;height:52px;object-fit:cover;border-radius:10px;background:#fff}
+.msg-video{display:block;width:100%;max-width:280px;border-radius:12px;background:#000}
+.chat-preview video{width:92px;height:56px;object-fit:cover;border-radius:10px;background:#000}
+.msg .video-wait{font-size:13px;opacity:.85}
 .chat-preview .cp-text{flex:1;min-width:0;font-size:14px;font-weight:600}
 .chat-preview .cp-text span{display:block;color:#8a8a8a;font-size:12px;font-weight:500;margin-top:2px}
 .chat-preview button{background:#1f1f1f;border:1px solid #2e2e2e;color:#fff;width:38px;height:38px;border-radius:11px;font-size:16px;cursor:pointer}
@@ -762,29 +765,54 @@ function canAccessThread(tid){
  if(user.role==="editor")return m.editorId===user.uid;
  return false;
 }
-function pushMsg(tid,text,image){
+const CHAT_VIDEO_MAX=8*1024*1024;/* 8 MB tak ki video hisso mein online jayegi */
+const chatVideoCache={};/* apni bheji video turant dikhane ke liye (cloud par nahi jata) */
+function pushMsg(tid,text,media){
  if(!canAccessThread(tid))return false;
  if(!chats[tid])chats[tid]=[];
  const msg={from:user.uid,fromRole:user.role,text:text||"",at:Date.now()};
- if(image){msg.type="image";msg.image=image}
+ let chunks=null;
+ if(media&&media.kind==="image"){msg.type="image";msg.image=media.data}
+ if(media&&media.kind==="video"){
+  msg.type="video";msg.id="v"+Date.now()+Math.random().toString(36).slice(2,9);
+  msg.videoMime=media.mime;msg.videoName=media.name||"video";msg.videoSize=media.size||0;
+  const b64=String(media.data).split(",")[1]||"";
+  chunks=[];for(let i=0;i<b64.length;i+=600000)chunks.push(b64.slice(i,i+600000));
+  msg.videoChunks=chunks.length;
+  chatVideoCache[msg.id]=media.data;
+ }
  chats[tid].push(msg);try{store.set("chats",chats)}catch(e){}
- cloudPushMsg(tid,msg).catch(e=>{cloudFail(e);if(image)toast("Photo could not be sent online. Please check your connection and try again.")});
+ (async()=>{
+  await cloudPushMsg(tid,msg);
+  if(chunks)for(let i=0;i<chunks.length;i++)
+   await cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:msg.at,type:"videoChunk",chunkOf:msg.id,index:i,data:chunks[i]});
+ })().catch(e=>{cloudFail(e);
+  if(media&&media.kind==="image")toast("Photo could not be sent online. Please check your connection and try again.");
+  if(media&&media.kind==="video")toast("Video could not be sent online. Please check your connection and try again.");});
  return true;
 }
 function isChatImage(v){return typeof v==="string"&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v)}
+function chatVideoSrc(tid,m){
+ if(chatVideoCache[m.id])return chatVideoCache[m.id];
+ const parts=(chats[tid]||[]).filter(x=>x.type==="videoChunk"&&x.chunkOf===m.id)
+  .sort((a,b)=>a.index-b.index);
+ if(!m.videoChunks||parts.length<m.videoChunks)return "";
+ const src="data:"+(m.videoMime||"video/mp4")+";base64,"+parts.map(x=>x.data).join("");
+ chatVideoCache[m.id]=src;return src;
+}
 function renderMessages(){
  const ids=Object.keys(chatMeta).filter(id=>canAccessThread(id)&&chats[id]&&chats[id].length)
   .sort((a,b)=>(chats[b][chats[b].length-1].at||0)-(chats[a][chats[a].length-1].at||0));
  $("convCount").textContent=ids.length+" conversations";
  $("convList").innerHTML=ids.length?ids.map(id=>{
-  const m=chatMeta[id],last=chats[id][chats[id].length-1];
+  const m=chatMeta[id],vis=chats[id].filter(x=>x.type!=="videoChunk"),last=vis[vis.length-1]||chats[id][chats[id].length-1];
   const isEd=user.role==="editor";
   const otherName=isEd?m.clientName:m.editorName;
   const idLine=isEd?clientIdLine(m):editorIdLine(m);
   const av=isEd?`<div class="avatar">${esc(String(otherName||"C").trim()[0]||"C")}</div>`:avatarHTML(findEditor(m.editorId)||{name:otherName});
   const d=new Date(last.at).toLocaleDateString("en-IN",{day:"numeric",month:"short"});
   return`<div class="conv" onclick="openChat('${id}')">${av}
-  <div style="min-width:0"><div class="conv-name">${esc(otherName)}</div><div class="small">${esc(idLine)}</div><div class="conv-last">${esc(last.text||(last.image?"📷 Photo":""))}</div></div>
+  <div style="min-width:0"><div class="conv-name">${esc(otherName)}</div><div class="small">${esc(idLine)}</div><div class="conv-last">${esc(last.text||(last.type==="video"?"🎥 Video":last.image?"📷 Photo":""))}</div></div>
   <div class="conv-date">${d}</div></div>`;
  }).join(""):'<div class="empty"><div class="ic">💬</div><h3>No messages</h3></div>';
 }
@@ -795,11 +823,11 @@ function openChatUI(title,subtitle,avatar){
  <div style="min-width:0"><div class="conv-name">${esc(title)}</div><div class="small">${esc(subtitle)}</div></div></div>
  <div class="chat-body" id="chatBody"></div>
  <div id="chatPreview"></div>
- <div class="chat-input"><button class="attach" id="chatAttach" title="Send a photo or QR scanner" aria-label="Send a photo or QR scanner" onclick="document.getElementById('chatFile').click()">📷</button>
- <input type="file" id="chatFile" accept="image/*" style="display:none" onchange="pickChatImage(this)">
+ <div class="chat-input"><button class="attach" id="chatAttach" title="Send a photo, QR scanner or video" aria-label="Send a photo, QR scanner or video" onclick="document.getElementById('chatFile').click()">📎</button>
+ <input type="file" id="chatFile" accept="image/*,video/mp4,video/webm,video/ogg,video/quicktime,.mov" style="display:none" onchange="pickChatFile(this)">
  <input id="chatText" placeholder="Write a message..." onkeydown="if(event.key==='Enter')sendMsg()">
  <button id="chatSend" onclick="sendMsg()">➤</button></div></div>`;
- pendingChatImage=null;
+ pendingChatMedia=null;
  paintChat();
 }
 function openChat(id){
@@ -818,8 +846,11 @@ function openChat(id){
  openChatUI(e.name,editorIdLine(chatMeta[tid]),avatarHTML(e));
 }
 function paintChat(){
- $("chatBody").innerHTML=(chats[chatId]||[]).map(m=>{
+ $("chatBody").innerHTML=(chats[chatId]||[]).filter(m=>m.type!=="videoChunk").map(m=>{
   const side=(m.from===user.uid||m.from==="me")?"me":"them";
+  if(m.type==="video"){const src=chatVideoSrc(chatId,m);
+   const body=src?`<video class="msg-video" src="${src}" controls playsinline preload="metadata"></video>`:`<div class="video-wait">🎥 Video is loading...</div>`;
+   return`<div class="msg has-img ${side}">${body}${m.text?`<div class="msg-cap">${esc(m.text)}</div>`:""}</div>`}
   if(isChatImage(m.image))return`<div class="msg has-img ${side}"><img class="msg-img" src="${m.image}" alt="Photo" onclick="viewChatImage(this)">${m.text?`<div class="msg-cap">${esc(m.text)}</div>`:""}</div>`;
   return`<div class="msg ${side}">${esc(m.text)}</div>`;
  }).join("");
@@ -830,12 +861,16 @@ function viewChatImage(img){
  v.innerHTML=`<img src="${img.src}" alt="Photo"><p>Tap anywhere to close. To pay, scan this QR code with your payment app.</p>`;
  v.onclick=()=>v.remove();document.body.appendChild(v);
 }
-let pendingChatImage=null;
-function clearChatPreview(){pendingChatImage=null;const e=$("chatPreview");if(e)e.innerHTML="";const t=$("chatText");if(t)t.placeholder="Write a message..."}
+let pendingChatMedia=null;
+function clearChatPreview(){pendingChatMedia=null;const e=$("chatPreview");if(e)e.innerHTML="";const t=$("chatText");if(t)t.placeholder="Write a message..."}
 function showChatPreview(){
- $("chatPreview").innerHTML=`<div class="chat-preview"><img src="${pendingChatImage}" alt="Selected photo">
- <div class="cp-text">Photo ready to send<span>Add a caption below if you like, then tap send.</span></div>
- <button title="Remove photo" aria-label="Remove photo" onclick="clearChatPreview()">✕</button></div>`;
+ const isV=pendingChatMedia.kind==="video";
+ const thumb=isV?`<video src="${pendingChatMedia.data}" muted playsinline preload="metadata"></video>`
+  :`<img src="${pendingChatMedia.data}" alt="Selected photo">`;
+ const label=isV?"Video ready to send":"Photo ready to send";
+ $("chatPreview").innerHTML=`<div class="chat-preview">${thumb}
+ <div class="cp-text">${label}<span>Add a caption below if you like, then tap send.</span></div>
+ <button title="Remove" aria-label="Remove" onclick="clearChatPreview()">✕</button></div>`;
  $("chatText").placeholder="Add a caption (optional)...";$("chatText").focus();
 }
 /* Photo ko chhota karke bhejo taaki Firestore mein ja sake (QR scanner saaf dikhe, isliye size zyada chhota nahi). */
@@ -856,24 +891,34 @@ async function compressChatImage(file){
  }
  return null;
 }
-async function pickChatImage(inp){
+async function pickChatFile(inp){
  const f=inp.files&&inp.files[0];inp.value="";if(!f)return;
- if(!/^image\//.test(f.type||""))return toast("Please choose a photo or QR scanner image.");
+ const isImg=/^image\//.test(f.type||"");
+ const isVid=/^video\/(mp4|webm|ogg|quicktime)$/.test(f.type||"")||/\.mov$/i.test(f.name||"");
+ if(!isImg&&!isVid)return toast("Please choose a photo, QR scanner image or video.");
+ if(isVid&&f.size>CHAT_VIDEO_MAX)return toast("This video is too large. Please choose a video under 8 MB.");
  const btn=$("chatAttach");if(btn)btn.disabled=true;
- toast("Please wait, preparing photo...");
+ toast(isVid?"Please wait, preparing video...":"Please wait, preparing photo...");
  try{
-  const data=await compressChatImage(f);
-  if(!data)return toast("This photo is too large. Please try a smaller photo.");
-  pendingChatImage=data;showChatPreview();
- }catch(e){toast("Could not read this photo. Please try another one.")}
+  if(isImg){
+   const data=await compressChatImage(f);
+   if(!data)return toast("This photo is too large. Please try a smaller photo.");
+   pendingChatMedia={kind:"image",data:data};
+  }else{
+   const data=await new Promise((res,rej)=>{const r=new FileReader();
+    r.onload=()=>res(r.result);r.onerror=()=>rej(new Error("read"));r.readAsDataURL(f)});
+   pendingChatMedia={kind:"video",data:data,mime:f.type||"video/quicktime",name:f.name,size:f.size};
+  }
+  showChatPreview();
+ }catch(e){toast(isVid?"Could not read this video. Please try another one.":"Could not read this photo. Please try another one.")}
  finally{if(btn)btn.disabled=false}
 }
 function sendMsg(){
- const t=$("chatText").value.trim();if(!t&&!pendingChatImage)return;
- if(!pushMsg(chatId,t,pendingChatImage))return toast("Only clients can start a conversation.");
+ const t=$("chatText").value.trim();if(!t&&!pendingChatMedia)return;
+ if(!pushMsg(chatId,t,pendingChatMedia))return toast("Only clients can start a conversation.");
  $("chatText").value="";clearChatPreview();paintChat();
 }
-function closeChat(){pendingChatImage=null;$("chatRoot").innerHTML="";chatId=null;if(!$("tab-messages").classList.contains("hidden"))renderMessages()}
+function closeChat(){pendingChatMedia=null;$("chatRoot").innerHTML="";chatId=null;if(!$("tab-messages").classList.contains("hidden"))renderMessages()}
 function renderProfile(){
  $("profileBody").innerHTML=`<div class="profile-card">
  <div class="p-photo-wrap" onclick="document.getElementById('dpInput').click()" style="cursor:pointer">${profile.photo?`<img class="p-photo" src="${profile.photo}" alt="DP">`:'<div class="p-empty"><span class="cam">📷</span><span>No profile photo</span></div>'}
