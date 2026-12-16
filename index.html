@@ -623,6 +623,7 @@ function renderHome(){
  }
 }
 function setReq(i,s){requests[i].status=s;store.set("requests",requests);cloudUpdateOrder(requests[i],s);renderHome();toast("Status: "+s)}
+function cleanUsername(u){u=String(u||"").trim().replace(/^@/,"");if(!u||u.includes("://")||u.includes("/")||u.includes(".com")||u.includes(" "))return "";return u}
 function editorCardHTML(e){
  const fav=favs.includes(e.id);
  const own=!!(user&&e.id===user.uid);
@@ -630,7 +631,7 @@ function editorCardHTML(e){
  return`<div class="ed-card">
  <div class="ed-top">${avatarHTML(e)}
  <div><div class="ed-name">${esc(e.name)}${own?' <span style="color:#f43f4e;font-size:13px">(You)</span>':""}</div>
- ${e.username?`<div class="ed-cat">@${esc(String(e.username).replace(/^@/,""))}</div>`:""}
+ ${cleanUsername(e.username)?`<div class="ed-cat">@${esc(cleanUsername(e.username))}</div>`:""}
  ${e.cat?`<div class="ed-cat">${esc(e.cat)}</div>`:""}
  ${e.rating?`<div class="ed-rate">★ ${e.rating} <span>(${e.reviews})</span></div>`:""}</div>
  ${own?"":`<button class="heart ${fav?"on":""}" onclick="toggleFav('${e.id}')">${fav?"♥":"♡"}</button>`}</div>
@@ -660,7 +661,7 @@ function viewEditor(id){
  const e=findEditor(id);if(!e)return;
  openSheet(`<div style="text-align:center">${e.photo?`<img class="p-photo" src="${e.photo}">`:e.logo?'<div class="p-empty"><span class="cam">📷</span></div>':`<div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">${esc(e.name[0])}</div>`}
  <div class="p-name" style="margin-top:16px">${esc(e.name)}${user&&e.id===user.uid?' <span style="color:#f43f4e;font-size:14px">(You)</span>':""}</div>
- ${e.username?`<div class="p-user">@${esc(String(e.username).replace(/^@/,""))}</div>`:""}
+ ${cleanUsername(e.username)?`<div class="p-user">@${esc(cleanUsername(e.username))}</div>`:""}
  <div class="p-user">${esc(e.cat)}</div>
  ${e.rating?`<div class="ed-rate" style="margin-top:8px">★ ${e.rating} <span>(${e.reviews} reviews)</span></div>`:""}
  <p class="p-bio">${esc(e.about)}</p>
