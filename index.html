@@ -117,6 +117,9 @@ textarea{min-height:86px;resize:vertical}
 .p-name{font-size:23px;font-weight:900;letter-spacing:.5px}
 .p-user{color:#fb7185;font-size:14px;font-weight:700;margin-top:4px}
 .p-pill{display:inline-block;margin-top:11px;padding:7px 16px;font-size:12px;border:1px solid #7f1d2d;border-radius:999px;color:#fb7185;font-weight:800;letter-spacing:1px;background:#241016}
+.dev-badge{display:inline-flex;align-items:center;gap:4px;margin-top:6px;padding:4px 10px;border-radius:999px;background:linear-gradient(135deg,#f59e0b,#facc15);color:#1a1200;font-size:11px;font-weight:900;letter-spacing:.4px;border:1px solid #fde68a;white-space:nowrap;vertical-align:middle}
+.dev-badge.big{margin-top:11px;padding:7px 16px;font-size:12px;letter-spacing:1px;text-transform:uppercase}
+.dev-badge.small{margin-top:0;margin-left:6px;padding:2px 8px;font-size:10px}
 .p-bio{color:#bdbdbd;line-height:1.5;margin:13px auto 2px;font-size:13.5px;max-width:300px}
 .skill-chips{display:flex;flex-wrap:wrap;gap:7px;justify-content:center;margin:13px 0 4px}.skill-chips .chip{padding:7px 13px;font-size:12.5px}
 .skill-chips .chip{cursor:default}
@@ -563,6 +566,13 @@ try{
 const SKILLS=["Color Grading","Sound Design","Subtitles & Captions","Transitions","VFX","Thumbnails","Storyboarding","Motion Tracking","Green Screen","Audio Mixing","Intro & Outro","Speed Ramping"];
 const SOFTWARE=["Premiere Pro","After Effects","DaVinci Resolve","CapCut","Blender","Final Cut Pro","Filmora","Photoshop","Audition","Cinema 4D"];
 const CATS=["All categories","YouTube Video Editing","Instagram Reels","Wedding Edit","Car Reveal","Shop Edit","Birthday Edit"];
+/* App Developer badge: sirf logo wale Sahil editor account par.
+   Pehchan account ki uid se hai, naam/photo se nahi - isliye koi
+   dusra editor ya client naam/photo badal kar ye badge nahi le
+   sakta, aur Edit profile mein iska koi option bhi nahi hai. */
+const APP_DEVELOPER_UID_PREFIX="WZNXXk";
+function isAppDeveloper(id){return typeof id==="string"&&id.startsWith(APP_DEVELOPER_UID_PREFIX)}
+function devBadgeHTML(id,cls){return isAppDeveloper(id)?`<span class="dev-badge${cls?" "+cls:""}">⭐ App Developer</span>`:""}
 let role="",cat="All categories",availOnly=false,editPkgIdx=-1;
 const store={
  get(k,d){try{const v=localStorage.getItem("skil5_"+k);return v?JSON.parse(v):d}catch(e){return d}},
@@ -1710,6 +1720,7 @@ function editorCardHTML(e,opts){
  <div class="ed-top">${avatarHTML(e)}
  <div><div class="ed-name">${esc(e.name)}</div>
  <div class="ed-cat">Video Editor</div>
+ ${devBadgeHTML(e.id)?`<div>${devBadgeHTML(e.id)}</div>`:""}
  ${cleanUsername(e.username)?`<div class="ed-cat">@${esc(cleanUsername(e.username))}</div>`:""}
  ${e.rating?`<div class="ed-rate">★ ${e.rating} <span>(${e.reviews})</span></div>`:""}</div>
  ${own?"":`<button class="heart ${fav?"on":""}" onclick="toggleFav('${e.id}')">${fav?"♥":"♡"}</button>`}</div>
@@ -1743,6 +1754,7 @@ function viewEditor(id){
  openSheet(`<div class="sheet-head"><h2>Profile</h2><button class="sheet-x" aria-label="Close profile" onclick="closeSheet()">✕</button></div><div style="text-align:center;margin-top:18px">${e.photo?`<img class="p-photo" src="${e.photo}">`:`<div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">${esc((e.name||"E")[0])}</div>`}
  <div class="p-name" style="margin-top:16px">${esc(e.name)}</div>
  <div><span class="p-pill">VIDEO EDITOR</span></div>
+ ${devBadgeHTML(e.id,"big")?`<div>${devBadgeHTML(e.id,"big")}</div>`:""}
  ${cleanUsername(e.username)?`<div class="p-user">@${esc(cleanUsername(e.username))}</div>`:""}
  ${e.cat?`<div class="p-user">${esc(e.cat)}</div>`:""}
  ${e.rating?`<div class="ed-rate" style="margin-top:8px">★ ${e.rating} <span>(${e.reviews} reviews)</span></div>`:""}
@@ -2239,7 +2251,7 @@ function renderMessages(){
   const reqLine=r.state!=="primary"&&order?`<div class="conv-req">${r.state==="declined"?"Request declined":isEd?"Hire request":"Request sent — waiting for editor"} • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}</div><div class="conv-req-msg">${esc(hireRequestText(order))}</div>`:"";
   const actions=r.state==="request"&&isEd?`<div class="conv-actions"><button class="btn" onclick="event.stopPropagation();acceptHireRequest('${id}')">Accept</button><button class="btn danger" onclick="event.stopPropagation();declineHireRequest('${id}')">Decline</button></div>`:"";
   return`<div class="conv" data-tid="${esc(id)}" onclick="openChat('${id}')">${av}
-  <div style="flex:1;min-width:0"><div class="conv-name">${esc(otherName)}</div><div class="presence${on?" online":""}">● ${on?"Online":"Offline"}</div>${reqLine?"":`<div class="conv-last"${act?' style="color:#22c55e;font-weight:700"':""}>${esc(lastText||(last&&last.type==="video"?"🎥 Video":last&&last.type==="voice"?"🎙️ Voice message":last&&last.type==="file"?"📄 "+(last.name||"File"):last&&last.image?"📷 Photo":""))}</div>`}${reqLine}${actions}</div>
+  <div style="flex:1;min-width:0"><div class="conv-name">${esc(otherName)}${!isEd?devBadgeHTML(m.editorId,"small"):""}</div><div class="presence${on?" online":""}">● ${on?"Online":"Offline"}</div>${reqLine?"":`<div class="conv-last"${act?' style="color:#22c55e;font-weight:700"':""}>${esc(lastText||(last&&last.type==="video"?"🎥 Video":last&&last.type==="voice"?"🎙️ Voice message":last&&last.type==="file"?"📄 "+(last.name||"File"):last&&last.image?"📷 Photo":""))}</div>`}${reqLine}${actions}</div>
   <div class="conv-meta"><div class="conv-date">${d}</div>${pinned?'<div class="conv-pin" title="Pinned">📌</div>':""}</div></div>`;
  }).join(""):(msgTab==="requests"
   ?'<div class="empty"><div class="ic">📩</div><h3>No requests</h3><p>Hire requests will appear here.</p></div>'
@@ -2456,6 +2468,7 @@ function openChatProfile(){
  openSheet(`<div class="sheet-head"><h2>Profile</h2><button class="sheet-x" aria-label="Close profile" onclick="closeSheet()">✕</button></div><div style="text-align:center;margin-top:18px">${m.editorPhoto?`<img class="p-photo" src="${m.editorPhoto}">`:`<div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">${esc(String(name).trim()[0]||"E")}</div>`}
  <div class="p-name" style="margin-top:16px">${esc(name)}</div>
  <div><span class="p-pill">VIDEO EDITOR</span></div>
+ ${devBadgeHTML(m.editorId,"big")?`<div>${devBadgeHTML(m.editorId,"big")}</div>`:""}
  ${cleanUsername(m.editorUsername)?`<div class="p-user">@${esc(cleanUsername(m.editorUsername))}</div>`:""}
  ${presenceLine}
  <p class="p-bio">No bio yet</p></div>
@@ -3746,6 +3759,7 @@ function renderProfile(){
  <div class="p-name">${esc(profile.fullName||user.name)}</div>
  ${profile.username?`<div class="p-user">${esc(profile.username)}</div>`:""}
  <div><span class="p-pill">${user.role==="editor"?"VIDEO EDITOR":"CLIENT"}</span></div>
+ ${user.role==="editor"&&devBadgeHTML(user.uid,"big")?`<div>${devBadgeHTML(user.uid,"big")}</div>`:""}
  ${profile.bio?`<p class="p-bio">${esc(profile.bio)}</p>`:'<p class="p-bio" style="color:#8a8a8a">No bio yet</p>'}
  ${user.role==="editor"?`<div class="skill-chips">${profile.skills.map(s=>`<span class="chip">${esc(s)}</span>`).join("")}
  ${profile.software.map(s=>`<span class="chip red">${esc(s)}</span>`).join("")}</div>
