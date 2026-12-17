@@ -1152,7 +1152,7 @@ function openMsgMenu(mk){
   ${mine?`<button onclick="saveMsg()"><span class="mi">⬇</span>Save</button>`:""}
   <button onclick="pinMsg()"><span class="mi">📌</span>${isPinned?"Unpin":"Pin"}</button>
   <button onclick="deleteMsgForYou()"><span class="mi">🗑</span>Delete for you</button>
-  <button class="danger" onclick="deleteMsgForAll()"><span class="mi">🗑</span>Delete for all</button>
+  ${mine?`<button class="danger" onclick="deleteMsgForAll()"><span class="mi">🗑</span>Delete for all</button>`:""}
  </div>`;
  o.addEventListener("click",e=>{if(e.target===o)closeMsgMenu()});
  document.body.appendChild(o);
@@ -1188,7 +1188,10 @@ function deleteMsgForYou(){
  toast("Deleted for you.");
 }
 function deleteMsgForAll(){
- const mk=menuMsgKey;if(!mk)return;closeMsgMenu();
+ const mk=menuMsgKey;if(!mk)return;
+ const m=chatMsgRegistry[mk];
+ if(!m||!(m.from===user.uid||m.from==="me"))return closeMsgMenu();
+ closeMsgMenu();
  sendMsgAction("deleteAll",mk);
  toast("Deleted for all.");
 }
