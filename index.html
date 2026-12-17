@@ -5092,7 +5092,10 @@ function closeSheet(){$("sheetRoot").innerHTML=""}
     try{sessionStorage.setItem("installBarClosed","1")}catch(e){}
   };
   function showInstallBar(){
-    if(isInstalled())return;
+    /* Sirf asli browser install prompt par dikhao. APK (WebView) mein
+       beforeinstallprompt kabhi nahi aata, isliye APK ke andar ye
+       Install wala popup kabhi nahi dikhega. */
+    if(isInstalled()||!deferredPrompt)return;
     try{if(sessionStorage.getItem("installBarClosed")==="1")return}catch(e){}
     var bar=document.getElementById("installBar");
     if(bar)bar.classList.remove("hidden");
@@ -5119,8 +5122,8 @@ function closeSheet(){$("sheetRoot").innerHTML=""}
     showInstallBar();
   });
   window.addEventListener("appinstalled",function(){hideInstallBar()});
-  /* Prompt na aaye tab bhi Install wala rasta dikhao (menu se install hoga) */
-  setTimeout(showInstallBar,2500);
+  /* Timer se popup mat dikhao: APK ke andar bhi aa jata tha. Popup sirf
+     browser ke beforeinstallprompt par aayega, APK mein kabhi nahi. */
 })();
 </script>
 </body>
