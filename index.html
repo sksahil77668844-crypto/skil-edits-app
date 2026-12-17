@@ -171,10 +171,10 @@ textarea{min-height:86px;resize:vertical}
 .ed-card.dev-golden .heart{color:#fde68a;border-color:rgba(250,204,21,.55);background:rgba(41,27,4,.72)}
 @media(prefers-reduced-motion:reduce){.profile-card.dev-golden::before,.ed-card.dev-golden::before,.profile-card.dev-golden .p-photo,.profile-card.dev-golden .p-empty,.profile-card.dev-golden .dev-badge,.ed-card.dev-golden .dev-badge{animation:none}}
 /* Sirf Sahil (App Developer) ke saath wali chat ka golden theme.
-   Ye class sirf tab lagti hai jab thread ka editor Sahil ho - isliye
-   Sahil ko message karne wale har client ko bhi yehi theme dikhega,
-   aur Sahil ko bhi apni taraf yehi dikhega. Kisi dusre editor ke
-   saath wali chat normal black hi rahegi. */
+   Ye class sirf dusre bande ko dikhegi - matlab jo Sahil ko message
+   kare, use chat golden dikhegi. Sahil ko apni taraf dusra banda
+   normal black hi dikhega, premium nahi. Kisi dusre editor ke
+   saath wali chat bhi normal black hi rahegi. */
 .chat-wrap.dev-golden-chat{isolation:isolate;background:radial-gradient(560px 300px at 50% -80px,rgba(253,224,71,.42),transparent 68%),radial-gradient(420px 260px at 0% 108%,rgba(217,119,6,.26),transparent 72%),radial-gradient(380px 240px at 108% 94%,rgba(250,204,21,.20),transparent 70%),linear-gradient(160deg,#3a2705 0%,#201505 40%,#120c03 70%,#090601 100%)}
 .chat-wrap.dev-golden-chat::before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(112deg,transparent 42%,rgba(255,248,196,.04) 47%,rgba(255,236,153,.13) 50%,rgba(255,248,196,.04) 53%,transparent 58%)}
 .chat-wrap.dev-golden-chat::after{content:"♛";position:absolute;top:54px;right:6px;z-index:0;pointer-events:none;font-size:128px;line-height:1;font-weight:900;color:rgba(253,224,71,.08);text-shadow:0 0 30px rgba(245,158,11,.16);transform:rotate(12deg)}
@@ -262,9 +262,9 @@ textarea{min-height:86px;resize:vertical}
 
 /* Sirf Sahil (App Developer) ki Messages list wali chat row ka golden theme.
    Ye class sirf isDeveloperChat(tid) par lagti hai - matlab thread ka
-   editor Sahil ho. Isliye har client ke Messages mein Sahil wala
-   account golden dikhega, Sahil ki taraf bhi uski chats golden
-   dikhengi, aur kisi dusre editor/client ki row normal black rahegi. */
+   editor Sahil ho aur dekhne wala Sahil khud na ho. Isliye har client
+   ke Messages mein Sahil wala account golden dikhega, lekin Sahil ke
+   Messages mein dusre bande ki row normal black hi rahegi. */
 .conv.dev-golden-conv{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(420px 190px at 50% -60px,rgba(253,224,71,.46),transparent 68%),radial-gradient(300px 180px at 0% 112%,rgba(217,119,6,.26),transparent 72%),radial-gradient(270px 170px at 108% 96%,rgba(250,204,21,.20),transparent 70%),linear-gradient(155deg,#3a2705 0%,#201505 40%,#120c03 70%,#090601 100%);border:1.5px solid rgba(253,224,71,.92);box-shadow:0 0 0 1px rgba(255,244,191,.26),0 0 0 5px rgba(245,158,11,.07),0 12px 34px rgba(245,158,11,.26),0 4px 16px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,251,214,.6),inset 0 -20px 42px rgba(0,0,0,.36)}
 .conv.dev-golden-conv::before{content:"";position:absolute;inset:-45% -65%;z-index:0;pointer-events:none;background:linear-gradient(112deg,transparent 42%,rgba(255,248,196,.05) 47%,rgba(255,236,153,.18) 50%,rgba(255,248,196,.05) 53%,transparent 58%);transform:translateX(-58%) rotate(2deg);animation:devGoldenSheen 5.5s ease-in-out infinite}
 .conv.dev-golden-conv::after{content:"\265B";position:absolute;top:-20px;right:8px;z-index:0;pointer-events:none;font-size:78px;line-height:1;font-weight:900;color:rgba(253,224,71,.10);text-shadow:0 0 24px rgba(245,158,11,.16);transform:rotate(12deg)}
@@ -284,11 +284,12 @@ textarea{min-height:86px;resize:vertical}
 .msg-menu-card.dev-golden-menu button.danger{color:#fda4af}
 @media(prefers-reduced-motion:reduce){.conv.dev-golden-conv::before{animation:none}}
 /* Sirf Sahil (App Developer) ke saath wali call ka golden theme.
-   Normal call ho ya video call, Sahil ko call kare ya Sahil call
-   kare - dono taraf call screen Sahil ke profile theme jaisi
-   golden rahegi. Kisi dusre editor/client ki call normal black
-   hi rahegi. Ye class sirf isDeveloperChat(callState.tid) par
-   lagti hai, pehchan asli account ID se hai. */
+   Normal call ho ya video call - jo banda Sahil ko call kare ya
+   jise Sahil call kare, use call screen golden dikhegi. Sahil ko
+   apni taraf dusra banda normal black hi dikhega. Kisi dusre
+   editor/client ki call bhi normal black hi rahegi. Ye class sirf
+   isDeveloperChat(callState.tid) par lagti hai, pehchan asli
+   account ID se hai. */
 .call-wrap.dev-golden-call{background:radial-gradient(620px 340px at 50% -90px,rgba(253,224,71,.46),transparent 68%),radial-gradient(460px 300px at 0% 108%,rgba(217,119,6,.28),transparent 72%),radial-gradient(420px 270px at 108% 94%,rgba(250,204,21,.22),transparent 70%),linear-gradient(160deg,#3a2705 0%,#201505 40%,#120c03 70%,#090601 100%)}
 .call-wrap.dev-golden-call::after{content:"\265B";position:absolute;top:64px;right:8px;z-index:2;pointer-events:none;font-size:132px;line-height:1;font-weight:900;color:rgba(253,224,71,.09);text-shadow:0 0 30px rgba(245,158,11,.16);transform:rotate(12deg)}
 .call-wrap.dev-golden-call .call-head{background:linear-gradient(to bottom,rgba(32,21,5,.82),rgba(32,21,5,0))}
@@ -776,10 +777,12 @@ const CATS=["All categories","YouTube Video Editing","Instagram Reels","Wedding 
 const APP_DEVELOPER_UID_PREFIX="WZNXXk";
 function isAppDeveloper(id){return typeof id==="string"&&id.startsWith(APP_DEVELOPER_UID_PREFIX)}
 function devBadgeHTML(id,cls){return isAppDeveloper(id)?`<span class="dev-badge${cls?" "+cls:""}">&lt;/&gt; App Developer</span>`:""}
-/* Chat ka golden theme sirf tab, jab thread ka editor Sahil ho.
-   Isse Sahil ki taraf bhi aur use message karne wale har client
-   ki taraf bhi yehi theme dikhega; dusre editor ki chat normal. */
-function isDeveloperChat(tid){return isAppDeveloper(threadPair(tid).editorId)}
+/* Golden premium sirf dusre bande ko dikhega: thread ka editor
+   Sahil ho AUR dekhne wala Sahil khud na ho. Isse har client ko
+   Sahil ka account/chat/call golden dikhega, lekin Sahil ko dusra
+   banda hamesha normal black dikhega - premium sirf Sahil ka hai,
+   dusre ka nahi. */
+function isDeveloperChat(tid){return isAppDeveloper(threadPair(tid).editorId)&&!(user&&isAppDeveloper(user.uid))}
 let role="",cat="All categories",availOnly=false,editPkgIdx=-1;
 const store={
  get(k,d){try{const v=localStorage.getItem("skil5_"+k);return v?JSON.parse(v):d}catch(e){return d}},
@@ -3664,9 +3667,9 @@ function showCallUI(name,status,incoming){
  const vTr=callState&&callState.localStream?callState.localStream.getVideoTracks()[0]:null;
  const muted=!!(aTr&&!aTr.enabled), camOff=!(vTr&&vTr.enabled), spk=!callState||callState.speakerOn!==false;
  const otherPhoto=callState?callOtherPhoto(callState.tid):"";
- /* Call screen ka golden theme sirf Sahil wali call par: chahe
-    client Sahil ko call kare ya Sahil client ko, dono taraf
-    golden; dusre editor/client ki call normal black. */
+ /* Call screen ka golden theme sirf dusre bande ko: client ko
+    Sahil ke saath wali call golden dikhegi, Sahil ko dusra banda
+    normal black dikhega. */
  const goldenCall=!!(callState&&isDeveloperChat(callState.tid));
  w.innerHTML=`<div class="call-wrap${goldenCall?" dev-golden-call":""}">
   ${video?`<div class="call-videos">
