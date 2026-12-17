@@ -100,7 +100,7 @@ nav{position:fixed;left:0;right:0;bottom:0;background:#0d0d0d;border-top:1px sol
 nav button{background:none;border:0;color:#a3a3a3;font-size:11px;font-weight:600;cursor:pointer;padding:4px 0}
 nav button .ni{font-size:21px;display:block;margin-bottom:2px;line-height:1}nav button .ni svg{width:24px;height:24px;display:block;margin:0 auto}
 nav button.on{color:#f43f4e}
-.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:80;display:flex;align-items:flex-end;justify-content:center}
+.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:125;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:#141414;width:100%;max-width:560px;max-height:92vh;overflow-y:auto;border-radius:22px 22px 0 0;padding:20px 16px calc(20px + env(safe-area-inset-bottom));border-top:1px solid #2e2e2e}
 .sheet h2{margin-bottom:6px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -109,7 +109,13 @@ nav button.on{color:#f43f4e}
 .chat-wrap{position:fixed;inset:0;background:#0a0a0a;z-index:90;display:flex;flex-direction:column}
 .chat-head{max-width:560px;width:100%;margin:0 auto;display:flex;align-items:center;gap:11px;padding:12px 14px;border-bottom:1px solid #222}
 .chat-head .avatar{width:42px;height:42px;font-size:17px}
-.back{background:none;border:0;color:#fff;font-size:22px;cursor:pointer}
+.back{background:none;border:0;color:#fff;font-size:36px;font-weight:700;line-height:1;cursor:pointer;padding:2px 6px 6px 0;flex:0 0 auto}
+.chat-head-id{display:flex;align-items:center;gap:11px;flex:1;min-width:0;background:none;border:0;color:inherit;font:inherit;text-align:left;padding:0;cursor:pointer}
+.presence{font-size:12.5px;color:#8a8a8a;line-height:1.5;font-weight:600}
+.presence.online{color:#22c55e}
+.call-log{clear:both;text-align:center;margin:12px 0}
+.call-log span{display:inline-block;background:#1c1c1c;border:1px solid #333;color:#e5e5e5;padding:8px 16px;border-radius:999px;font-size:13px;font-weight:600}
+.call-log span.missed{color:#fb7185;border-color:#4c1d24}
 .chat-body{flex:1;overflow-y:auto;max-width:560px;width:100%;margin:0 auto;padding:15px 14px}
 .msg{max-width:78%;padding:10px 13px;border-radius:16px;margin-bottom:9px;line-height:1.45;font-size:14px;clear:both}
 .msg.me{background:#f43f4e;float:right;border-bottom-right-radius:6px}
@@ -598,7 +604,7 @@ window.addEventListener("error",function(ev){const lp=$("loginPage");if(lp&&!lp.
    Firestore on na ho to app local mode mein chalta rehta hai. */
 function cloudNote(t){const e=$("cloudNote");if(e)e.textContent=t||""}
 function cloudFail(e){cloudReady=false;cloudNote("Online sync is not active yet. Your data is saved on this device for now.");console.warn("Firestore:",e&&e.code||e)}
-function stopCloud(){cloudUnsubs.forEach(u=>{try{u()}catch(e){}});cloudUnsubs=[];Object.values(chatUnsubs).forEach(u=>{try{u()}catch(e){}});chatUnsubs={}}
+function stopCloud(){clearInterval(presenceInt);cloudUnsubs.forEach(u=>{try{u()}catch(e){}});cloudUnsubs=[];Object.values(chatUnsubs).forEach(u=>{try{u()}catch(e){}});chatUnsubs={}}
 function publicEditorDoc(){
  return{role:"editor",uid:user.uid,name:profile.fullName||user.name||"Editor",username:profile.username||"",
  photo:profile.photo||"",cat:profile.spec||"",about:profile.bio||"",price:profile.price||"",
@@ -645,16 +651,19 @@ function startCloud(){
  /* Chats jahan main client ya editor hoon */
  if(user.role)cloudUnsubs.push(fbDb.collection("chats").where(field,"==",user.uid).onSnapshot(snap=>{
   snap.docs.forEach(d=>{
+   cloudChatDocs.add(d.id);
    const m=d.data();if(m.initiatedByRole!=="client")return;
    chatMeta[d.id]={...chatMeta[d.id],...m};store.set("chatMeta",chatMeta);
    if(!chatUnsubs[d.id])chatUnsubs[d.id]=fbDb.collection("chats").doc(d.id).collection("messages").orderBy("at").onSnapshot(ms=>{
     chats[d.id]=ms.docs.map(x=>({...x.data(),_id:x.id}));[...(chats[d.id]||[])].sort((a,b)=>((a.at||0)-(b.at||0))||(signalOrder(a)-signalOrder(b))).forEach(m=>handleCallSignal(d.id,m));safePersistChats()
     if(chatId===d.id&&$("chatBody"))paintChat();
+    if(chatId===d.id)updateChatPresence();
     if(!$("tab-messages").classList.contains("hidden"))renderMessages();
    },cloudFail);
   });
   if(!$("tab-messages").classList.contains("hidden"))renderMessages();
  },cloudFail));
+ startPresence();
 }
 async function cloudCreateOrder(req){
  if(!fbDb)return null;
@@ -666,8 +675,54 @@ async function cloudUpdateOrder(req,status){
 }
 function cloudEnsureThread(tid){
  if(!fbDb||!chatMeta[tid])return Promise.resolve();
- return fbDb.collection("chats").doc(tid).set(chatMeta[tid],{merge:true}).catch(cloudFail);
+ const meta={...chatMeta[tid]};delete meta.clientSeenAt;delete meta.editorSeenAt;
+ return fbDb.collection("chats").doc(tid).set(meta,{merge:true}).catch(cloudFail);
 }
+/* Online/Offline: har banda apne chat doc mein apna "seenAt" heartbeat
+   likhta hai (rules participant ko update allow karte hain, isliye rules
+   badalne ki zaroorat nahi). 50 second se purana heartbeat = Offline. */
+let presenceInt=null;
+const cloudChatDocs=new Set();/* cloud par maujood chat docs */
+function mySeenField(){return user&&user.role==="editor"?"editorSeenAt":"clientSeenAt"}
+function otherSeenAt(tid){
+ if(tid===DEMO_CHAT_ID)return Date.now();
+ const m=chatMeta[tid]||{};
+ return (user&&user.role==="editor"?m.clientSeenAt:m.editorSeenAt)||0;
+}
+function isOtherOnline(tid){return Date.now()-otherSeenAt(tid)<50000}
+function updateChatPresence(){
+ const el=$("chatPresence");if(!el||!chatId)return;
+ const on=isOtherOnline(chatId);
+ el.textContent=(on?"● ":"● ")+(on?"Online":"Offline");
+ el.classList.toggle("online",on);
+}
+function heartbeatPresence(){
+ if(!fbDb||!user||!user.role)return;
+ const field=mySeenField(),now=Date.now();
+ Object.keys(chatMeta).forEach(tid=>{
+  if(tid===DEMO_CHAT_ID||!canAccessThread(tid))return;
+  /* Nayi khaali chat (abhi message nahi gaya) cloud par mat banao:
+     pehla message jaane ke baad hi presence likho. */
+  if(!cloudChatDocs.has(tid)&&!(chats[tid]&&chats[tid].length))return;
+  const m=chatMeta[tid];
+  /* Apni taaza profile jaankari bhi saath bhej do, taaki dusri taraf
+     profile kholne par naam/photo/bio purana na dikhe. */
+  if(profile){
+   if(user.role==="client"){m.clientName=profile.fullName||user.name;m.clientUsername=profile.username||"";m.clientPhoto=profile.photo||"";m.clientBio=profile.bio||""}
+   else{m.editorName=profile.fullName||user.name;m.editorUsername=profile.username||"";m.editorPhoto=profile.photo||""}
+  }
+  m[field]=now;
+  const meta={...m};delete meta.clientSeenAt;delete meta.editorSeenAt;meta[field]=now;
+  fbDb.collection("chats").doc(tid).set(meta,{merge:true}).catch(()=>{});
+ });
+ updateChatPresence();
+}
+function startPresence(){
+ clearInterval(presenceInt);
+ heartbeatPresence();
+ presenceInt=setInterval(()=>{heartbeatPresence();updateChatPresence()},20000);
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){heartbeatPresence();updateChatPresence()}});
 function cloudPushMsg(tid,msg,skipEnsure){
  if(!fbDb)return Promise.reject(new Error("no-db"));
  if(!skipEnsure)cloudEnsureThread(tid);
@@ -922,7 +977,7 @@ function demoReply(text,media){
 function ensureClientThread(e){
  if(!user||user.role!=="client"||!e||e.role!=="editor"||e.id===user.uid)return null;
  const tid=threadIdFor(user.uid,e.id);
- const identity={clientId:user.uid,clientName:profile.fullName||user.name,clientUsername:profile.username||"",clientEmail:user.email||"",clientPhoto:profile.photo||""};
+ const identity={clientId:user.uid,clientName:profile.fullName||user.name,clientUsername:profile.username||"",clientEmail:user.email||"",clientPhoto:profile.photo||"",clientBio:profile.bio||""};
  if(!chatMeta[tid])chatMeta[tid]={...identity,editorId:e.id,editorName:e.name,editorUsername:e.username||"",editorPhoto:e.photo||"",initiatedByRole:"client",initiatedByUid:user.uid,createdAt:Date.now()};
  else Object.assign(chatMeta[tid],identity,{editorName:e.name,editorUsername:e.username||"",editorPhoto:e.photo||chatMeta[tid].editorPhoto||""});
  store.set("chatMeta",chatMeta);
@@ -1137,8 +1192,25 @@ function editedText(acts,m){
  const e=acts&&acts.edited?acts.edited[msgKey(m)]:undefined;
  return e!==undefined?e:(m.text||"");
 }
+function fmtCallTime(at){
+ const d=new Date(at||Date.now()),now=new Date();
+ const time=d.toLocaleTimeString("en-IN",{hour:"numeric",minute:"2-digit",hour12:true});
+ const sameDay=d.toDateString()===now.toDateString();
+ const yest=new Date(now);yest.setDate(now.getDate()-1);
+ if(sameDay)return "Today, "+time;
+ if(d.toDateString()===yest.toDateString())return "Yesterday, "+time;
+ return d.toLocaleDateString("en-IN",{day:"numeric",month:"short"})+", "+time;
+}
+function callLogText(m){
+ const kind=m.callKind==="video"?"video call":"voice call";
+ const icon=m.callKind==="video"?"📹":"📞";
+ if(user&&(m.callerId===user.uid||m.from===user.uid&&!m.callerId))
+  return icon+" "+(m.callState==="declined"?"Call declined":"No answer")+" • "+fmtCallTime(m.at);
+ return icon+" Missed "+kind+" • "+fmtCallTime(m.at);
+}
 function msgPreview(m,acts){
  if(!m)return"";
+ if(m.type==="callLog")return callLogText(m);
  if(m.type==="voice")return"🎙️ Voice message";
  if(m.type==="video")return"🎥 Video";
  if(m.type==="file")return"📄 "+(m.name||"File");
@@ -1186,7 +1258,7 @@ function renderMessages(){
  $("convCount").textContent=ids.length+" conversations";
  $("convList").innerHTML=ids.length?ids.map(id=>{
   const m=chatMeta[id],vis=visibleMsgs(id),last=vis[vis.length-1]||{text:"",at:0};
-  const lastText=editedText(chatActions(id),last);
+  const lastText=last.type==="callLog"?callLogText(last):editedText(chatActions(id),last);
   const isDemo=id===DEMO_CHAT_ID;
   const isEd=user.role==="editor";
   const otherName=isDemo?"Demo Account":(isEd?m.clientName:m.editorName);
@@ -1213,8 +1285,9 @@ const SVG_FLIP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 const SVG_CLIP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
 function openChatUI(title,subtitle,avatar){
  $("chatRoot").innerHTML=`<div class="chat-wrap">
- <div class="chat-head"><button class="back" onclick="closeChat()">←</button>${avatar}
- <div style="min-width:0;flex:1"><div class="conv-name">${esc(title)}</div><div class="small">${esc(subtitle)}</div></div>
+ <div class="chat-head"><button class="back" aria-label="Back" onclick="closeChat()">←</button>
+ <button class="chat-head-id" aria-label="View profile" onclick="openChatProfile()">${avatar}
+ <span style="min-width:0"><span class="conv-name" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(title)}</span><span class="presence" id="chatPresence">● Offline</span></span></button>
  <button class="call-btn" title="Voice call" aria-label="Voice call" onclick="startCall(false)">${SVG_PHONE}</button>
  <button class="call-btn" title="Video call" aria-label="Video call" onclick="startCall(true)">${SVG_VID}</button></div>
  <div id="chatPin"></div>
@@ -1242,7 +1315,43 @@ function openChatUI(title,subtitle,avatar){
  <button class="mic" id="chatMic" title="Voice message" aria-label="Voice message" onclick="toggleRecord()">${SVG_MIC}</button>
  <button id="chatSend" onclick="sendMsg()">➤</button></div></div>`;
  pendingChatMedia=[];pendingReply=null;pendingEdit=null;
- paintChat();
+ paintChat();updateChatPresence();heartbeatPresence();
+}
+/* Chat header par naam/photo dabane se saamne wale ki profile khulti hai. */
+function openChatProfile(){
+ if(!chatId)return;
+ if(chatId===DEMO_CHAT_ID){
+  openSheet(`<div style="text-align:center"><div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">D</div>
+  <div class="p-name" style="margin-top:16px">Demo Account</div>
+  <div><span class="p-pill">DEMO</span></div>
+  <p class="p-bio">Demo • For testing only</p></div>
+  <button class="btn ghost" onclick="closeSheet()">Close</button>`);
+  return;
+ }
+ const m=chatMeta[chatId]||{};
+ const on=isOtherOnline(chatId);
+ const presenceLine=`<p class="sub" style="color:${on?"#22c55e":"#8a8a8a"};font-weight:700">● ${on?"Online":"Offline"}</p>`;
+ if(user&&user.role==="editor"){
+  const name=m.clientName||"Client";
+  openSheet(`<div style="text-align:center">${m.clientPhoto?`<img class="p-photo" src="${m.clientPhoto}">`:`<div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">${esc(String(name).trim()[0]||"C")}</div>`}
+  <div class="p-name" style="margin-top:16px">${esc(name)}</div>
+  <div><span class="p-pill">CLIENT</span></div>
+  ${cleanUsername(m.clientUsername)?`<div class="p-user">@${esc(cleanUsername(m.clientUsername))}</div>`:""}
+  ${presenceLine}
+  <p class="p-bio">${esc(m.clientBio||"No bio yet")}</p></div>
+  <button class="btn ghost" onclick="closeSheet()">Close</button>`);
+  return;
+ }
+ const e=findEditor(m.editorId);
+ if(e){viewEditor(e.id);return}
+ const name=m.editorName||"Video Editor";
+ openSheet(`<div style="text-align:center">${m.editorPhoto?`<img class="p-photo" src="${m.editorPhoto}">`:`<div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">${esc(String(name).trim()[0]||"E")}</div>`}
+ <div class="p-name" style="margin-top:16px">${esc(name)}</div>
+ <div><span class="p-pill">VIDEO EDITOR</span></div>
+ ${cleanUsername(m.editorUsername)?`<div class="p-user">@${esc(cleanUsername(m.editorUsername))}</div>`:""}
+ ${presenceLine}
+ <p class="p-bio">No bio yet</p></div>
+ <button class="btn ghost" onclick="closeSheet()">Close</button>`);
 }
 function toggleAttachMenu(){const m=$("attachMenu");if(m)m.classList.toggle("hidden")}
 function closeAttachMenu(){const m=$("attachMenu");if(m)m.classList.add("hidden")}
@@ -1252,12 +1361,12 @@ function pickAttach(kind){
  const el=$(id);if(el)el.click();
 }
 function openChat(id){
- if(id===DEMO_CHAT_ID){ensureDemoChat();chatId=DEMO_CHAT_ID;openChatUI("Demo Account","Demo • For testing only",`<div class="avatar">D</div>`);return}
+ if(id===DEMO_CHAT_ID){ensureDemoChat();chatId=DEMO_CHAT_ID;openChatUI("Demo Account","Online",`<div class="avatar">D</div>`);return}
  if(chatMeta[id]){
   if(!canAccessThread(id))return toast("Only clients can start a conversation.");
   chatId=id;const m=chatMeta[id];
-  if(user.role==="editor")openChatUI(m.clientName,clientIdLine(m),`<div class="avatar">${esc(String(m.clientName||"C").trim()[0]||"C")}</div>`);
-  else{const e=findEditor(m.editorId)||{name:m.editorName};openChatUI(m.editorName,editorIdLine(m),avatarHTML(e))}
+  if(user.role==="editor")openChatUI(m.clientName,"",avatarHTML({name:m.clientName||"Client",photo:m.clientPhoto||""}));
+  else{const e=findEditor(m.editorId)||{name:m.editorName,photo:m.editorPhoto||""};openChatUI(m.editorName,"",avatarHTML(e))}
   return;
  }
  const e=findEditor(id);if(!e||e.role!=="editor")return;
@@ -1265,7 +1374,7 @@ function openChat(id){
  if(e.id===user.uid)return toast("You cannot message yourself.");
  const tid=ensureClientThread(e);if(!tid)return;
  chatId=tid;
- openChatUI(e.name,editorIdLine(chatMeta[tid]),avatarHTML(e));
+ openChatUI(e.name,"",avatarHTML(e));
 }
 let chatMediaRegistry={};/* click par khulne wale photo/video/file ka data, key se */
 let chatMsgRegistry={};
@@ -1281,6 +1390,10 @@ function paintChat(){
   const key="m"+idx;const mk=msgKey(m);chatMsgRegistry[mk]=m;
   const reacts=Object.values(acts.reactions[mk]||{}).filter(Boolean);
   const reactHTML=reacts.length?`<button type="button" class="msg-react" data-mk="${esc(mk)}" aria-label="Reactions" onclick="openReactionPopup(event,this)">${esc(reacts.join(""))}</button>`:"" ;
+  if(m.type==="callLog"){
+   const missed=!(m.callerId===user.uid);
+   return`<div class="call-log"><span class="${missed?"missed":""}">${esc(callLogText(m))}</span></div>`;
+  }
   const quote=m.replyTo?`<div class="msg-quote"><b>Reply</b>${esc(m.replyTo.preview||"")}</div>`:"" ;
   const pinIc=acts.pinned[mk]?` <span class="msg-pin-ic">📌</span>`:"" ;
   const cls=`msg ${side}${reacts.length?" has-react":""}`;
@@ -1874,15 +1987,37 @@ function cleanupCall(){
  callState=null;
  const w=$("callWrap");if(w)w.remove();
 }
+/* Call na uthne par chat mein missed call ka message time ke saath
+   pad jata hai, taaki baad mein aane par pata chale kab call aayi thi.
+   Ye message cloud par jata hai, dono phone par dikhta hai. */
+function pushCallLog(tid,video,startedAt,state,callerId){
+ if(!user||!tid)return;
+ const msg={cid:"cl"+Date.now()+Math.random().toString(36).slice(2,9),from:user.uid,fromRole:user.role,
+  text:"",at:startedAt||Date.now(),type:"callLog",callKind:video?"video":"voice",
+  callState:state||"missed",callerId:callerId||user.uid};
+ if(!chats[tid])chats[tid]=[];
+ if(chats[tid].some(x=>x.type==="callLog"&&x.at===msg.at&&x.callerId===msg.callerId))return;
+ chats[tid].push(msg);safePersistChats();
+ if(tid!==DEMO_CHAT_ID)cloudPushMsg(tid,msg).catch(()=>{});
+ if(chatId===tid&&$("chatBody"))paintChat();
+ if(!$("tab-messages").classList.contains("hidden"))renderMessages();
+}
 function endCall(notify){
  if(!callState)return;
  const tid=callState.tid,callId=callState.callId;
+ /* Maine call ki aur saamne wale ne uthayi hi nahi (timeout ya maine
+    beech mein kaat di) to missed call chat mein likh do. */
+ if(callState.caller&&!callState.connectedAt&&!callState.answeredAt)
+  pushCallLog(tid,callState.video,callState.startedAt,"missed",user.uid);
  cleanupCall();
  if(notify&&tid!==DEMO_CHAT_ID)sendSignal(tid,{callId:callId,signalKind:"end"}).catch(()=>{});
 }
 function rejectCall(){
  if(!callState)return;
  const tid=callState.tid,callId=callState.callId;
+ const meta=chatMeta[tid]||{};
+ const callerId=meta.clientId===user.uid?meta.editorId:meta.clientId;
+ pushCallLog(tid,callState.video,callState.startedAt,"declined",callerId);
  cleanupCall();
  if(tid!==DEMO_CHAT_ID)sendSignal(tid,{callId:callId,signalKind:"reject"}).catch(()=>{});
 }
@@ -2093,14 +2228,14 @@ async function startCall(video){
  callStarting=false;
  const callId="c"+Date.now()+Math.random().toString(36).slice(2,9);
  if(tid===DEMO_CHAT_ID){
-  callState={tid:tid,callId:callId,video:!!video,pc:null,localStream:stream,remoteStream:null,caller:true,demo:true,speakerOn:!!video,pendingCandidates:[]};
+  callState={tid:tid,callId:callId,video:!!video,pc:null,localStream:stream,remoteStream:null,caller:true,demo:true,startedAt:Date.now(),speakerOn:!!video,pendingCandidates:[]};
   showCallUI("Demo Account",video?"Demo video call preview...":"Demo voice call preview...",false);
   callState.timeout=setTimeout(()=>{if(callState&&callState.demo){callState.connectedAt=Date.now();
    callState.timerInt=setInterval(()=>{if(callState)setCallStatus("Demo connected • "+fmtDur((Date.now()-callState.connectedAt)/1000))},1000);
    setCallStatus("Demo connected • 00:00")}},900);
   return;
  }
- callState={tid:tid,callId:callId,video:!!video,pc:newPeerConnection(),localStream:stream,remoteStream:null,caller:true,speakerOn:!!video,pendingCandidates:earlyCandidates[callId]||[]};
+ callState={tid:tid,callId:callId,video:!!video,pc:newPeerConnection(),localStream:stream,remoteStream:null,caller:true,startedAt:Date.now(),speakerOn:!!video,pendingCandidates:earlyCandidates[callId]||[]};
  delete earlyCandidates[callId];
  addCallTracks(callState.pc,stream);
  showCallUI(callOtherName(tid),video?"Calling (video)...":"Calling...",false);
@@ -2128,6 +2263,7 @@ async function acceptCall(){
   callState.accepting=false;rejectCall();return;
  }
  callState.localStream=stream;
+ callState.answeredAt=Date.now();
  callState.pc=newPeerConnection();
  addCallTracks(callState.pc,stream);
  showCallUI(callOtherName(callState.tid),"Connecting...",false);
@@ -2175,7 +2311,7 @@ function handleCallSignal(tid,m){
   if(age>180000)return;
   if(callState){sendSignal(tid,{callId:m.callId,signalKind:"reject"}).catch(()=>{});return}
   if(!canAccessThread(tid))return;
-  callState={tid:tid,callId:m.callId,video:!!m.video,pc:null,localStream:null,remoteStream:null,caller:false,incomingOffer:m.sdp,speakerOn:!!m.video,pendingCandidates:earlyCandidates[m.callId]||[],remotePhoto:m.fromPhoto||"",remoteCamOff:true};
+  callState={tid:tid,callId:m.callId,video:!!m.video,pc:null,localStream:null,remoteStream:null,caller:false,startedAt:m.at||Date.now(),incomingOffer:m.sdp,speakerOn:!!m.video,pendingCandidates:earlyCandidates[m.callId]||[],remotePhoto:m.fromPhoto||"",remoteCamOff:true};
   delete earlyCandidates[m.callId];
   showCallUI(callOtherName(tid),m.video?"Incoming video call":"Incoming voice call",true);
   try{if(navigator.vibrate){navigator.vibrate([400,200,400]);
@@ -2203,6 +2339,7 @@ function handleCallSignal(tid,m){
   updateCallDPs();
  }
  if(m.signalKind==="answer"&&callState.pc){
+  callState.answeredAt=Date.now();
   if(callState.pc.signalingState==="stable")return;/* duplicate answer */
   if(m.fromPhoto){callState.remotePhoto=m.fromPhoto;const rd=$("remoteDP");if(rd)rd.innerHTML=callDPHTML(m.fromPhoto,callOtherName(tid))+"<span>"+esc(callOtherName(tid))+"</span>"}
   callState.pc.setRemoteDescription(new RTCSessionDescription(m.sdp)).then(async()=>{
