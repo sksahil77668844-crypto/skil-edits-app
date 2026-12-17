@@ -93,6 +93,20 @@ textarea{min-height:86px;resize:vertical}
 .skill-chips .chip{cursor:default}
 .skill-chips .chip.red{border-color:#7f1d2d;color:#fb7185;background:#241016}
 .avail-row{display:flex;align-items:center;justify-content:center;gap:10px;margin:15px 0 4px;font-size:13.5px;color:#d4d4d4}
+.prev-orders{margin:0 0 22px}
+.prev-orders-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.prev-orders-head h2{font-size:20px}
+.prev-orders-head span{color:#8a8a8a;font-size:12.5px;font-weight:700}
+.prev-order{background:#161616;border:1px solid #262626;border-radius:18px;padding:15px 16px;margin-bottom:11px}
+.prev-order-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.prev-order b{font-size:15.5px;line-height:1.35}
+.prev-order .po-price{color:#fb7185;font-weight:900;white-space:nowrap}
+.prev-order p{color:#a3a3a3;font-size:13px;line-height:1.55;margin-top:5px}
+.prev-order .po-status{display:inline-block;margin-top:9px;padding:5px 10px;border-radius:999px;background:#262626;color:#d4d4d4;font-size:11.5px;font-weight:800;letter-spacing:.3px}
+.prev-order .po-status.completed{background:#0b241a;color:#34d399}
+.prev-order .po-status.cancelled{background:#2a0d10;color:#fb7185}
+.prev-order .po-status.active,.prev-order .po-status.accepted,.prev-order .po-status.delivered{background:#241016;color:#fb7185}
+.prev-orders-empty{background:#141414;border:1px solid #262626;border-radius:18px;padding:20px 16px;text-align:center;color:#8a8a8a;font-size:14px}
 .port-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
 .port-head .btn{width:auto;margin:0;padding:9px 14px;background:#1c1c1c;border:1px solid #333;box-shadow:none;font-size:13px}
 .profile-topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
@@ -174,7 +188,7 @@ nav button.on{color:#f43f4e}
 .call-log{clear:both;text-align:center;margin:12px 0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .call-log span{display:inline-block;background:#1c1c1c;border:1px solid #333;color:#e5e5e5;padding:8px 16px;border-radius:999px;font-size:13px;font-weight:600}
 .call-log span.missed{color:#fb7185;border-color:#4c1d24}
-.chat-body{flex:1;overflow-y:auto;max-width:560px;width:100%;margin:0 auto;padding:15px 14px}
+.chat-body{flex:1;overflow-y:auto;overflow-x:hidden;max-width:560px;width:100%;margin:0 auto;padding:15px 14px}
 .msg{max-width:78%;padding:10px 13px;border-radius:16px;margin-bottom:9px;line-height:1.45;font-size:14px;clear:both}
 .msg.me{background:#f43f4e;float:right;border-bottom-right-radius:6px}
 .msg.them{background:#1f1f1f;float:left;border-bottom-left-radius:6px}
@@ -218,7 +232,8 @@ nav button.on{color:#f43f4e}
 @keyframes recblink{50%{opacity:.25}}
 .chat-rec button{border:0;border-radius:11px;padding:10px 15px;font-size:14px;font-weight:700;cursor:pointer}
 .chat-rec .rec-cancel{background:#262626;color:#fff}.chat-rec .rec-send{background:#f43f4e;color:#fff;margin-left:auto}
-.msg{position:relative;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.msg{position:relative;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:pan-y;will-change:transform}
+.msg::before{content:"↩";position:absolute;left:-38px;top:50%;width:30px;height:30px;margin-top:-15px;border-radius:50%;background:#262626;color:#fff;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:900;opacity:var(--swipe-reply-opacity,0);transform:scale(var(--swipe-reply-scale,.75));pointer-events:none;z-index:-1}
 .msg.has-react{margin-bottom:20px}
 .msg-react{position:absolute;right:8px;bottom:-13px;background:#262626;color:#fff;border:1px solid #3a3a3a;border-radius:999px;padding:1px 7px;font-size:14px;line-height:1.5;box-shadow:0 3px 10px rgba(0,0,0,.45);cursor:pointer;font-family:inherit}
 .react-pop-bg{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:160;display:flex;align-items:flex-end;justify-content:center}
@@ -462,6 +477,7 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 <div id="tab-profile" class="hidden">
 <div class="profile-topbar"><h1>Profile</h1><button class="settings-btn" onclick="openSettings()" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></button></div>
 <div id="profileBody"></div>
+<div id="previousOrders"></div>
 <div class="port-head" id="portHead"><h2>Portfolio</h2><button class="btn" onclick="openWork()">+ Add work</button></div>
 <p class="sub" id="portSub" style="margin-bottom:16px">Show your best edits here - images or short video clips.</p>
 <div id="workList"></div>
@@ -820,6 +836,7 @@ function startCloud(){
   store.set("requests",requests);
   if(!$("tab-home").classList.contains("hidden"))renderHome();
   if(!$("tab-orders").classList.contains("hidden"))renderOrders();
+  if(!$("tab-profile").classList.contains("hidden"))renderPreviousOrders();
  },cloudFail));
  /* Chats jahan main client ya editor hoon */
  if(user.role)cloudUnsubs.push(fbDb.collection("chats").where(field,"==",user.uid).onSnapshot(snap=>{
@@ -1713,16 +1730,74 @@ function toggleVoice(btn){
  audio.onended=()=>{btn.textContent="▶";fill.style.width="0";time.textContent=fmtDur(audio.duration||0)};
 }
 /* ===== Long press menu: reaction / Reply / Save / Pin / Delete ===== */
-let lpTimer=null,lpFired=false;
+let lpTimer=null,lpFired=false,swipeFired=false;
 function bindLongPress(){
  document.querySelectorAll("#chatBody .msg,#chatBody .call-log").forEach(el=>{
+  let startX=0,startY=0,pointerId=null,dragging=false,swipeDx=0,replyBuzzed=false;
+  const resetSwipe=()=>{
+   el.style.transition="transform .18s ease";
+   el.style.transform="";
+   el.style.setProperty("--swipe-reply-opacity","0");
+   el.style.setProperty("--swipe-reply-scale",".75");
+   setTimeout(()=>{el.style.transition=""},190);
+   dragging=false;swipeDx=0;replyBuzzed=false;
+  };
   el.addEventListener("pointerdown",e=>{
    if(e.target.closest(".msg-react"))return;
-   lpFired=false;clearTimeout(lpTimer);
-   lpTimer=setTimeout(()=>{lpFired=true;openMsgMenu(el.dataset.mk)},450);
+   if(e.isPrimary===false)return;
+   pointerId=e.pointerId;startX=e.clientX;startY=e.clientY;
+   dragging=false;swipeDx=0;replyBuzzed=false;
+   lpFired=false;swipeFired=false;clearTimeout(lpTimer);
+   lpTimer=setTimeout(()=>{lpFired=true;resetSwipe();openMsgMenu(el.dataset.mk)},450);
+   if(el.classList.contains("msg")){
+    try{el.setPointerCapture(e.pointerId)}catch(err){}
+   }
   });
-  ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,()=>clearTimeout(lpTimer)));
-  el.addEventListener("click",e=>{if(lpFired){e.preventDefault();e.stopPropagation();lpFired=false}},true);
+  el.addEventListener("pointermove",e=>{
+   if(pointerId===null||e.pointerId!==pointerId||lpFired)return;
+   if(!el.classList.contains("msg"))return;
+   const dx=e.clientX-startX,dy=e.clientY-startY;
+   if(!dragging){
+    if(Math.abs(dx)>10||Math.abs(dy)>10)clearTimeout(lpTimer);
+    /* Sirf right swipe reply ke liye; upar-neeche scroll normal rahega. */
+    if(dx>10&&dx>Math.abs(dy)*1.25)dragging=true;
+    else return;
+   }
+   e.preventDefault();
+   swipeDx=Math.max(0,Math.min(dx,76));
+   el.style.transition="none";
+   el.style.transform="translateX("+swipeDx+"px)";
+   el.style.setProperty("--swipe-reply-opacity",String(Math.min(1,swipeDx/52)));
+   el.style.setProperty("--swipe-reply-scale",String(.75+Math.min(.25,swipeDx/208)));
+   if(swipeDx>=56&&!replyBuzzed){
+    replyBuzzed=true;
+    if(navigator.vibrate)navigator.vibrate(12);
+   }
+  });
+  const finish=e=>{
+   if(pointerId===null||e.pointerId!==pointerId)return;
+   clearTimeout(lpTimer);
+   const shouldReply=dragging&&swipeDx>=56&&el.classList.contains("msg")&&!lpFired;
+   pointerId=null;
+   if(dragging){
+    swipeFired=true;
+    resetSwipe();
+    if(shouldReply)startReply(el.dataset.mk);
+   }
+  };
+  el.addEventListener("pointerup",finish);
+  el.addEventListener("pointercancel",e=>{
+   if(pointerId===null||e.pointerId!==pointerId)return;
+   clearTimeout(lpTimer);pointerId=null;
+   if(dragging){swipeFired=true;resetSwipe()}
+  });
+  el.addEventListener("pointerleave",()=>{if(!dragging)clearTimeout(lpTimer)});
+  el.addEventListener("click",e=>{
+   if(lpFired||swipeFired){
+    e.preventDefault();e.stopPropagation();
+    lpFired=false;swipeFired=false;
+   }
+  },true);
  });
 }
 function longPressMsg(e,el){e.preventDefault();openMsgMenu(el.dataset.mk);return false}
@@ -1806,12 +1881,16 @@ function removeOwnReaction(){
  closeReactionPopup();
  if(cur)sendMsgAction("reaction",mk,{emoji:""});
 }
-function replyMsg(){
- const m=chatMsgRegistry[menuMsgKey];if(!m)return;
- pendingReply={tid:chatId,key:menuMsgKey,from:m.from,preview:msgPreview(m,chatActions(chatId))};
+function startReply(mk){
+ const m=chatMsgRegistry[mk];if(!m||m.type==="callLog")return;
+ const wasEditing=!!pendingEdit;
+ pendingEdit=null;
+ pendingReply={tid:chatId,key:mk,from:m.from,preview:msgPreview(m,chatActions(chatId))};
  closeMsgMenu();showReplyBar();
- const t=$("chatText");if(t)t.focus();
+ const t=$("chatText");
+ if(t){if(wasEditing)t.value="";t.focus()}
 }
+function replyMsg(){startReply(menuMsgKey)}
 function showReplyBar(){
  const e=$("chatReply");if(!e)return;
  e.innerHTML=pendingReply?`<div class="chat-replybar"><div class="rb-text"><b>Reply:</b> ${esc(pendingReply.preview)}</div><button aria-label="Cancel reply" onclick="cancelReply()">✕</button></div>`:"" ;
@@ -2763,7 +2842,35 @@ function handleCallSignal(tid,m){
   if(callState.connectedAt)toast("Call ended.");cleanupCall()}
 }
 
+function previousOrderStatus(status){
+ const st=String(status||"pending").toLowerCase();
+ if(st==="active"||st==="in progress"||st==="in_progress")return{key:"active",label:"In Progress"};
+ if(st==="completed")return{key:"completed",label:"Completed"};
+ if(st==="cancelled"||st==="canceled"||st==="rejected")return{key:"cancelled",label:"Cancelled"};
+ if(st==="accepted")return{key:"accepted",label:"Accepted"};
+ if(st==="delivered")return{key:"delivered",label:"Delivered"};
+ return{key:"pending",label:"Pending"};
+}
+function renderPreviousOrders(){
+ const box=$("previousOrders");if(!box||!user)return;
+ const list=[...(requests||[])].sort((a,b)=>(b.at||0)-(a.at||0));
+ box.innerHTML=`<section class="prev-orders" aria-label="Previous orders">
+  <div class="prev-orders-head"><h2>Previous Orders</h2><span>${list.length} ${list.length===1?"order":"orders"}</span></div>
+  ${list.length?list.map(r=>{
+   const st=previousOrderStatus(r.status);
+   const who=user.role==="editor"?(r.from||"Client"):(r.to||"Video Editor");
+   const whoLabel=user.role==="editor"?"Client":"Editor";
+   const date=r.at?new Date(r.at).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"";
+   return`<article class="prev-order">
+    <div class="prev-order-top"><b>${esc(r.pkg||"Video editing order")}</b><span class="po-price">₹${esc(r.price||0)}</span></div>
+    <p>${whoLabel}: ${esc(who)}${date?"<br>"+esc(date):""}</p>
+    <span class="po-status ${st.key}">${st.label}</span>
+   </article>`;
+  }).join(""):'<div class="prev-orders-empty">No orders yet</div>'}
+ </section>`;
+}
 function renderProfile(){
+ renderPreviousOrders();
  $("profileBody").innerHTML=`<div class="profile-card">
  <div class="p-photo-wrap" onclick="document.getElementById('dpInput').click()" style="cursor:pointer">${profile.photo?`<img class="p-photo" src="${profile.photo}" alt="DP">`:'<div class="p-empty"><span class="cam">📷</span><span>No profile photo</span></div>'}
  <button class="p-pencil" onclick="event.stopPropagation();document.getElementById('dpInput').click()">✎</button></div>
