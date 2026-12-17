@@ -26,7 +26,9 @@ body{background:#0a0a0a;color:#fff;min-height:100vh;touch-action:manipulation;ov
    wala Copy/Select all/Share/Read aloud toolbar nahi aayega. Sirf jahan
    banda khud likh raha hai (message box aur baaki input/textarea) wahan
    select/copy chalega. */
-body,body *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body,body *:not(input):not(textarea):not(select):not([contenteditable="true"]){-webkit-user-select:none!important;user-select:none!important;-moz-user-select:none!important;-ms-user-select:none!important;-webkit-touch-callout:none!important}
+body *:not(input):not(textarea):not(select):not([contenteditable="true"])::selection{background:transparent!important;color:inherit!important}
+.msg-menu-bg,.msg-menu-bg *,.msg-menu-card,.msg-menu-card button,.msg-menu-reactions,.msg-menu-reactions button{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}
 img{-webkit-user-drag:none}
 input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 .wrap{max-width:560px;margin:0 auto;padding:16px 14px 96px}
@@ -809,6 +811,22 @@ html.boot-role #rolePage{display:flex!important}
  /* Context menu (Copy/Share wala) app text par band; long-press menu
     wale handler phir bhi chalenge kyunki propagation nahi roka. */
  document.addEventListener("contextmenu",function(e){if(!editable(e))e.preventDefault()},true);
+ /* Android WebView kabhi-kabhi CSS ke baad bhi long-press par text
+    select karke Copy/Share toolbar dikha deta hai (Reply/Edit/Pin/
+    Delete par bhi). Selection bante hi, agar woh likhne wali jagah
+    (input/textarea/message box) mein nahi hai, use turant saaf kar
+    do — toolbar aayega hi nahi. Message box mein copy chalega. */
+ function nodeEditable(n){
+  var el=n&&(n.nodeType===1?n:n.parentElement);
+  return !!(el&&el.closest&&el.closest('input,textarea,select,[contenteditable="true"]'));
+ }
+ document.addEventListener("selectionchange",function(){
+  try{
+   var sel=window.getSelection();
+   if(sel&&sel.rangeCount&&!sel.isCollapsed&&!nodeEditable(sel.anchorNode)&&!nodeEditable(sel.focusNode))
+    sel.removeAllRanges();
+  }catch(e){}
+ });
 })();</script>
 <script>/* Login page turant dikhta hai, Firebase peeche load hota hai.
    Us beech button dab jaye to ye stub sambhal lega; main script
@@ -3124,14 +3142,31 @@ function isHiddenMsg(m){return m.type==="chunk"||m.type==="videoChunk"||m.type==
 let pendingReply=null;
 let pendingEdit=null;
 function msgKey(m){return m.cid||m.id||m._id||((m.at||0)+"_"+(m.from||"")+"_"+(m.type||"text")+"_"+String(m.text||"").slice(0,24))}
+/* Ek jaise message (3-4 baar "Hi") ki base key ek hi ban sakti hai,
+   isliye ek ko Pin karne par saare Pin dikh rahe the. Har message ko
+   uski jagah ke hisaab se alag pehchan do: pehla base key, dusra
+   base#2, teesra base#3... Pin/Reaction/Edit/Delete ab sirf usi ek
+   message par lagega jispar long-press kiya. Dono phone par list ka
+   order ek jaisa hai, isliye pehchan dono taraf ek jaisi banti hai. */
+function msgInstanceKeys(tid){
+ const seen={},map=new Map();
+ (chats[tid]||[]).forEach(m=>{
+  if(isHiddenMsg(m))return;
+  const base=msgKey(m);
+  const n=(seen[base]=(seen[base]||0)+1);
+  map.set(m,n>1?base+"#"+n:base);
+ });
+ return map;
+}
+function msgInstKey(tid,m,map){return (map&&map.get(m))||msgKey(m)}
 /* Edit sirf apne type kiye hue text message par hoga: dusre ke message par
    nahi, aur voice/photo/video/file par bhi nahi. */
 function isEditableText(m){return !!m&&!m.type&&!isChatImage(m.image)&&!!String(m.text||"").trim()}
 /* Save apne aur dusre, dono ke voice/video/photo/file par aayega.
    Text chat par Save kabhi nahi. */
 function canSaveMsg(m,mine){return !!m&&(isChatImage(m.image)||m.type==="voice"||m.type==="video"||m.type==="file")}
-function editedText(acts,m){
- const e=acts&&acts.edited?acts.edited[msgKey(m)]:undefined;
+function editedText(acts,m,mk){
+ const e=acts&&acts.edited?acts.edited[mk||msgKey(m)]:undefined;
  return e!==undefined?e:(m.text||"");
 }
 function fmtCallTime(at){
@@ -3150,19 +3185,20 @@ function callLogText(m){
   return icon+" "+(m.callState==="declined"?"Call declined":"No answer")+" • "+fmtCallTime(m.at);
  return icon+" Missed "+kind+" • "+fmtCallTime(m.at);
 }
-function msgPreview(m,acts){
+function msgPreview(m,acts,mk){
  if(!m)return"";
  if(m.type==="callLog")return callLogText(m);
  if(m.type==="voice")return"🎙️ Voice message";
  if(m.type==="video")return"🎥 Video";
  if(m.type==="file")return"📄 "+(m.name||"File");
  if(isChatImage(m.image))return"📷 Photo";
- return editedText(acts,m);
+ return editedText(acts,m,mk);
 }
 function chatActions(tid){
  const acts={reactions:{},pinned:{},deletedAll:{},deletedForMe:{},edited:{}};
  const originals={};
- (chats[tid]||[]).forEach(m=>{if(!isHiddenMsg(m))originals[msgKey(m)]=m});
+ const ikeys=msgInstanceKeys(tid);
+ (chats[tid]||[]).forEach(m=>{if(!isHiddenMsg(m))originals[msgInstKey(tid,m,ikeys)]=m});
  (chats[tid]||[]).filter(m=>m.type==="msgAction").forEach(a=>{
   if(a.action==="reaction"){if(!acts.reactions[a.target])acts.reactions[a.target]={};acts.reactions[a.target][a.from]=a.emoji||""}
   else if(a.action==="pin")acts.pinned[a.target]=!!a.pinned;
@@ -3181,13 +3217,15 @@ function chatActions(tid){
 }
 function visibleMsgs(tid){
  const acts=chatActions(tid);
+ const ikeys=msgInstanceKeys(tid);
  const deletedThrough=convDeletedThrough(tid);
  const seenCallLog=new Set();
  return (chats[tid]||[]).filter(m=>{
   /* Delete ki hui chat ke purane messages meri taraf nahi dikhenge.
      Delete ke baad aaya naya message hi chat ko wapas layega. */
   if(deletedThrough&&(m.at||0)<=deletedThrough)return false;
-  if(isHiddenMsg(m)||acts.deletedAll[msgKey(m)]||acts.deletedForMe[msgKey(m)])return false;
+  const ik=msgInstKey(tid,m,ikeys);
+  if(isHiddenMsg(m)||acts.deletedAll[ik]||acts.deletedForMe[ik])return false;
   /* Ek hi call ka record dono phone se pad gaya ho to popup ek hi dikhe */
   if(m.type==="callLog"){
    const k=m.callId?("id:"+m.callId):("at:"+(m.at||0)+":"+(m.callerId||""));
@@ -3543,13 +3581,14 @@ function paintChat(){
  if($("chatOrder"))refreshChatRequestUI();
  chatMediaRegistry={};chatMsgRegistry={};
  const acts=chatActions(chatId);
+ const ikeys=msgInstanceKeys(chatId);
  const vis=visibleMsgs(chatId);
- const pinned=vis.filter(m=>acts.pinned[msgKey(m)]);
+ const pinned=vis.filter(m=>acts.pinned[msgInstKey(chatId,m,ikeys)]);
  const pinEl=$("chatPin");
- if(pinEl)pinEl.innerHTML=pinned.length?`<div class="chat-pin" onclick="scrollToMsg('${msgKey(pinned[pinned.length-1])}')">📌 Pinned: ${esc(msgPreview(pinned[pinned.length-1],acts))}</div>`:"";
+ if(pinEl)pinEl.innerHTML=pinned.length?`<div class="chat-pin" onclick="scrollToMsg('${msgInstKey(chatId,pinned[pinned.length-1],ikeys)}')">📌 Pinned: ${esc(msgPreview(pinned[pinned.length-1],acts,msgInstKey(chatId,pinned[pinned.length-1],ikeys)))}</div>`:"";
  $("chatBody").innerHTML=vis.map((m,idx)=>{
   const side=(m.from===user.uid||m.from==="me")?"me":"them";
-  const key="m"+idx;const mk=msgKey(m);chatMsgRegistry[mk]=m;
+  const key="m"+idx;const mk=msgInstKey(chatId,m,ikeys);chatMsgRegistry[mk]=m;
   const reacts=Object.values(acts.reactions[mk]||{}).filter(Boolean);
   const reactHTML=reacts.length?`<button type="button" class="msg-react" data-mk="${esc(mk)}" aria-label="Reactions" onclick="openReactionPopup(event,this)">${esc(reacts.join(""))}</button>`:"" ;
   if(m.type==="callLog"){
@@ -3597,7 +3636,7 @@ function paintChat(){
    return`<div class="${cls}" ${attrs}>${quote}${body}${m.text?`<div class="msg-cap">${esc(m.text)}${pinIc}</div>`:pinIc}${reactHTML}</div>`}
   if(isChatImage(m.image)){chatMediaRegistry[key]={kind:"image",src:m.image,name:"photo",mime:"",size:0};
    return`<div class="${cls} has-img" ${attrs}>${quote}<img class="msg-img" src="${m.image}" alt="Photo" onclick="openChatMedia('${key}')">${m.text?`<div class="msg-cap">${esc(m.text)}${pinIc}</div>`:pinIc}${reactHTML}</div>`}
-  const shown=editedText(acts,m);
+  const shown=editedText(acts,m,mk);
   const editedIc=acts.edited[mk]!==undefined?`<span class="msg-edited">Edited</span>`:"";
   return`<div class="${cls}" ${attrs}>${quote}${esc(shown)}${pinIc}${editedIc}${reactHTML}</div>`;
  }).join("");
@@ -3700,7 +3739,7 @@ function openMsgMenu(mk){
  if(m.type==="callLog"){
   /* Missed/no-answer call par long press: sirf apni taraf se delete.
      Dusri taraf ka missed-call record uske paas rahega. */
-  const o=document.createElement("div");o.className="msg-menu-bg";
+  const o=document.createElement("div");o.className="msg-menu-bg";o.setAttribute("oncontextmenu","return false");o.setAttribute("onselectstart","return false");
   o.innerHTML=`<div class="msg-menu-card" id="msgMenuCard">
    <button onclick="deleteMsgForYou()"><span class="mi">🗑</span>Delete for you</button>
   </div>`;
@@ -3709,7 +3748,7 @@ function openMsgMenu(mk){
  }
  const acts=chatActions(chatId);
  const isPinned=!!acts.pinned[mk];
- const o=document.createElement("div");o.className="msg-menu-bg";
+ const o=document.createElement("div");o.className="msg-menu-bg";o.setAttribute("oncontextmenu","return false");o.setAttribute("onselectstart","return false");
  o.innerHTML=`<div class="msg-menu-reactions">
   ${["❤️","😂","😮","😢","😡","👍"].map(e=>`<button onclick="reactMsg('${e}')">${e}</button>`).join("")}
   <button class="plus" aria-label="More emojis" onclick="toggleEmojiBox()">+</button></div>
@@ -3775,7 +3814,7 @@ function startReply(mk){
  const m=chatMsgRegistry[mk];if(!m||m.type==="callLog")return;
  const wasEditing=!!pendingEdit;
  pendingEdit=null;
- pendingReply={tid:chatId,key:mk,from:m.from,preview:msgPreview(m,chatActions(chatId))};
+ pendingReply={tid:chatId,key:mk,from:m.from,preview:msgPreview(m,chatActions(chatId),mk)};
  closeMsgMenu();showReplyBar();
  const t=$("chatText");
  if(t){if(wasEditing)t.value="";t.focus()}
@@ -3794,7 +3833,7 @@ function editMsg(){
  pendingReply=null;
  closeMsgMenu();showEditBar();
  const t=$("chatText");
- if(t){t.value=editedText(chatActions(chatId),m);t.focus()}
+ if(t){t.value=editedText(chatActions(chatId),m,menuMsgKey);t.focus()}
 }
 function showEditBar(){
  const e=$("chatReply");if(!e)return;
