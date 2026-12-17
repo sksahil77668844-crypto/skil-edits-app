@@ -262,6 +262,15 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 .media-viewer .mv-file .fic{font-size:72px;display:block;margin-bottom:14px}
 .media-viewer .mv-file small{display:block;color:#a3a3a3;margin-top:6px}
 .media-viewer p{color:#c9c9c9;font-size:13px;margin-top:14px;text-align:center}
+.msg-notif{position:fixed;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translate(-50%,-140%);width:min(520px,calc(100vw - 24px));background:rgba(28,28,30,.97);color:#fff;border:1px solid rgba(255,255,255,.16);border-radius:20px;box-shadow:0 18px 48px rgba(0,0,0,.6);z-index:300;display:flex;gap:12px;align-items:center;padding:13px 15px;cursor:pointer;transition:transform .35s cubic-bezier(.2,.9,.25,1);font-family:inherit;text-align:left}
+.msg-notif.show{transform:translate(-50%,0)}
+.msg-notif .mn-av{width:44px;height:44px;flex:0 0 44px;border-radius:50%;background:#f43f4e;display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:800;overflow:hidden}
+.msg-notif .mn-av img{width:100%;height:100%;object-fit:cover}
+.msg-notif .mn-main{flex:1;min-width:0}
+.msg-notif .mn-top{display:flex;gap:8px;align-items:baseline}
+.msg-notif .mn-name{font-weight:800;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg-notif .mn-app{margin-left:auto;color:#a3a3a3;font-size:11px;font-weight:700;white-space:nowrap}
+.msg-notif .mn-text{color:#d4d4d4;font-size:13.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #toast{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);background:#fff;color:#000;padding:13px 22px;border-radius:999px;font-weight:700;z-index:120;display:none;max-width:90vw;text-align:center}
 .req{background:#161616;border:1px solid #262626;border-radius:16px;padding:14px;margin-bottom:10px}
 .req b{font-size:15px}.req p{color:#a3a3a3;margin-top:4px;line-height:1.45;font-size:14px}
@@ -453,6 +462,74 @@ let favs=store.get("favs",[]);
 let works=store.get("works",[]);
 ["s1","s2","s3","s4","me","demo-check"].forEach(id=>delete chats[id]);delete chatMeta["demo-check"];favs=favs.filter(id=>id!=="me");store.set("chats",chats);store.set("chatMeta",chatMeta);store.set("favs",favs);
 function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";setTimeout(()=>e.style.display="none",2600)}
+/* ===== Message notification: upar se banner + sound =====
+   Dusri taraf se naya message aate hi screen ke upar se notification
+   aayega (jaise normal apps mein aata hai) aur chhoti si sound bajegi.
+   Banner par tap karne se wahi chat khul jayegi. Browser ki system
+   notification ki permission mili ho aur app background mein ho to
+   phone ki notification bar mein bhi dikhega. */
+const seenNotifMsgs={};/* tid -> Set, pehli baar purane message par notification nahi */
+let notifTimer=null,notifSoundAt=0;const NOTIF_START_AT=Date.now();
+function notifOther(tid){
+ const m=chatMeta[tid]||{};const isEd=user&&user.role==="editor";
+ return{name:(isEd?m.clientName:m.editorName)||"SKIL Edits",photo:(isEd?m.clientPhoto:m.editorPhoto)||""};
+}
+function playNotifSound(){
+ const now=Date.now();if(now-notifSoundAt<1200)return;notifSoundAt=now;
+ try{
+  unlockRingAudio();if(!ringCtx)return;
+  const t=ringCtx.currentTime+0.03;
+  /* Chhoti si do-note wali ding, har message par wahi */
+  [[880,0],[1318,0.14]].forEach(([f,o])=>ringTone(f,t+o,0.22,0.08));
+ }catch(e){}
+}
+function showMsgNotification(tid,m){
+ const other=notifOther(tid);
+ const preview=msgPreview(m,chatActions(tid))||"New message";
+ playNotifSound();
+ try{if(navigator.vibrate)navigator.vibrate(120)}catch(e){}
+ /* System notification (permission ho to), khaaskar app background mein ho tab */
+ try{
+  if("Notification" in window&&Notification.permission==="granted"&&document.hidden){
+   const n=new Notification(other.name,{body:preview,tag:"skil-"+tid});
+   n.onclick=()=>{window.focus();openChat(tid);n.close()};
+  }
+ }catch(e){}
+ let el=$("msgNotif");
+ if(!el){el=document.createElement("button");el.id="msgNotif";el.className="msg-notif";document.body.appendChild(el)}
+ el.innerHTML=`<span class="mn-av">${other.photo?`<img src="${esc(other.photo)}" alt="">`:esc(String(other.name).trim()[0]||"S")}</span><span class="mn-main"><span class="mn-top"><span class="mn-name">${esc(other.name)}</span><span class="mn-app">SKIL EDITS • now</span></span><span class="mn-text">${esc(preview)}</span></span>`;
+ el.onclick=()=>{el.classList.remove("show");openChat(tid)};
+ requestAnimationFrame(()=>el.classList.add("show"));
+ clearTimeout(notifTimer);
+ notifTimer=setTimeout(()=>{if(el)el.classList.remove("show")},4500);
+}
+/* Snapshot mein aaye naye message pehchano: pehli baar sirf list banao,
+   uske baad dusri taraf ka naya message = notification. Apna message,
+   chunk, call signal aur action par notification nahi. Wahi chat khuli
+   ho aur screen par ho to banner nahi (message saamne hi dikh raha hai). */
+function checkNewMsgNotifications(tid,msgs){
+ const key=m=>m._id||m.cid||m.id||((m.at||0)+"_"+(m.from||""));
+ if(!seenNotifMsgs[tid])seenNotifMsgs[tid]=new Set();
+ const seen=seenNotifMsgs[tid];let fresh=null;
+ msgs.forEach(m=>{
+  const k=key(m);if(seen.has(k))return;seen.add(k);
+  if(!user||m.from===user.uid)return;
+  if(m.type==="chunk"||m.type==="callSignal"||m.type==="msgAction")return;
+  if(Date.now()-(m.at||0)>180000||(m.at||0)<NOTIF_START_AT-30000)return;/* purana sync hua message nahi, sirf app khulne ke baad wala */
+  fresh=m;
+ });
+ if(!fresh)return;
+ if(chatId===tid&&!document.hidden&&$("chatBody"))return;
+ showMsgNotification(tid,fresh);
+}
+/* Pehle tap par system notification ki permission maango (login ke baad),
+   taaki app background mein ho to notification bar mein bhi aaye. */
+document.addEventListener("pointerdown",()=>{
+ try{
+  if(user&&"Notification" in window&&Notification.permission==="default")
+   Notification.requestPermission().catch(()=>{});
+ }catch(e){}
+},{passive:true});
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function chooseRole(r){role=r;$("roleClient").classList.toggle("sel",r==="client");$("roleEditor").classList.toggle("sel",r==="editor");$("roleContinue").disabled=false}
 function showRolePage(){hideSplash();role="";$("loginPage").classList.add("hidden");$("appPage").classList.add("hidden");$("bottomNav").classList.add("hidden");$("rolePage").classList.remove("hidden");$("roleClient").classList.remove("sel");$("roleEditor").classList.remove("sel");$("roleContinue").disabled=true;window.scrollTo(0,0)}
@@ -660,7 +737,7 @@ function startCloud(){
    const m=d.data();if(m.initiatedByRole!=="client")return;
    chatMeta[d.id]={...chatMeta[d.id],...m};store.set("chatMeta",chatMeta);
    if(!chatUnsubs[d.id])chatUnsubs[d.id]=fbDb.collection("chats").doc(d.id).collection("messages").orderBy("at").onSnapshot(ms=>{
-    chats[d.id]=ms.docs.map(x=>({...x.data(),_id:x.id}));[...(chats[d.id]||[])].sort((a,b)=>((a.at||0)-(b.at||0))||(signalOrder(a)-signalOrder(b))).forEach(m=>handleCallSignal(d.id,m));safePersistChats()
+    chats[d.id]=ms.docs.map(x=>({...x.data(),_id:x.id}));checkNewMsgNotifications(d.id,chats[d.id]);[...(chats[d.id]||[])].sort((a,b)=>((a.at||0)-(b.at||0))||(signalOrder(a)-signalOrder(b))).forEach(m=>handleCallSignal(d.id,m));safePersistChats()
     if(chatId===d.id&&$("chatBody"))paintChat();
     if(chatId===d.id)updateChatPresence();
     if(!$("tab-messages").classList.contains("hidden"))renderMessages();
@@ -1232,7 +1309,16 @@ function chatActions(tid){
 }
 function visibleMsgs(tid){
  const acts=chatActions(tid);
- return (chats[tid]||[]).filter(m=>!isHiddenMsg(m)&&!acts.deletedAll[msgKey(m)]&&!acts.deletedForMe[msgKey(m)]);
+ const seenCallLog=new Set();
+ return (chats[tid]||[]).filter(m=>{
+  if(isHiddenMsg(m)||acts.deletedAll[msgKey(m)]||acts.deletedForMe[msgKey(m)])return false;
+  /* Ek hi call ka record dono phone se pad gaya ho to popup ek hi dikhe */
+  if(m.type==="callLog"){
+   const k=m.callId?("id:"+m.callId):("at:"+(m.at||0)+":"+(m.callerId||""));
+   if(seenCallLog.has(k))return false;seenCallLog.add(k);
+  }
+  return true;
+ });
 }
 function sendMsgAction(action,target,extra){
  if(!chatId||!user)return;
@@ -1373,7 +1459,7 @@ function paintChat(){
   const reacts=Object.values(acts.reactions[mk]||{}).filter(Boolean);
   const reactHTML=reacts.length?`<button type="button" class="msg-react" data-mk="${esc(mk)}" aria-label="Reactions" onclick="openReactionPopup(event,this)">${esc(reacts.join(""))}</button>`:"" ;
   if(m.type==="callLog"){
-   const missed=!(m.callerId===user.uid)&&m.callState!=="declined";
+   const missed=!(m.callerId===user.uid);/* declined ho ya missed, receiver ko Callback milega */
    const callback=missed?`<button type="button" class="callback-btn" onclick="startCall(${m.callKind==="video"})">Callback</button>`:"";
    return`<div class="call-log" data-mk="${esc(mk)}" oncontextmenu="return longPressMsg(event,this)"><span class="${missed?"missed":""}">${esc(callLogText(m))}</span>${callback}</div>`;
   }
@@ -2017,8 +2103,16 @@ function stopRingtone(){
  ringNodes.forEach(n=>{try{n.stop()}catch(e){}});
  ringNodes=[];
 }
+/* Call uthte/katte hi vibration pakka band: interval bhi roko,
+   sirf vibrate(0) kaafi nahi — interval har 2 second mein phir
+   vibrate kar deta tha, isiliye call uthne ke baad bhi phone
+   tharra raha tha. */
+function stopCallVibration(){
+ if(callState&&callState.ringInt){clearInterval(callState.ringInt);callState.ringInt=null}
+ try{if(navigator.vibrate)navigator.vibrate(0)}catch(e){}
+}
 function cleanupCall(){
- stopRingtone();
+ stopRingtone();stopCallVibration();
  if(!callState)return;
  clearTimeout(callState.timeout);clearInterval(callState.timerInt);
  clearTimeout(callState.disconnectTimeout);clearInterval(callState.ringInt);
@@ -2031,13 +2125,13 @@ function cleanupCall(){
 /* Call na uthne par chat mein missed call ka message time ke saath
    pad jata hai, taaki baad mein aane par pata chale kab call aayi thi.
    Ye message cloud par jata hai, dono phone par dikhta hai. */
-function pushCallLog(tid,video,startedAt,state,callerId){
+function pushCallLog(tid,video,startedAt,state,callerId,callId){
  if(!user||!tid)return;
  const msg={cid:"cl"+Date.now()+Math.random().toString(36).slice(2,9),from:user.uid,fromRole:user.role,
   text:"",at:startedAt||Date.now(),type:"callLog",callKind:video?"video":"voice",
-  callState:state||"missed",callerId:callerId||user.uid};
+  callState:state||"missed",callerId:callerId||user.uid,callId:callId||""};
  if(!chats[tid])chats[tid]=[];
- if(chats[tid].some(x=>x.type==="callLog"&&x.at===msg.at&&x.callerId===msg.callerId))return;
+ if(chats[tid].some(x=>x.type==="callLog"&&((callId&&x.callId===callId)||(x.at===msg.at&&x.callerId===msg.callerId))))return;
  chats[tid].push(msg);safePersistChats();
  cloudPushMsg(tid,msg).catch(()=>{});
  if(chatId===tid&&$("chatBody"))paintChat();
@@ -2049,7 +2143,7 @@ function endCall(notify){
  /* Maine call ki aur saamne wale ne uthayi hi nahi (timeout ya maine
     beech mein kaat di) to missed call chat mein likh do. */
  if(callState.caller&&!callState.connectedAt&&!callState.answeredAt)
-  pushCallLog(tid,callState.video,callState.startedAt,"missed",user.uid);
+  pushCallLog(tid,callState.video,callState.startedAt,"missed",user.uid,callId);
  cleanupCall();
  if(notify)sendSignal(tid,{callId:callId,signalKind:"end"}).catch(()=>{});
 }
@@ -2058,7 +2152,7 @@ function rejectCall(){
  const tid=callState.tid,callId=callState.callId;
  const meta=chatMeta[tid]||{};
  const callerId=meta.clientId===user.uid?meta.editorId:meta.clientId;
- pushCallLog(tid,callState.video,callState.startedAt,"declined",callerId);
+ pushCallLog(tid,callState.video,callState.startedAt,"declined",callerId,callId);
  cleanupCall();
  sendSignal(tid,{callId:callId,signalKind:"reject"}).catch(()=>{});
 }
@@ -2178,7 +2272,7 @@ async function toggleCallSpeaker(){
 }
 function markCallConnected(){
  if(!callState||callState.connectedAt)return;
- stopRingtone();
+ stopRingtone();stopCallVibration();
  clearTimeout(callState.timeout);clearTimeout(callState.disconnectTimeout);
  callState.connectedAt=Date.now();
  callState.timerInt=setInterval(()=>{if(callState)setCallStatus(fmtDur((Date.now()-callState.connectedAt)/1000))},1000);
@@ -2292,8 +2386,8 @@ async function startCall(video){
 async function acceptCall(){
  if(!callState||!callState.incomingOffer||callState.accepting)return;
  callState.accepting=true;
- stopRingtone();clearTimeout(callState.timeout);
- try{if(navigator.vibrate)navigator.vibrate(0)}catch(e){}
+ /* Call uthte hi ringtone aur vibration dono turant band */
+ stopRingtone();stopCallVibration();clearTimeout(callState.timeout);
  const offer=callState.incomingOffer;
  let stream;
  try{stream=await getCallStream(callState.video)}
@@ -2348,7 +2442,7 @@ function handleCallSignal(tid,m){
      (at future mein ho to) call miss na ho. */
   const age=Date.now()-(m.at||0);
   if(age>180000)return;
-  if(callState){sendSignal(tid,{callId:m.callId,signalKind:"reject"}).catch(()=>{});return}
+  if(callState){pushCallLog(tid,!!m.video,m.at||Date.now(),"declined",m.from,m.callId);sendSignal(tid,{callId:m.callId,signalKind:"reject"}).catch(()=>{});return}
   if(!canAccessThread(tid))return;
   callState={tid:tid,callId:m.callId,video:!!m.video,pc:null,localStream:null,remoteStream:null,caller:false,startedAt:m.at||Date.now(),incomingOffer:m.sdp,speakerOn:!!m.video,pendingCandidates:earlyCandidates[m.callId]||[],remotePhoto:m.fromPhoto||"",remoteCamOff:true};
   delete earlyCandidates[m.callId];
@@ -2382,7 +2476,7 @@ function handleCallSignal(tid,m){
  }
  if(m.signalKind==="answer"&&callState.pc){
   callState.answeredAt=Date.now();
-  stopRingtone();clearTimeout(callState.timeout);
+  stopRingtone();stopCallVibration();clearTimeout(callState.timeout);
   setCallStatus("Connecting...");
   if(callState.pc.signalingState==="stable")return;/* duplicate answer */
   if(m.fromPhoto){callState.remotePhoto=m.fromPhoto;const rd=$("remoteDP");if(rd)rd.innerHTML=callDPHTML(m.fromPhoto,callOtherName(tid))}
@@ -2396,8 +2490,20 @@ function handleCallSignal(tid,m){
    callState.pc.addIceCandidate(new RTCIceCandidate(m.candidate)).catch(()=>{});
   else (callState.pendingCandidates=callState.pendingCandidates||[]).push(m.candidate);
  }
- if(m.signalKind==="reject"){toast("Call declined.");cleanupCall()}
- if(m.signalKind==="end"){if(callState.connectedAt)toast("Call ended.");cleanupCall()}
+ if(m.signalKind==="reject"){
+  /* Saamne wale ne call kaat di: chat mein popup pakka padega,
+     sirf toast par nahi chhodenge. */
+  if(callState.caller&&!callState.connectedAt)
+   pushCallLog(tid,callState.video,callState.startedAt,"declined",user.uid,callState.callId);
+  toast("Call declined.");cleanupCall()}
+ if(m.signalKind==="end"){
+  /* Caller ne bina uthe call kaat di: missed call popup chat mein padega */
+  if(!callState.caller&&!callState.answeredAt&&!callState.connectedAt){
+   const meta=chatMeta[tid]||{};
+   const callerId=meta.clientId===user.uid?meta.editorId:meta.clientId;
+   pushCallLog(tid,callState.video,callState.startedAt,"missed",callerId||m.from,callState.callId);
+  }
+  if(callState.connectedAt)toast("Call ended.");cleanupCall()}
 }
 
 function renderProfile(){
