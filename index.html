@@ -743,6 +743,8 @@ let packages=store.get("packages",[]);
 let chats=store.get("chats",{});
 let chatMeta=store.get("chatMeta",{});
 let sharedEditors=[];/* Firestore se aane wale editor profiles yahan bhare jayenge; client accounts is list mein kabhi nahi aayenge. */
+let editorsDirectoryLoaded=false;/* editors snapshot aa gaya: ab Explore/package ki asal haalat pata hai */
+let packagesCloudLoadedFor="";/* apne packages cloud se check ho gaye hain ya nahi */
 let requests=store.get("requests",[]);
 let favs=store.get("favs",[]);
 let works=store.get("works",[]);
@@ -990,7 +992,10 @@ function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&l
 function chooseRole(r){role=r;$("roleClient").classList.toggle("sel",r==="client");$("roleEditor").classList.toggle("sel",r==="editor");$("roleContinue").disabled=false}
 function showRolePage(){hideSplash();role="";$("loginPage").classList.add("hidden");$("appPage").classList.add("hidden");$("bottomNav").classList.add("hidden");$("rolePage").classList.remove("hidden");$("roleClient").classList.remove("sel");$("roleEditor").classList.remove("sel");$("roleContinue").disabled=true;window.scrollTo(0,0)}
 function confirmRole(){if(!role||!user)return;user.role=role;store.set("role_"+user.uid,role);store.set("user",user);loadMyPrivateData();loadMyPackages();enterApp();syncOwnToCloud();toast("Welcome, "+user.name+" 👋")}
-function loadMyPackages(){if(!user)return;if(user.role==="editor"){const own=store.get("packages_"+user.uid,null);packages=Array.isArray(own)?own:[];store.set("packages_"+user.uid,packages);store.set("packages",packages)}else{packages=[]}}
+function newPackageId(){return "pkg_"+Date.now().toString(36)+Math.random().toString(36).slice(2,9)}
+function ensurePackageIds(list){let changed=false;(list||[]).forEach(pk=>{if(pk&&!pk.pid){pk.pid=newPackageId();changed=true}});return changed}
+function saveMyPackages(touch){if(!user)return;ensurePackageIds(packages);store.set("packages",packages);store.set("packages_"+user.uid,packages);if(touch)store.set("packagesUpdatedAt_"+user.uid,Date.now())}
+function loadMyPackages(){if(!user)return;if(user.role==="editor"){const own=store.get("packages_"+user.uid,null);packages=Array.isArray(own)?own:[];saveMyPackages(false)}else{packages=[]}}
 let authMode="signup";
 function setAuthMode(m){authMode=m;$("authErr").style.display="none";$("authOk").style.display="none";$("authStatus").style.display="none";
  $("signupExtra").classList.toggle("hidden",m==="login");
@@ -1207,7 +1212,12 @@ function publicEditorDoc(includePortfolio){
  const doc={role:"editor",uid:user.uid,name:profile.fullName||user.name||"Editor",username:profile.username||"",
  photo:profile.photo||"",cat:profile.spec||"",about:profile.bio||"",price:profile.price||"",
  available:!!profile.available,skills:profile.skills||[],software:profile.software||[],
- exp:profile.exp||"",packages:packages||[],seenAt:Date.now(),updatedAt:Date.now()};
+ exp:profile.exp||"",packages:packages||[],packagesUpdatedAt:(user?store.get("packagesUpdatedAt_"+user.uid,0):0)||0,seenAt:Date.now(),updatedAt:Date.now()};
+ /* Naye phone par local packages khaali hon aur cloud check na hua ho to
+    packages field bhejo hi mat, warna cloud ke asal package mit jayenge.
+    Package delete kiya ho to timestamp hota hai, tab khaali list jayegi
+    aur client ke Explore se package turant hatega. */
+ if(user&&user.role==="editor"&&!(packages||[]).length&&packagesCloudLoadedFor!==user.uid&&!store.get("packagesUpdatedAt_"+user.uid,0))delete doc.packages;
  /* Cloud portfolio load hone se pehle portfolio field bhejo hi mat:
     profile change par khaali list cloud wale portfolio ko mita
     nahi sakegi. Load ke baad merged list hi jayegi, aur Delete
@@ -1229,7 +1239,9 @@ async function syncOwnToCloud(){
   ok=true;
  }catch(e){lastErr=e}
  try{
-  const own={role:user.role||"",profile:profile,packages:user.role==="editor"?packages:[],updatedAt:Date.now()};
+  const own={role:user.role||"",profile:profile,updatedAt:Date.now()};
+  if(user.role!=="editor")own.packages=[];
+  else if((packages||[]).length||packagesCloudLoadedFor===user.uid||store.get("packagesUpdatedAt_"+user.uid,0)){own.packages=packages;own.packagesUpdatedAt=store.get("packagesUpdatedAt_"+user.uid,0)||0}
   if(user.role==="editor"&&worksReady){
    /* mediaData private doc mein mat bhejo: doc 1 MB se bada hokar
       poora sync fail kar deta tha. Video public doc mein rehti hai. */
@@ -1247,9 +1259,15 @@ function startCloud(){
  /* Public editor directory - dusre phone ke editors/packages */
  cloudUnsubs.push(fbDb.collection("editors").onSnapshot(snap=>{
   sharedEditors=snap.docs.map(d=>{const x=d.data();return{...x,id:d.id,uid:d.id,role:"editor"}}).filter(e=>e.role==="editor");
+  editorsDirectoryLoaded=true;
   cloudReady=true;cloudNote("");
   if(!$("tab-discover").classList.contains("hidden"))renderDiscover();
   if(!$("tab-home").classList.contains("hidden"))renderHome();
+  /* Editor ne package delete kiya ho to client ke Explore ke saath-saath
+     Messages/Requests aur khuli chat ka Accept/Decline bhi turant hatega. */
+  if(!$("tab-messages").classList.contains("hidden"))renderMessages();
+  if(!$("tab-orders").classList.contains("hidden"))renderOrders();
+  if(chatId)refreshChatRequestUI();
  },cloudFail));
  /* Apna private profile cloud se wapas (dusra phone login) */
  Promise.all([
@@ -1265,6 +1283,22 @@ function startCloud(){
    mergeChatListPrefsFromCloud(null);
   }
   if(user.role==="editor"){
+   /* Packages cloud se wapas: dusre phone par delete kiya package yahan
+      purane local data se wapas zinda nahi hoga, aur naye phone par
+      cloud ke package khaali local list se mitenge nahi. */
+   const edData=edDoc&&edDoc.exists?edDoc.data():null;
+   const pkgCandidates=[];
+   if(x&&Array.isArray(x.packages))pkgCandidates.push({pkgs:x.packages,ts:+x.packagesUpdatedAt||0});
+   if(edData&&Array.isArray(edData.packages))pkgCandidates.push({pkgs:edData.packages,ts:+edData.packagesUpdatedAt||0});
+   pkgCandidates.sort((a,b)=>b.ts-a.ts);
+   const bestPkg=pkgCandidates[0],localPkgTs=+store.get("packagesUpdatedAt_"+user.uid,0)||0;
+   if(bestPkg&&(bestPkg.ts>localPkgTs||(!packages.length&&bestPkg.pkgs.length&&!localPkgTs))){
+    packages=bestPkg.pkgs;ensurePackageIds(packages);
+    store.set("packages",packages);store.set("packages_"+user.uid,packages);
+    if(bestPkg.ts)store.set("packagesUpdatedAt_"+user.uid,bestPkg.ts);
+    if(!$("tab-services").classList.contains("hidden"))renderPackages();
+   }
+   packagesCloudLoadedFor=user.uid;
    /* Portfolio permanent merge: private users doc aur public
       editors doc dono se kaam uthao, local ke saath jodo. Sirf
       Delete kiya hua kaam hi bahar rahega. */
@@ -1274,6 +1308,7 @@ function startCloud(){
    worksCloudLoadedFor=user.uid;
    if(!$("tab-profile").classList.contains("hidden"))renderProfile();
   }
+  if(user&&user.role==="editor"){packagesCloudLoadedFor=user.uid;voidPendingOrdersForDeletedPackages()}
   syncOwnToCloud();
  }).catch(cloudFail);
  /* Orders: client ko apne, editor ko apne naam ke */
@@ -1283,6 +1318,9 @@ function startCloud(){
   const localOnly=myOrders().filter(r=>!r.id);
   requests=[...cloud,...localOnly].filter(isMyOrder).sort((a,b)=>(b.at||0)-(a.at||0));
   saveMyRequests();
+  /* Package delete ho chuka hai to uski pending request bhi khatm:
+     Accept/Decline nahi dikhega, chat normal Primary rahegi. */
+  if(user&&user.role==="editor")voidPendingOrdersForDeletedPackages();
   [...new Set(requests.map(r=>threadIdFor(r.clientId,r.editorId)))].forEach(tid=>{syncDeliveredVideoFromChat(tid);scanPaymentScreenshots(tid)});
   scheduleAllPaymentPopups();
   if(!$("tab-home").classList.contains("hidden"))renderHome();
@@ -1637,7 +1675,7 @@ function orderDisplayStatus(r){
  const st=orderStatusKey(r);
  if(isPaidCompleted(r))return"Completed";
  if(st==="completed")return"Payment confirmation pending";
- if(st==="pending")return"Request sent";
+ if(st==="pending")return isVoidPendingOrder(r)?"Package removed":"Request sent";
  if(st==="accepted")return"Accepted";
  if(st==="active"||st==="in progress"||st==="in_progress")return"In Progress";
  if(bothYesAwaitingScreenshot(r))return"Payment screenshot pending";
@@ -1659,7 +1697,45 @@ function ordersForThread(tid){
  return myOrders().filter(r=>r.clientId===pair.clientId&&r.editorId===pair.editorId)
   .sort((a,b)=>(b.at||0)-(a.at||0));
 }
-function pendingOrderForThread(tid){return ordersForThread(tid).find(r=>orderStatusKey(r)==="pending")||null}
+function packageMatchesOrder(pk,order){
+ if(!pk||!order)return false;
+ if(order.pkgId&&pk.pid)return order.pkgId===pk.pid;
+ return String(pk.name||"")===String(order.pkg||"")&&String(pk.price||0)===String(order.price||0);
+}
+/* Editor ke abhi wale packages. Pata na ho to null (galat faisla mat lo):
+   client ko editors directory load hone ke baad hi pakka pata chalega,
+   editor ko apne packages cloud check ke baad. */
+function editorCurrentPackages(editorId){
+ if(!editorId)return null;
+ if(user&&user.role==="editor"&&editorId===user.uid){
+  if(packagesCloudLoadedFor===user.uid||store.get("packagesUpdatedAt_"+user.uid,0)||editorsDirectoryLoaded)return packages||[];
+  return null;
+ }
+ if(!editorsDirectoryLoaded)return null;
+ const ed=sharedEditors.find(e=>e.id===editorId);
+ if(!ed)return[];
+ return Array.isArray(ed.packages)?ed.packages:null;
+}
+function isVoidPendingOrder(r){
+ if(!r||orderStatusKey(r)!=="pending")return false;
+ const pkgs=editorCurrentPackages(r.editorId);
+ if(!pkgs)return false;/* abhi pakka pata nahi, request waisi hi rakho */
+ return !pkgs.some(pk=>packageMatchesOrder(pk,r));
+}
+function pendingOrderForThread(tid){return ordersForThread(tid).find(r=>orderStatusKey(r)==="pending"&&!isVoidPendingOrder(r))||null}
+function voidPendingOrdersForDeletedPackages(onlyPkg){
+ if(!user||user.role!=="editor")return 0;
+ if(!onlyPkg&&packagesCloudLoadedFor!==user.uid)return 0;
+ let changed=0;const tids=new Set();
+ myOrders().filter(r=>orderStatusKey(r)==="pending"&&(onlyPkg?packageMatchesOrder(onlyPkg,r):isVoidPendingOrder(r)))
+ .forEach(r=>{
+  updateOrderRecord(r,{status:"cancelled",cancelledAt:Date.now(),cancelReason:"package_deleted"});
+  changed++;tids.add(threadIdFor(r.clientId,r.editorId));
+ });
+ tids.forEach(tid=>{if(chatMeta[tid]&&chatMeta[tid].requestState==="request")setThreadRequestState(tid,"primary")});
+ if(changed)refreshPaymentUI();
+ return changed;
+}
 function latestOrderForThread(tid){
  const list=ordersForThread(tid);
  return list.find(r=>!["rejected","cancelled","canceled"].includes(orderStatusKey(r)))||list[0]||null;
@@ -1678,7 +1754,7 @@ function editorHasReplied(tid){
 }
 function threadRequestState(tid){
  const m=chatMeta[tid]||{};
- if(m.requestState==="accepted")return"primary";
+ if(m.requestState==="accepted"||m.requestState==="primary")return"primary";
  /* Decline ke BAAD client ne nayi hire request bheji ho to woh
     nayi request hai: purani declined state use chhupaye nahi,
     andar hire message + Accept/Decline phir dikhega. */
@@ -1692,6 +1768,9 @@ function threadRequestState(tid){
  if(m.requestState==="declined")return"primary";
  if(editorHasReplied(tid))return"primary";
  const latest=latestOrderForThread(tid);
+ /* Package delete hone par request cancel ho gayi: Accept/Decline
+    nahi dikhega aur chat Primary mein normal chalegi. */
+ if(latest&&orderStatusKey(latest)==="cancelled"&&latest.cancelReason==="package_deleted"&&!pendingOrderForThread(tid))return"primary";
  if(latest&&["accepted","active","delivered","payment_sent","completed"].includes(orderStatusKey(latest))&&!pendingOrderForThread(tid))return"primary";
  if(m.requestState==="request")return"request";
  /* Purani hire chat jisme requestState nahi hai: pending order hai
@@ -1769,6 +1848,16 @@ function setThreadRequestState(tid,state){
 function acceptHireRequest(tid,opts){
  opts=opts||{};
  if(!user||user.role!=="editor")return false;
+ /* Package delete ho chuka hai to Accept bilkul nahi hoga. */
+ const newest=ordersForThread(tid)[0]||null;
+ if(newest&&(isVoidPendingOrder(newest)||(orderStatusKey(newest)==="cancelled"&&newest.cancelReason==="package_deleted"))&&!pendingOrderForThread(tid)){
+  voidPendingOrdersForDeletedPackages();
+  if(chatMeta[tid]&&chatMeta[tid].requestState==="request")setThreadRequestState(tid,"primary");
+  toast("This package is no longer available.");
+  if(chatId===tid)refreshChatRequestUI();
+  if(!$("tab-messages").classList.contains("hidden"))renderMessages();
+  return false;
+ }
  /* Pending ho ya galti se Decline ho gayi ho: andar wale Accept
     se order accepted hoga aur chat Primary mein jayegi. */
  const order=pendingOrderForThread(tid)||latestOrderForThread(tid);
@@ -1881,18 +1970,19 @@ const ORDER_FILTERS=["All","Pending","Accepted","In Progress","Delivered","Compl
 function orderMatches(r){
  const st=orderStatusKey(r);
  if(orderFilter==="All")return true;
- if(orderFilter==="Pending")return st==="pending";
+ if(orderFilter==="Pending")return st==="pending"&&!isVoidPendingOrder(r);
  if(orderFilter==="Accepted")return st==="accepted";
  if(orderFilter==="In Progress")return st==="active"||st==="in progress"||st==="in_progress";
  if(orderFilter==="Delivered")return st==="delivered"||st==="payment_sent"||(st==="completed"&&!isPaymentCompleted(r));
  if(orderFilter==="Completed")return isPaidCompleted(r);
- if(orderFilter==="Declined")return st==="cancelled"||st==="canceled"||st==="rejected";
+ if(orderFilter==="Declined")return st==="cancelled"||st==="canceled"||st==="rejected"||isVoidPendingOrder(r);
  return true;
 }
 function setOrderFilter(f){orderFilter=f;renderOrders()}
 /* Orders ke rang: Completed = hara, Declined = laal,
    Accepted lekin complete nahi = peela, Pending = grey. */
 function orderBucket(r){
+ if(isVoidPendingOrder(r))return"declined";
  if(isPaidCompleted(r))return"completed";
  const st=orderStatusKey(r);
  if(st==="rejected"||st==="cancelled"||st==="canceled")return"declined";
@@ -1902,7 +1992,7 @@ function orderBucket(r){
 function orderBucketLabel(r){
  const b=orderBucket(r),st=orderStatusKey(r);
  if(b==="completed")return"Completed";
- if(b==="declined")return st==="rejected"?"Declined":"Cancelled";
+ if(b==="declined")return isVoidPendingOrder(r)||r.cancelReason==="package_deleted"?"Package removed":st==="rejected"?"Declined":"Cancelled";
  if(b==="accepted")return"Accepted \u2022 Not completed";
  return"Request sent \u2022 Waiting";
 }
@@ -1949,12 +2039,13 @@ function localEditors(){
 }
 function allEditors(){
  const map=new Map();
- [...sharedEditors,...localEditors()].forEach(e=>{
+ [...localEditors(),...sharedEditors].forEach(e=>{/* Cloud ki taaza haalat purane local data par jeetegi: delete kiya package Explore mein wapas nahi aayega */
   if(!e||e.role!=="editor")return;/* Sirf editor accounts/packages; client kabhi nahi */
   const id=e.id||e.uid;if(!id)return;
   const prev=map.get(id);
   map.set(id,{...e,id:id,uid:id,cat:e.cat||"",skills:e.skills||[],software:e.software||[],packages:e.packages||[],seenAt:Math.max(e.seenAt||0,(prev&&prev.seenAt)||0)});
  });
+ const mine=myEditorCard();if(mine)map.set(mine.id,mine);
  return[...map.values()];
 }
 /* Explore/Discover: sirf dusre editors/packages; apna khud ka card kabhi nahi. */
@@ -1965,7 +2056,7 @@ function renderHome(){
  const firstName=String(profile.fullName||user.name||"").trim().split(/\s+/)[0]||"";
  $("homeTitle").textContent=(user.role==="client"?"Welcome, ":"Hey, ")+firstName+" 👋";
  const mine=myOrders();
- const pending=mine.filter(r=>orderStatusKey(r)==="pending").length;
+ const pending=mine.filter(r=>orderStatusKey(r)==="pending"&&!isVoidPendingOrder(r)).length;
  const active=mine.filter(r=>["accepted","active","delivered","payment_sent"].includes(orderStatusKey(r))||(orderStatusKey(r)==="completed"&&!isPaymentCompleted(r))).length;
  const done=mine.filter(isPaidCompleted).length;
  const earn=mine.filter(isPaidCompleted).reduce((a,r)=>a+(+r.price||0),0);
@@ -2027,7 +2118,9 @@ function renderCats(){$("catChips").innerHTML=CATS.map(c=>`<button class="chip $
 function toggleAvailOnly(){availOnly=!availOnly;$("availOnly").classList.toggle("on",availOnly);renderDiscover()}
 function renderDiscover(){
  const q=($("searchBox").value||"").toLowerCase(),sk=$("filterSkill").value,bud=$("filterBudget").value;
+ const cloudIds=editorsDirectoryLoaded?new Set(sharedEditors.map(e=>e.id)):null;
  let list=discoverEditors().filter(e=>{
+  if(cloudIds&&!cloudIds.has(e.id))return false;/* Explore sirf cloud ke asal packages: delete kiya package yahan nahi dikhega */
   if(!(e.packages&&e.packages.length))return false;/* Explore/Discover: sirf package launch karne wale editors; Home par profile card waisa hi */
   if(availOnly&&!e.available)return false;
   if(cat!=="All categories"&&!(e.cat||"").toLowerCase().includes(cat.split(" ")[0].toLowerCase()))return false;
@@ -2078,7 +2171,14 @@ function hirePkg(edId,i){
  if(edId===user.uid)return toast("You cannot hire your own package.");
  const e=findEditor(edId);if(!e||e.role!=="editor")return;
  const p=e.packages[i];if(!p)return;
- const req={from:profile.fullName||user.name,clientId:user.uid,clientUsername:profile.username||"",to:e.name,editorId:e.id,pkg:p.name,price:p.price,included:p.included||"",days:p.days,revisions:p.revisions,status:"pending",paymentStatus:"pending",at:Date.now()};
+ /* Package abhi-abhi delete hua ho to purane card se request mat bhejo. */
+ const livePkgs=editorCurrentPackages(e.id);
+ if(livePkgs&&!livePkgs.some(pk=>packageMatchesOrder(pk,{pkgId:p.pid||"",pkg:p.name,price:p.price}))){
+  toast("This package is no longer available.");
+  if(!$("tab-discover").classList.contains("hidden"))renderDiscover();
+  return;
+ }
+ const req={from:profile.fullName||user.name,clientId:user.uid,clientUsername:profile.username||"",to:e.name,editorId:e.id,pkgId:p.pid||"",pkg:p.name,price:p.price,included:p.included||"",days:p.days,revisions:p.revisions,status:"pending",paymentStatus:"pending",at:Date.now()};
  requests.unshift(req);saveMyRequests();
  cloudCreateOrder(req).then(id=>{if(id){req.id=id;saveMyRequests()}});
  const tid=ensureClientThread(e,{hireRequest:true});
@@ -2091,7 +2191,15 @@ function renderPackages(){
  <button class="btn danger" onclick="delPackage(${i})">🗑 Delete</button></div>`,user?user.uid:"")).join("")
  :'<div class="empty"><div class="ic">▤</div><h3>No packages yet</h3><p>Create your first package, for example<br>Basic ₹199, Standard ₹499, Premium ₹999.</p></div>';
 }
-function delPackage(i){packages.splice(i,1);store.set("packages",packages);if(user)store.set("packages_"+user.uid,packages);renderPackages();syncOwnToCloud();toast("Package deleted.")}
+function delPackage(i){
+ const removed=packages[i];if(!removed)return;
+ packages.splice(i,1);saveMyPackages(true);renderPackages();
+ /* Is package ki pending request bhi saath khatm: client ke Explore se
+    package hatega aur Messages/chat ka Accept/Decline bhi hat jayega.
+    Accept ho chuka order isse nahi chhedega. */
+ voidPendingOrdersForDeletedPackages(removed);
+ syncOwnToCloud();toast("Package deleted.");
+}
 function openPackage(i){
  editPkgIdx=(typeof i==="number")?i:-1;
  const p=editPkgIdx>=0?packages[editPkgIdx]:{name:"",price:"",included:"",days:3,revisions:1};
@@ -2114,9 +2222,10 @@ function savePackage(){
  if(!name)return toast("Please enter a package name.");
  if(!price)return toast("Please enter a price.");
  if(!included)return toast("Please describe what is included in this package.");
- const p={name,price,included,days:+$("pkgDays").value||3,revisions:+$("pkgRev").value||0};
+ const p={name,price,included,days:+$("pkgDays").value||3,revisions:+$("pkgRev").value||0,
+  pid:editPkgIdx>=0&&packages[editPkgIdx]&&packages[editPkgIdx].pid?packages[editPkgIdx].pid:newPackageId()};
  if(editPkgIdx>=0)packages[editPkgIdx]=p;else packages.unshift(p);
- store.set("packages",packages);if(user)store.set("packages_"+user.uid,packages);closeSheet();showTab("services");syncOwnToCloud();toast("Package published successfully 🎉");
+ saveMyPackages(true);closeSheet();showTab("services");syncOwnToCloud();toast("Package published successfully 🎉");
 }
 function threadIdFor(clientId,editorId){return clientId+"__"+editorId}
 /* Conversation sirf client shuru kar sakta hai; editor ko tabhi dikhegi jab client ne message/hire kiya ho. */
@@ -2522,7 +2631,7 @@ function renderMessages(){
  /* Order aa gaya ho lekin chat message abhi sync na hua ho, to bhi
     hire request Requests tab mein dikhni chahiye. */
  const seenThreads=new Set(rows.map(r=>r.id));
- (requests||[]).filter(r=>orderStatusKey(r)==="pending"&&user&&(r.clientId===user.uid||r.editorId===user.uid)).forEach(r=>{
+ (requests||[]).filter(r=>orderStatusKey(r)==="pending"&&!isVoidPendingOrder(r)&&user&&(r.clientId===user.uid||r.editorId===user.uid)).forEach(r=>{
   const tid=threadIdFor(r.clientId,r.editorId);
   if(seenThreads.has(tid))return;
   /* Delete ki hui request dobara mat lao: chat delete karne ke baad
@@ -2694,7 +2803,7 @@ function refreshChatRequestUI(){
  /* Sabse nayi request declined hai to chat mein koi package card
     nahi dikhega, chahe usse purana koi order pada ho. */
  const newestOrder=ordersForThread(chatId)[0]||null;
- const order=newestOrder&&["rejected","cancelled","canceled"].includes(orderStatusKey(newestOrder))?null:latestOrderForThread(chatId);
+ const order=newestOrder&&(["rejected","cancelled","canceled"].includes(orderStatusKey(newestOrder))||isVoidPendingOrder(newestOrder))?null:latestOrderForThread(chatId);
  const i=order?requests.indexOf(order):-1;
  let html="";
  if(state==="request"){
