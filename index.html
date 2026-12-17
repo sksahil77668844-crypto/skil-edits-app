@@ -155,7 +155,15 @@ textarea{min-height:86px;resize:vertical}
 .profile-card.dev-golden .p-user,.ed-card.dev-golden .ed-info>.ed-cat:nth-child(2){color:#fde68a;text-shadow:0 0 12px rgba(250,204,21,.28)}
 .profile-card.dev-golden .dev-badge,.ed-card.dev-golden .dev-badge{padding:5px 12px;font-size:11px;background:linear-gradient(110deg,#92400e,#f59e0b 30%,#fef08a 50%,#f59e0b 70%,#92400e);background-size:220% 100%;border-color:#fff7cc;box-shadow:0 0 0 1px rgba(146,64,14,.55),0 5px 18px rgba(245,158,11,.52),inset 0 1px 0 rgba(255,255,255,.75);animation:devBadgeShine 2.8s linear infinite}
 @keyframes devBadgeShine{to{background-position:-220% 0}}
-.profile-card.dev-golden .p-pill{color:#fde68a;border-color:rgba(250,204,21,.72);background:linear-gradient(135deg,rgba(146,64,14,.48),rgba(69,39,2,.72));box-shadow:inset 0 1px 0 rgba(255,244,191,.28),0 4px 14px rgba(245,158,11,.18)}
+/* Sirf Sahil ka VIDEO EDITOR pill diamond premium color mein.
+   dev-golden/dev-diamond class sirf isAppDeveloper(uid) par lagti
+   hai, isliye baaki editors ka pill normal red hi rahega. */
+.profile-card.dev-golden .p-pill,.p-pill.dev-diamond{color:#ecfeff;border:1px solid rgba(165,243,252,.95);background:linear-gradient(115deg,rgba(8,47,73,.92) 0%,rgba(14,116,144,.72) 32%,rgba(186,242,255,.95) 50%,rgba(56,189,248,.72) 68%,rgba(8,47,73,.94) 100%);background-size:230% 100%;box-shadow:0 0 0 1px rgba(224,250,255,.35),0 0 18px rgba(56,189,248,.55),0 6px 20px rgba(14,165,233,.35),inset 0 1px 0 rgba(255,255,255,.9),inset 0 -8px 16px rgba(8,47,73,.45);text-shadow:0 1px 8px rgba(8,47,73,.85),0 0 12px rgba(165,243,252,.65);letter-spacing:1.6px;animation:devDiamondShine 3.2s ease-in-out infinite}
+.profile-card.dev-golden .p-pill::before,.p-pill.dev-diamond::before{content:"◆ ";color:#e0faff;text-shadow:0 0 10px rgba(165,243,252,.95)}
+@keyframes devDiamondShine{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+.ed-card.dev-golden .ed-role{font-weight:900;letter-spacing:.4px;background:linear-gradient(92deg,#ffffff 0%,#a5f3fc 35%,#38bdf8 62%,#e0faff 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 8px rgba(56,189,248,.55))}
+.ed-card.dev-golden .ed-role::before{content:"◆ ";-webkit-text-fill-color:#a5f3fc;color:#a5f3fc}
+@media(prefers-reduced-motion:reduce){.profile-card.dev-golden .p-pill,.p-pill.dev-diamond{animation:none}}
 .profile-card.dev-golden .chip{border-color:rgba(250,204,21,.38);background:rgba(41,27,4,.72);box-shadow:inset 0 1px 0 rgba(255,244,191,.10)}
 .profile-card.dev-golden .chip.red{color:#fde68a;border-color:rgba(250,204,21,.72);background:linear-gradient(135deg,rgba(146,64,14,.42),rgba(41,27,4,.82))}
 .profile-card.dev-golden .btn,.ed-card.dev-golden .btn:not(.ghost){background:linear-gradient(135deg,#f59e0b,#facc15 55%,#d97706);color:#241600;box-shadow:0 8px 24px rgba(245,158,11,.34),inset 0 1px 0 rgba(255,255,255,.62)}
@@ -2004,7 +2012,7 @@ function editorCardHTML(e,opts){
  <div class="ed-info"><div class="ed-name">${esc(e.name)}</div>
  ${cleanUsername(e.username)?`<div class="ed-cat">@${esc(cleanUsername(e.username))}</div>`:""}
  ${devBadgeHTML(e.id)?`<div>${devBadgeHTML(e.id)}</div>`:""}
- <div class="ed-cat">Video Editor</div>
+ <div class="ed-cat ed-role">Video Editor</div>
  ${e.rating?`<div class="ed-rate">★ ${e.rating} <span>(${e.reviews})</span></div>`:""}</div>
  ${own?"":`<button class="heart ${fav?"on":""}" onclick="toggleFav('${e.id}')">${fav?"♥":"♡"}</button>`}</div>
  ${e.about?`<p class="ed-about">${esc(e.about)}</p>`:""}
@@ -2761,7 +2769,7 @@ function openChatProfile(){
   <div class="p-name" style="margin-top:16px">${esc(name)}</div>
  ${cleanUsername(m.editorUsername)?`<div class="p-user">@${esc(cleanUsername(m.editorUsername))}</div>`:""}
  ${devBadgeHTML(m.editorId)?`<div>${devBadgeHTML(m.editorId)}</div>`:""}
- <div><span class="p-pill">VIDEO EDITOR</span></div>
+ <div><span class="p-pill${isAppDeveloper(m.editorId)?" dev-diamond":""}">VIDEO EDITOR</span></div>
  ${presenceLine}
  <p class="p-bio">No bio yet</p></div>`,true);
 }
