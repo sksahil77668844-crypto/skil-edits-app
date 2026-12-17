@@ -1334,7 +1334,15 @@ function startCloud(){
   snap.docs.forEach(d=>{
    cloudChatDocs.add(d.id);
    const m=d.data();if(m.initiatedByRole!=="client")return;
-   chatMeta[d.id]={...chatMeta[d.id],...m};store.set("chatMeta",chatMeta);
+   const prevMeta=chatMeta[d.id]||{};
+   chatMeta[d.id]={...prevMeta,...m};
+   /* Purani cloud copy (dusre phone ka heartbeat) nayi Accept/Decline
+      state ko wapas "request" karke chat phir lock na kare. */
+   if((prevMeta.requestUpdatedAt||0)>(m.requestUpdatedAt||0)&&prevMeta.requestState){
+    chatMeta[d.id].requestState=prevMeta.requestState;
+    chatMeta[d.id].requestUpdatedAt=prevMeta.requestUpdatedAt;
+   }
+   store.set("chatMeta",chatMeta);
    if(!chatUnsubs[d.id])chatUnsubs[d.id]=fbDb.collection("chats").doc(d.id).collection("messages").orderBy("at").onSnapshot(ms=>{
     chats[d.id]=ms.docs.map(x=>({...x.data(),_id:x.id}));checkNewMsgNotifications(d.id,chats[d.id]);syncDeliveredVideoFromChat(d.id);scanPaymentScreenshots(d.id);[...(chats[d.id]||[])].sort((a,b)=>((a.at||0)-(b.at||0))||(signalOrder(a)-signalOrder(b))).forEach(m=>handleCallSignal(d.id,m));safePersistChats()
     if(chatId===d.id&&$("chatBody"))paintChat();
@@ -1355,9 +1363,13 @@ async function cloudUpdateOrder(req,status,extra){
  if(!fbDb||!req||!req.id)return;
  try{await fbDb.collection("orders").doc(req.id).update({status:status,updatedAt:Date.now(),...(extra||{})})}catch(e){cloudFail(e)}
 }
-function cloudEnsureThread(tid){
+function cloudEnsureThread(tid,includeState){
  if(!fbDb||!chatMeta[tid])return Promise.resolve();
  const meta={...chatMeta[tid]};delete meta.clientSeenAt;delete meta.editorSeenAt;delete meta.clientActivity;delete meta.editorActivity;
+ /* Request state sirf wahi bheje jo use badal raha hai (hire/accept/
+    decline). Warna ek phone ki purani "request" copy dusre phone ki
+    Accept ko kuchal kar editor/client dono ko phir lock kar deti thi. */
+ if(!includeState){delete meta.requestState;delete meta.requestUpdatedAt;delete meta.hireRequestAt}
  return fbDb.collection("chats").doc(tid).set(meta,{merge:true}).catch(cloudFail);
 }
 /* Online/Offline: har banda apne chat doc mein apna "seenAt" heartbeat
@@ -1392,6 +1404,7 @@ function writeActivity(tid,kind){
  const now=Date.now();
  const meta={...chatMeta[tid]};
  delete meta.clientSeenAt;delete meta.editorSeenAt;delete meta.clientActivity;delete meta.editorActivity;
+ delete meta.requestState;delete meta.requestUpdatedAt;delete meta.hireRequestAt;
  meta[mySeenField()]=now;
  meta[myActivityField()]=kind?{kind:kind,at:now}:{kind:"",at:0};
  chatMeta[tid][myActivityField()]=meta[myActivityField()];
@@ -1482,7 +1495,7 @@ function heartbeatPresence(){
    else{m.editorName=profile.fullName||user.name;m.editorUsername=profile.username||"";m.editorPhoto=profile.photo||""}
   }
   m[field]=now;
-  const meta={...m};delete meta.clientSeenAt;delete meta.editorSeenAt;delete meta.clientActivity;delete meta.editorActivity;meta[field]=now;
+  const meta={...m};delete meta.clientSeenAt;delete meta.editorSeenAt;delete meta.clientActivity;delete meta.editorActivity;delete meta.requestState;delete meta.requestUpdatedAt;delete meta.hireRequestAt;meta[field]=now;
   fbDb.collection("chats").doc(tid).set(meta,{merge:true}).catch(()=>{});
  });
  updateChatPresence();
@@ -1493,10 +1506,21 @@ function startPresence(){
  presenceInt=setInterval(()=>{heartbeatPresence();updateChatPresence()},20000);
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){heartbeatPresence();updateChatPresence()}else clearMyActivity()});
-function cloudPushMsg(tid,msg,skipEnsure){
- if(!fbDb)return Promise.reject(new Error("no-db"));
- if(!skipEnsure)cloudEnsureThread(tid);
- return fbDb.collection("chats").doc(tid).collection("messages").add(msg);
+async function cloudPushMsg(tid,msg,skipEnsure){
+ if(!fbDb)throw new Error("no-db");
+ /* Chat doc pehle pakka karo, phir message: doc bane bina message
+    Firestore rules se ruk jata tha aur bhejne wale ko pata bhi nahi
+    chalta tha. Editor doc bana nahi sakta (sirf client shuru karta
+    hai), isliye client ka doc banana aur editor ka reply dono isi
+    ek raste se pakke honge. Ek retry bhi hai. */
+ if(!skipEnsure)await cloudEnsureThread(tid);
+ try{
+  return await fbDb.collection("chats").doc(tid).collection("messages").add(msg);
+ }catch(e){
+  await new Promise(r=>setTimeout(r,900));
+  if(!skipEnsure)await cloudEnsureThread(tid);
+  return fbDb.collection("chats").doc(tid).collection("messages").add(msg);
+ }
 }
 function enterApp(){
  loadMyPrivateData();
@@ -1759,6 +1783,10 @@ function threadRequestState(tid){
     nayi request hai: purani declined state use chhupaye nahi,
     andar hire message + Accept/Decline phir dikhega. */
  const pend=pendingOrderForThread(tid);
+ /* Editor ne is pending request ke BAAD reply kar diya hai to chat
+    Primary hai — purani request state use phir lock nahi karegi. */
+ const lastEditorAt=(chats[tid]||[]).reduce((mx,x)=>x&&x.fromRole==="editor"&&!isHiddenMsg(x)&&x.type!=="callLog"?Math.max(mx,x.at||0):mx,0);
+ if(pend&&lastEditorAt>(pend.at||0))return"primary";
  if(pend&&(m.requestState==="declined"||m.requestState==="request")&&(pend.at||0)>=(m.requestUpdatedAt||0))return"request";
  /* Decline sirf us package request ko khatm karta hai, poori chat ko
     nahi. Purani declined request (package delete ho chuka ho tab bhi)
@@ -1843,7 +1871,7 @@ function setThreadRequestState(tid,state){
  store.set("chatMeta",chatMeta);
  /* Chat doc cloud par pehle se ho tabhi update karo. Editor naya
     chat doc bana nahi sakta (sirf client shuru kar sakta hai). */
- if(cloudChatDocs.has(tid)||(chats[tid]&&chats[tid].length))cloudEnsureThread(tid);
+ if(cloudChatDocs.has(tid)||(chats[tid]&&chats[tid].length))cloudEnsureThread(tid,true);
 }
 function acceptHireRequest(tid,opts){
  opts=opts||{};
@@ -1853,7 +1881,7 @@ function acceptHireRequest(tid,opts){
  if(newest&&(isVoidPendingOrder(newest)||(orderStatusKey(newest)==="cancelled"&&newest.cancelReason==="package_deleted"))&&!pendingOrderForThread(tid)){
   voidPendingOrdersForDeletedPackages();
   if(chatMeta[tid]&&chatMeta[tid].requestState==="request")setThreadRequestState(tid,"primary");
-  toast("This package is no longer available.");
+  if(!opts.silent)toast("This package is no longer available.");
   if(chatId===tid)refreshChatRequestUI();
   if(!$("tab-messages").classList.contains("hidden"))renderMessages();
   return false;
@@ -2244,16 +2272,21 @@ function ensureClientThread(e,opts){
   }
  }
  store.set("chatMeta",chatMeta);
- cloudEnsureThread(tid);
+ cloudEnsureThread(tid,!!opts.hireRequest);
  if(!chats[tid])chats[tid]=[];
  return tid;
 }
 function canAccessThread(tid){
  if(!user||!tid)return false;
  const m=chatMeta[tid];
- if(m&&m.initiatedByRole==="client"){
-  if(user.role==="client")return m.clientId===user.uid;
-  if(user.role==="editor")return m.editorId===user.uid;
+ if(m&&m.initiatedByRole==="client"&&(m.clientId||m.editorId)){
+  /* Meta mein ek id adhoori reh gayi ho to thread id
+     (clientId__editorId) se pehchano — warna ek taraf chat
+     khulti thi aur dusri taraf message/call band ho jata tha. */
+  const parts0=String(tid).split("__");
+  const cid=m.clientId||parts0[0],eid=m.editorId||parts0[1];
+  if(user.role==="client")return cid===user.uid;
+  if(user.role==="editor")return eid===user.uid;
   return false;
  }
  /* Meta abhi cloud se nahi aaya / purana hai: thread id hi clientId__editorId hai.
@@ -2851,7 +2884,9 @@ function refreshChatRequestUI(){
     reply karke accept kar sakta hai, isliye uska input khula rahega. */
  const locked=state==="request"&&user.role==="client";
  ["chatText","chatAttach","chatMic","chatSend"].forEach(id=>{const el=$(id);if(el)el.disabled=locked});
- document.querySelectorAll(".call-btn").forEach(b=>b.disabled=state!=="primary");
+ /* Editor request par bhi call kar sakta hai (call = reply, chat
+    Primary ho jayegi). Client ko Accept/reply ka wait karna hai. */
+ document.querySelectorAll(".call-btn").forEach(b=>b.disabled=state!=="primary"&&user.role!=="editor");
  const inp=$("chatText");
  if(inp)inp.placeholder=locked?"Waiting for editor to accept...":"Message";
 }
@@ -3975,7 +4010,12 @@ async function startCall(video){
  /* Conversation client ne shuru ki ho to uske andar editor aur client,
     dono ek dusre ko voice/video call kar sakte hain. */
  if(!tid||!canAccessThread(tid))return toast("Open a conversation first to make a call.");
- if(threadRequestState(tid)!=="primary")return toast("Calls will open after the editor accepts or replies to the request.");
+ if(threadRequestState(tid)!=="primary"){
+  /* Editor ka call bhi uska reply hai: request accept hokar chat
+     Primary ho jayegi, phir call lagegi. Client ko wait karna hai. */
+  if(user&&user.role==="editor")acceptHireRequest(tid,{silent:true});
+  else return toast("Calls will open after the editor accepts or replies to the request.");
+ }
  if(callState||callStarting)return toast("A call is already in progress.");
  if(typeof RTCPeerConnection==="undefined"||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)
   return toast("Calls are not supported on this browser.");
