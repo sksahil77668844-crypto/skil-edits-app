@@ -143,10 +143,25 @@ textarea{min-height:86px;resize:vertical}
 /* Sirf Sahil (App Developer) ke account ka unique golden background.
    Ye class sirf isAppDeveloper(uid) par lagti hai - baaki editors
    ke profile par upar halki green light rahegi, client par red. */
-.profile-card.dev-golden,.ed-card.dev-golden{background:radial-gradient(460px 230px at 50% -50px,rgba(250,204,21,.34),transparent 68%),radial-gradient(340px 200px at 100% 110%,rgba(245,158,11,.16),transparent 70%),linear-gradient(165deg,#2a1d05 0%,#171106 45%,#100c04 100%);border:1px solid rgba(245,197,66,.75);box-shadow:0 0 0 1px rgba(250,204,21,.18),0 10px 34px rgba(245,158,11,.20),inset 0 1px 0 rgba(253,230,138,.35)}
-.profile-card.dev-golden .p-photo{box-shadow:0 0 0 3px #171106,0 0 0 5px rgba(250,204,21,.85),0 0 26px rgba(245,158,11,.45)}
-.profile-card.dev-golden .p-pencil{border-color:#171106}
-.ed-card.dev-golden .avatar{box-shadow:0 0 0 2px #171106,0 0 0 4px rgba(250,204,21,.8),0 0 18px rgba(245,158,11,.4)}
+.profile-card.dev-golden,.ed-card.dev-golden{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(520px 270px at 50% -70px,rgba(253,224,71,.48),transparent 68%),radial-gradient(380px 230px at 0% 105%,rgba(217,119,6,.28),transparent 72%),radial-gradient(340px 210px at 105% 92%,rgba(250,204,21,.22),transparent 70%),linear-gradient(155deg,#3a2705 0%,#201505 38%,#120c03 68%,#090601 100%);border:1.5px solid rgba(253,224,71,.92);box-shadow:0 0 0 1px rgba(255,244,191,.28),0 0 0 5px rgba(245,158,11,.08),0 16px 46px rgba(245,158,11,.30),0 4px 18px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,251,214,.65),inset 0 -28px 55px rgba(0,0,0,.38)}
+.profile-card.dev-golden::before,.ed-card.dev-golden::before{content:"";position:absolute;inset:-45% -65%;z-index:0;pointer-events:none;background:linear-gradient(112deg,transparent 42%,rgba(255,248,196,.05) 47%,rgba(255,236,153,.20) 50%,rgba(255,248,196,.05) 53%,transparent 58%);transform:translateX(-58%) rotate(2deg);animation:devGoldenSheen 5.5s ease-in-out infinite}
+.profile-card.dev-golden::after,.ed-card.dev-golden::after{content:"♛";position:absolute;top:-22px;right:8px;z-index:0;pointer-events:none;font-size:112px;line-height:1;font-weight:900;color:rgba(253,224,71,.10);text-shadow:0 0 28px rgba(245,158,11,.18);transform:rotate(12deg)}
+.profile-card.dev-golden>*,.ed-card.dev-golden>*{position:relative;z-index:1}
+@keyframes devGoldenSheen{0%,58%{transform:translateX(-58%) rotate(2deg)}82%,100%{transform:translateX(58%) rotate(2deg)}}
+@keyframes devGoldenPulse{0%,100%{box-shadow:0 0 0 3px #171106,0 0 0 6px rgba(253,224,71,.95),0 0 0 9px rgba(245,158,11,.18),0 0 34px rgba(245,158,11,.58)}50%{box-shadow:0 0 0 3px #171106,0 0 0 6px rgba(255,244,191,1),0 0 0 11px rgba(245,158,11,.10),0 0 48px rgba(250,204,21,.78)}}
+.profile-card.dev-golden .p-photo,.profile-card.dev-golden .p-empty{animation:devGoldenPulse 2.8s ease-in-out infinite}
+.profile-card.dev-golden .p-pencil{border-color:#171106;background:linear-gradient(135deg,#f59e0b,#fde047);color:#241600;box-shadow:0 4px 14px rgba(245,158,11,.48)}
+.profile-card.dev-golden .p-name,.ed-card.dev-golden .ed-name{background:linear-gradient(92deg,#fff7cc 0%,#fde047 34%,#f59e0b 58%,#fff3b0 82%,#d97706 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 9px rgba(245,158,11,.25))}
+.profile-card.dev-golden .p-user,.ed-card.dev-golden .ed-info>.ed-cat:nth-child(2){color:#fde68a;text-shadow:0 0 12px rgba(250,204,21,.28)}
+.profile-card.dev-golden .dev-badge,.ed-card.dev-golden .dev-badge{padding:5px 12px;font-size:11px;background:linear-gradient(110deg,#92400e,#f59e0b 30%,#fef08a 50%,#f59e0b 70%,#92400e);background-size:220% 100%;border-color:#fff7cc;box-shadow:0 0 0 1px rgba(146,64,14,.55),0 5px 18px rgba(245,158,11,.52),inset 0 1px 0 rgba(255,255,255,.75);animation:devBadgeShine 2.8s linear infinite}
+@keyframes devBadgeShine{to{background-position:-220% 0}}
+.profile-card.dev-golden .p-pill{color:#fde68a;border-color:rgba(250,204,21,.72);background:linear-gradient(135deg,rgba(146,64,14,.48),rgba(69,39,2,.72));box-shadow:inset 0 1px 0 rgba(255,244,191,.28),0 4px 14px rgba(245,158,11,.18)}
+.profile-card.dev-golden .chip{border-color:rgba(250,204,21,.38);background:rgba(41,27,4,.72);box-shadow:inset 0 1px 0 rgba(255,244,191,.10)}
+.profile-card.dev-golden .chip.red{color:#fde68a;border-color:rgba(250,204,21,.72);background:linear-gradient(135deg,rgba(146,64,14,.42),rgba(41,27,4,.82))}
+.profile-card.dev-golden .btn,.ed-card.dev-golden .btn:not(.ghost){background:linear-gradient(135deg,#f59e0b,#facc15 55%,#d97706);color:#241600;box-shadow:0 8px 24px rgba(245,158,11,.34),inset 0 1px 0 rgba(255,255,255,.62)}
+.ed-card.dev-golden .avatar{box-shadow:0 0 0 2px #171106,0 0 0 4px rgba(253,224,71,.95),0 0 0 7px rgba(245,158,11,.16),0 0 26px rgba(245,158,11,.55)}
+.ed-card.dev-golden .heart{color:#fde68a;border-color:rgba(250,204,21,.55);background:rgba(41,27,4,.72)}
+@media(prefers-reduced-motion:reduce){.profile-card.dev-golden::before,.ed-card.dev-golden::before,.profile-card.dev-golden .p-photo,.profile-card.dev-golden .p-empty,.profile-card.dev-golden .dev-badge,.ed-card.dev-golden .dev-badge{animation:none}}
 .client-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:18px 0 4px}
 .client-stat{background:#1a1a1a;border:1px solid #2b2b2b;border-radius:16px;padding:13px 6px 11px}
 .client-stat .v{font-size:24px;font-weight:900;line-height:1}
