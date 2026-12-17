@@ -1560,6 +1560,28 @@ function flushLocalCache(){
 document.addEventListener("visibilitychange",()=>{if(document.hidden)flushLocalCache()});
 window.addEventListener("pagehide",flushLocalCache);
 let editorsMeaningfulSig="";
+/* Message list ka index yaad rakho: har snapshot par poori list
+   (badi video ke hazaaron chunk samet) dobara ginne se phone atak
+   jata tha aur naya message late dikhta tha. Ab sirf badla hua
+   message judta hai; list badli ho to index khud dobara ban jayega. */
+const chatMsgIndexes={};
+function rebuildChatMsgIndex(tid,list){
+ const byId=new Map(),byCid=new Map();
+ list.forEach((x,i)=>{if(x._id)byId.set(x._id,i);if(x.cid&&!x._id)byCid.set(x.cid,i)});
+ const idx={list:list,byId:byId,byCid:byCid,size:list.length};
+ chatMsgIndexes[tid]=idx;return idx;
+}
+function chatMsgIndex(tid,list){
+ const idx=chatMsgIndexes[tid];
+ if(!idx||idx.list!==list||idx.size!==list.length)return rebuildChatMsgIndex(tid,list);
+ return idx;
+}
+function noteLocalChatPush(tid,msg){
+ const list=chats[tid],idx=chatMsgIndexes[tid];
+ if(!list||!idx||idx.list!==list||idx.size!==list.length-1)return;
+ if(msg.cid&&!msg._id)idx.byCid.set(msg.cid,list.length-1);
+ idx.size=list.length;
+}
 /* Editors ki halki copy phone par save karo, taaki refresh karte hi
    Home/Explore par accounts turant dikhein. Badi photo/portfolio
    video data cache mein nahi jayegi (quota), woh cloud se aayegi. */
@@ -1588,7 +1610,9 @@ function startCloud(){
  /* Public editor directory - dusre phone ke editors/packages */
  cloudUnsubs.push(fbDb.collection("editors").onSnapshot(snap=>{
   const firstDir=!editorsDirectoryLoaded;
+  const prevSeen={};sharedEditors.forEach(e=>{prevSeen[e.id]=e.seenAt||0});
   sharedEditors=snap.docs.map(d=>{const x=d.data();return{...x,id:d.id,uid:d.id,role:"editor"}}).filter(e=>e.role==="editor");
+  sharedEditors.forEach(e=>noteEditorSeen(e.id,prevSeen[e.id]||0,e.seenAt||0));
   editorsDirectoryLoaded=true;
   cloudReady=true;cloudNote("");
   /* Har editor ka seenAt heartbeat har 20 second mein snapshot lata hai.
@@ -1675,6 +1699,8 @@ function startCloud(){
    const m=d.data();if(m.initiatedByRole!=="client")return;
    const prevMeta=chatMeta[d.id]||{};
    chatMeta[d.id]={...prevMeta,...m};
+   const otherSeenField=user&&user.role==="editor"?"clientSeenAt":"editorSeenAt";
+   noteOtherSeen(d.id,prevMeta[otherSeenField]||0,m[otherSeenField]||0);
    /* Purani cloud copy (dusre phone ka heartbeat) nayi Accept/Decline
       state ko wapas "request" karke chat phir lock na kare. */
    if((prevMeta.requestUpdatedAt||0)>(m.requestUpdatedAt||0)&&prevMeta.requestState){
@@ -1698,26 +1724,24 @@ function startCloud(){
      const changes=ms.docChanges();
      if(!changes.length)return;
      const list=chats[d.id]||(chats[d.id]=[]);
-     const byId=new Map(),byCid=new Map();
-     list.forEach((x,i)=>{if(x._id)byId.set(x._id,i);if(x.cid&&!x._id)byCid.set(x.cid,i)});
+     const idx=chatMsgIndex(d.id,list),byId=idx.byId,byCid=idx.byCid;
      let meaningful=false;const fresh=[];const signals=[];
      changes.forEach(c=>{
       if(c.type==="removed"){
        const i=byId.get(c.doc.id);
-       if(i!==undefined){list.splice(i,1);byId.clear();byCid.clear();
-        list.forEach((x,j)=>{if(x._id)byId.set(x._id,j);if(x.cid&&!x._id)byCid.set(x.cid,j)})}
+       if(i!==undefined){list.splice(i,1);rebuildChatMsgIndex(d.id,list)}
        meaningful=true;return;
       }
       const data={...c.doc.data(),_id:c.doc.id};
       let i=byId.get(c.doc.id);
       if(i===undefined&&data.cid)i=byCid.get(data.cid);
-      if(i!==undefined){list[i]=data;byId.set(c.doc.id,i)}
+      if(i!==undefined){list[i]=data;byId.set(c.doc.id,i);if(data.cid)byCid.delete(data.cid)}
       else{
        let pos=list.length;
        while(pos>0&&(list[pos-1].at||0)>(data.at||0))pos--;
        list.splice(pos,0,data);
-       byId.clear();byCid.clear();
-       list.forEach((x,j)=>{if(x._id)byId.set(x._id,j);if(x.cid&&!x._id)byCid.set(x.cid,j)});
+       if(pos===list.length-1){byId.set(c.doc.id,pos);idx.size=list.length}
+       else rebuildChatMsgIndex(d.id,list);
       }
       if(data.type==="callSignal")signals.push(data);
       else if(data.type!=="chunk"&&data.type!=="videoChunk"){meaningful=true;fresh.push(data)}
@@ -1725,6 +1749,7 @@ function startCloud(){
      signals.sort((a,b)=>((a.at||0)-(b.at||0))||(signalOrder(a)-signalOrder(b)))
       .forEach(m=>handleCallSignal(d.id,m));
      if(meaningful){
+      if(user&&fresh.some(x=>x.from&&x.from!==user.uid))otherSeenReceipt[d.id]=Date.now();
       checkNewMsgNotifications(d.id,fresh);
       syncDeliveredVideoFromChat(d.id);scanPaymentScreenshots(d.id);
       schedulePersistChats();
@@ -1740,6 +1765,7 @@ function startCloud(){
    }
   });
   schedulePersistChatMeta();
+  heartbeatPresence(3000);
   if(chatId){updateChatPresence();renderActivityBubble();if(metaMeaningful)refreshChatRequestUI()}
   if(metaMeaningful)scheduleRenderMessages();
  },cloudFail));
@@ -1784,7 +1810,20 @@ function otherSeenAt(tid){
  const m=chatMeta[tid]||{};
  return (user&&user.role==="editor"?m.clientSeenAt:m.editorSeenAt)||0;
 }
-function isOtherOnline(tid){return Date.now()-otherSeenAt(tid)<50000}
+/* Dusri taraf ka heartbeat yahan kab pahuncha, ye bhi yaad rakho.
+   Dono phone ki ghadi mein farak ho to seenAt purana lag sakta hai
+   aur banda online hote hue bhi Offline dikhta tha. Heartbeat
+   badhkar aaya matlab banda abhi online hai. */
+const otherSeenReceipt={},editorSeenReceipt={};
+function noteSeenReceipt(store,key,prevVal,newVal){
+ if(!key||!newVal)return;
+ const now=Date.now();
+ if(now-newVal>180000)return;/* bahut purana heartbeat: online mat mano */
+ if((prevVal&&newVal>prevVal)||(!prevVal&&Math.abs(now-newVal)<60000))store[key]=now;
+}
+function noteOtherSeen(tid,prevVal,newVal){noteSeenReceipt(otherSeenReceipt,tid,prevVal,newVal)}
+function noteEditorSeen(id,prevVal,newVal){noteSeenReceipt(editorSeenReceipt,id,prevVal,newVal)}
+function isOtherOnline(tid){return Date.now()-otherSeenAt(tid)<50000||Date.now()-(otherSeenReceipt[tid]||0)<45000}
 /* ===== Typing / voice-recording indicator (dono taraf) =====
    Chat doc mein apna activity signal likho: clientActivity ya
    editorActivity = {kind:"typing"|"recording", at:time}. Dusri taraf
@@ -1885,9 +1924,13 @@ setInterval(()=>{
   if(sig!==activityListSig){activityListSig=sig;renderMessages()}
  }
 },1000);
-function heartbeatPresence(){
+let lastHeartbeatAt=0;const heartbeatProfileSig={};
+function heartbeatPresence(minGap){
  if(!fbDb||!user||!user.role)return;
- const field=mySeenField(),now=Date.now();
+ const now=Date.now();
+ if(minGap&&now-lastHeartbeatAt<minGap)return;
+ lastHeartbeatAt=now;
+ const field=mySeenField();
  /* Editor card par Online/Offline: editor apne public doc mein
     seenAt heartbeat likhta hai, client wahi padh kar card par
     Online (50 second ke andar) ya Offline dikhata hai. */
@@ -1906,11 +1949,18 @@ function heartbeatPresence(){
   }
   m[field]=now;
   if(cloudChatDocs.has(tid)){
-   /* Heartbeat mein sirf seenAt + apni profile jaankari bhejo,
-      poora meta photo samet har 20 second mein nahi. */
+   /* Heartbeat mein sirf seenAt bhejo. Naam/photo har baar bhejne
+      se har 10 second mein badi photo dono taraf ghumti thi aur
+      message/online late hota tha. Profile badle tabhi bhejo. */
    const meta={};meta[field]=now;
-   if(user.role==="client"){meta.clientName=m.clientName;meta.clientUsername=m.clientUsername;meta.clientPhoto=m.clientPhoto;meta.clientBio=m.clientBio}
-   else{meta.editorName=m.editorName;meta.editorUsername=m.editorUsername;meta.editorPhoto=m.editorPhoto}
+   const profSig=user.role==="client"
+    ?[m.clientName||"",m.clientUsername||"",String(m.clientPhoto||"").length+":"+String(m.clientPhoto||"").slice(-24),m.clientBio||""].join("|")
+    :[m.editorName||"",m.editorUsername||"",String(m.editorPhoto||"").length+":"+String(m.editorPhoto||"").slice(-24)].join("|");
+   if(heartbeatProfileSig[tid]!==profSig){
+    heartbeatProfileSig[tid]=profSig;
+    if(user.role==="client"){meta.clientName=m.clientName;meta.clientUsername=m.clientUsername;meta.clientPhoto=m.clientPhoto;meta.clientBio=m.clientBio}
+    else{meta.editorName=m.editorName;meta.editorUsername=m.editorUsername;meta.editorPhoto=m.editorPhoto}
+   }
    fbDb.collection("chats").doc(tid).set(meta,{merge:true}).catch(()=>{});
   }else{
    const meta={...m};delete meta.clientSeenAt;delete meta.editorSeenAt;delete meta.clientActivity;delete meta.editorActivity;delete meta.requestState;delete meta.requestUpdatedAt;delete meta.hireRequestAt;meta[field]=now;
@@ -1923,9 +1973,12 @@ function heartbeatPresence(){
 function startPresence(){
  clearInterval(presenceInt);
  heartbeatPresence();
- presenceInt=setInterval(()=>{heartbeatPresence();updateChatPresence()},20000);
+ presenceInt=setInterval(()=>{heartbeatPresence();updateChatPresence()},10000);
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){heartbeatPresence();updateChatPresence()}else clearMyActivity()});
+window.addEventListener("focus",()=>{heartbeatPresence(3000);updateChatPresence()});
+window.addEventListener("pageshow",()=>{heartbeatPresence(3000);updateChatPresence()});
+window.addEventListener("online",()=>{heartbeatPresence();updateChatPresence()});
 async function cloudPushMsg(tid,msg,skipEnsure){
  if(!fbDb)throw new Error("no-db");
  /* Chat doc pehle pakka karo, phir message: doc bane bina message
@@ -2567,8 +2620,10 @@ function isEditorOnline(e){
  if(!e)return false;
  if(user&&e.id===user.uid)return true;/* apna card: app khula hai matlab Online */
  if(Date.now()-(e.seenAt||0)<50000)return true;
+ if(Date.now()-(editorSeenReceipt[e.id]||0)<45000)return true;
  /* Purane version wala editor: chat heartbeat se bhi Online maan lo */
- return Object.values(chatMeta).some(m=>m&&m.editorId===e.id&&Date.now()-(m.editorSeenAt||0)<50000);
+ return Object.keys(chatMeta).some(tid=>{const m=chatMeta[tid];
+  return m&&m.editorId===e.id&&(Date.now()-(m.editorSeenAt||0)<50000||Date.now()-(otherSeenReceipt[tid]||0)<45000)});
 }
 function editorCardHTML(e,opts){
  opts=opts||{};
@@ -2834,7 +2889,7 @@ function pushMsg(tid,text,media,opts){
    chatVideoCache[msg.id]=media.data;
   }
  }
- chats[tid].push(msg);
+ chats[tid].push(msg);noteLocalChatPush(tid,msg);
  safePersistChats();
  /* Editor edit karke video isi chat mein bheje, tabhi order delivered
     hoga aur payment popup ka 1 minute wala wait shuru hoga. Usse
@@ -3098,7 +3153,7 @@ function sendMsgAction(action,target,extra){
  if(!chatId||!user)return;
  const a={cid:"a"+Date.now()+Math.random().toString(36).slice(2,9),from:user.uid,fromRole:user.role,text:"",at:Date.now(),type:"msgAction",action:action,target:target,...(extra||{})};
  if(!chats[chatId])chats[chatId]=[];
- chats[chatId].push(a);
+ chats[chatId].push(a);noteLocalChatPush(chatId,a);
  safePersistChats()
  cloudPushMsg(chatId,a).catch(e=>cloudFail(e));
  paintChat();
@@ -4237,7 +4292,7 @@ function pushCallLog(tid,video,startedAt,state,callerId,callId){
   callState:state||"missed",callerId:callerId||user.uid,callId:callId||""};
  if(!chats[tid])chats[tid]=[];
  if(chats[tid].some(x=>x.type==="callLog"&&((callId&&x.callId===callId)||(x.at===msg.at&&x.callerId===msg.callerId))))return;
- chats[tid].push(msg);safePersistChats();
+ chats[tid].push(msg);noteLocalChatPush(tid,msg);safePersistChats();
  cloudPushMsg(tid,msg).catch(()=>{});
  if(chatId===tid&&$("chatBody"))paintChat();
  if(!$("tab-messages").classList.contains("hidden"))renderMessages();
