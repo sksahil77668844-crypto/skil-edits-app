@@ -764,7 +764,12 @@ try{
  fbAuth=firebase.auth();
  /* Login yaad rakho: ek baar login ke baad link kholne par seedha andar */
  try{authPersistenceReady=fbAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(()=>{})}catch(e){}
- try{fbDb=firebase.firestore()}catch(e){fbDb=null}
+ try{fbDb=firebase.firestore();
+  /* Offline cache ON: refresh par editors/chats/messages ka pehla
+     snapshot phone ke cache se turant aayega, network ka wait nahi
+     hoga. Baad mein taaza data peeche se update ho jayega. */
+  fbDb.enablePersistence({synchronizeTabs:true}).catch(()=>{});
+ }catch(e){fbDb=null}
  try{fbStorage=firebase.storage()}catch(e){fbStorage=null}
 }catch(e){fbAuth=null}
 const SKILLS=["Color Grading","Sound Design","Subtitles & Captions","Transitions","VFX","Thumbnails","Storyboarding","Motion Tracking","Green Screen","Audio Mixing","Intro & Outro","Speed Ramping"];
@@ -793,7 +798,9 @@ let profile=store.get("profile",null);
 let packages=store.get("packages",[]);
 let chats=store.get("chats",{});
 let chatMeta=store.get("chatMeta",{});
-let sharedEditors=[];/* Firestore se aane wale editor profiles yahan bhare jayenge; client accounts is list mein kabhi nahi aayenge. */
+let sharedEditors=store.get("editorsCache",[]);/* Refresh par Home/Explore turant: pichli baar ke editors cache se dikhenge, Firestore taaza list peeche se badal dega. Client accounts is list mein kabhi nahi aayenge. */
+if(!Array.isArray(sharedEditors))sharedEditors=[];
+sharedEditors=sharedEditors.filter(e=>e&&e.role==="editor"&&(e.id||e.uid));
 let editorsDirectoryLoaded=false;/* editors snapshot aa gaya: ab Explore/package ki asal haalat pata hai */
 let packagesCloudLoadedFor="";/* apne packages cloud se check ho gaye hain ya nahi */
 let requests=store.get("requests",[]);
@@ -1328,29 +1335,79 @@ function scheduleRenderMessages(){
 let persistChatsTimer=null,persistMetaTimer=null;
 function persistChatsNow(){
  persistChatsTimer=null;
- try{
+ /* Refresh par Messages turant dikhe, isliye chat list phone par
+    pakka save honi chahiye. Pehle poori chat 3.5 MB se badi ho to
+    kuch bhi save nahi hota tha aur refresh par account late (cloud
+    se) dikhta tha. Ab har chat ke aakhri messages halke karke
+    save honge; bada media cloud/cache se wapas aa jayega. */
+ const build=(perThread,stripMedia)=>{
   const copy={};
   for(const tid in chats){
-   copy[tid]=(chats[tid]||[]).filter(m=>m&&m.type!=="chunk"&&m.type!=="videoChunk").map(m=>{
-    if(m.data&&String(m.data).length>200000){const c={...m};delete c.data;return c}
-    if(m.image&&String(m.image).length>300000){const c={...m};delete c.image;return c}
-    return m;
+   copy[tid]=(chats[tid]||[]).filter(m=>m&&m.type!=="chunk"&&m.type!=="videoChunk").slice(-perThread).map(m=>{
+    const c={...m};
+    if(stripMedia||(c.data&&String(c.data).length>200000))delete c.data;
+    if(stripMedia||(c.image&&String(c.image).length>300000))delete c.image;
+    return c;
    });
   }
-  const str=JSON.stringify(copy);
-  if(str.length<=3500000)localStorage.setItem("skil5_chats",str);
+  return JSON.stringify(copy);
+ };
+ try{
+  let str=build(50,false);
+  if(str.length>3500000)str=build(50,true);
+  if(str.length>3500000)str=build(5,true);
+  try{localStorage.setItem("skil5_chats",str)}
+  catch(e){localStorage.setItem("skil5_chats",build(5,true))}
  }catch(e){}
 }
 function schedulePersistChats(){
  if(persistChatsTimer)return;
  persistChatsTimer=setTimeout(persistChatsNow,800);
 }
+function persistChatMetaNow(){
+ persistMetaTimer=null;
+ /* Badi photo wali meta quota se fail ho jati thi, phir refresh par
+    Messages khaali dikhta tha jab tak cloud na aaye. Halki copy
+    save karo; photo cloud/editors cache se wapas aa jayegi. */
+ const build=stripPhotos=>{
+  const copy={};
+  for(const tid in chatMeta){
+   const m={...chatMeta[tid]};
+   if(stripPhotos||(m.clientPhoto&&String(m.clientPhoto).length>120000))m.clientPhoto="";
+   if(stripPhotos||(m.editorPhoto&&String(m.editorPhoto).length>120000))m.editorPhoto="";
+   copy[tid]=m;
+  }
+  return copy;
+ };
+ try{store.set("chatMeta",build(false))}
+ catch(e){try{store.set("chatMeta",build(true))}catch(e2){}}
+}
 function schedulePersistChatMeta(){
  if(persistMetaTimer)return;
- persistMetaTimer=setTimeout(()=>{persistMetaTimer=null;try{store.set("chatMeta",chatMeta)}catch(e){}},800);
+ persistMetaTimer=setTimeout(persistChatMetaNow,800);
 }
-document.addEventListener("visibilitychange",()=>{if(document.hidden){if(persistChatsTimer){clearTimeout(persistChatsTimer);persistChatsNow()}}});
+function flushLocalCache(){
+ if(persistChatsTimer){clearTimeout(persistChatsTimer);persistChatsNow()}
+ if(persistMetaTimer){clearTimeout(persistMetaTimer);persistChatMetaNow()}
+ if(typeof cacheEditors==="function"&&sharedEditors.length)cacheEditors();
+}
+document.addEventListener("visibilitychange",()=>{if(document.hidden)flushLocalCache()});
+window.addEventListener("pagehide",flushLocalCache);
 let editorsMeaningfulSig="";
+/* Editors ki halki copy phone par save karo, taaki refresh karte hi
+   Home/Explore par accounts turant dikhein. Badi photo/portfolio
+   video data cache mein nahi jayegi (quota), woh cloud se aayegi. */
+function cacheEditors(){
+ try{
+  const light=sharedEditors.map(e=>{const c={...e};
+   if(c.photo&&String(c.photo).length>120000)c.photo="";
+   c.portfolio=(e.portfolio||[]).map(w=>{const x={...w};delete x.mediaData;return x});
+   return c});
+  store.set("editorsCache",light);
+ }catch(e){
+  try{store.set("editorsCache",sharedEditors.map(e=>({...e,photo:"",portfolio:[]})))}catch(e2){}
+ }
+}
 function editorDirectorySig(list){
  return list.map(e=>[e.id,e.name||"",e.username||"",e.bio||"",e.available?1:0,e.price||"",
   (e.skills||[]).join(","),(e.software||[]).join(","),e.experience||"",e.specialization||"",
@@ -1364,6 +1421,7 @@ function startCloud(){
  if(!fbDb||!user)return;
  /* Public editor directory - dusre phone ke editors/packages */
  cloudUnsubs.push(fbDb.collection("editors").onSnapshot(snap=>{
+  const firstDir=!editorsDirectoryLoaded;
   sharedEditors=snap.docs.map(d=>{const x=d.data();return{...x,id:d.id,uid:d.id,role:"editor"}}).filter(e=>e.role==="editor");
   editorsDirectoryLoaded=true;
   cloudReady=true;cloudNote("");
@@ -1372,8 +1430,8 @@ function startCloud(){
      Offline wala 1-second check khud sambhal lega. Isi bheed se message
      late dikh raha tha. */
   const dirSig=editorDirectorySig(sharedEditors);
-  if(dirSig===editorsMeaningfulSig)return;
-  editorsMeaningfulSig=dirSig;
+  if(dirSig===editorsMeaningfulSig){if(firstDir)cacheEditors();return}
+  editorsMeaningfulSig=dirSig;cacheEditors();
   if(!$("tab-discover").classList.contains("hidden"))renderDiscover();
   if(!$("tab-home").classList.contains("hidden"))renderHome();
   /* Editor ne package delete kiya ho to client ke Explore ke saath-saath
@@ -1721,6 +1779,7 @@ async function cloudPushMsg(tid,msg,skipEnsure){
   return fbDb.collection("chats").doc(tid).collection("messages").add(msg);
  }
 }
+let appEntered=false,currentTab="home";
 function enterApp(){
  loadMyPrivateData();
  hideSplash();$("loginPage").classList.add("hidden");$("rolePage").classList.add("hidden");$("appPage").classList.remove("hidden");$("bottomNav").classList.remove("hidden");
@@ -1733,11 +1792,17 @@ function enterApp(){
  $("discoverTitle").textContent=isClient?"Explore":"Discover";
  document.querySelector(".nav-in").style.gridTemplateColumns="repeat(5,1fr)";
  $("filterSkill").innerHTML='<option value="">All skills & software</option>'+[...SKILLS,...SOFTWARE].map(s=>`<option>${s}</option>`).join("");
- renderCats();showTab("home");startCloud();
+ renderCats();showTab(appEntered?currentTab:"home");appEntered=true;
+ /* Messages/Explore cache se pehle hi bana do, taaki tab dabate hi
+    account turant dikhe, cloud ka wait na ho. */
+ try{renderMessages()}catch(e){}
+ try{renderDiscover()}catch(e){}
+ startCloud();
 }
 function showTab(t){
  if(t==="services"&&user&&user.role==="client")t="orders";
  if(t==="orders"&&user&&user.role!=="client")t="home";
+ currentTab=t;
  ["home","discover","messages","services","orders","profile"].forEach(x=>$("tab-"+x).classList.toggle("hidden",x!==t));
  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.tab===t));
  window.scrollTo(0,0);
