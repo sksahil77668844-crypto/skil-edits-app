@@ -95,6 +95,21 @@ textarea{min-height:86px;resize:vertical}
 .avail-row{display:flex;align-items:center;justify-content:center;gap:10px;margin:15px 0 4px;font-size:13.5px;color:#d4d4d4}
 .port-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
 .port-head .btn{width:auto;margin:0;padding:9px 14px;background:#1c1c1c;border:1px solid #333;box-shadow:none;font-size:13px}
+.profile-topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+.settings-btn{width:46px;height:46px;border-radius:50%;border:1px solid #333;background:#1c1c1c;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.settings-btn svg{width:25px;height:25px}
+.settings-btn:active{transform:scale(.96)}
+.settings-account{background:#1a1a1a;border:1px solid #2e2e2e;border-radius:18px;padding:15px 16px;margin:14px 0 18px}
+.settings-account b{display:block;font-size:17px}.settings-account span{display:block;color:#a3a3a3;font-size:13px;margin-top:3px;word-break:break-all}
+.settings-list{background:#161616;border:1px solid #262626;border-radius:19px;overflow:hidden;margin-bottom:14px}
+.settings-item{display:flex;align-items:center;gap:14px;width:100%;background:none;border:0;border-bottom:1px solid #262626;color:#fff;text-align:left;padding:16px;cursor:pointer;font:inherit}
+.settings-item:last-child{border-bottom:0}
+.settings-item:active{background:#202020}
+.settings-item .si{width:38px;height:38px;flex:0 0 38px;border-radius:12px;background:#262626;display:flex;align-items:center;justify-content:center;font-size:19px}
+.settings-item .sm{flex:1;min-width:0}.settings-item b{display:block;font-size:15.5px}.settings-item small{display:block;color:#8a8a8a;font-size:12.5px;margin-top:2px;line-height:1.4}
+.settings-item .chev{color:#737373;font-size:22px;flex:0 0 auto}
+.settings-item.danger{color:#fb7185}.settings-item.danger .si{background:#2a0d10}
+.settings-note{color:#8a8a8a;font-size:12.5px;line-height:1.55;text-align:center;margin:4px 8px 2px}
 nav{position:fixed;left:0;right:0;bottom:0;background:#0d0d0d;border-top:1px solid #222;z-index:50}
 .nav-in{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr);padding:7px 3px calc(7px + env(safe-area-inset-bottom))}
 nav button{background:none;border:0;color:#a3a3a3;font-size:11px;font-weight:600;cursor:pointer;padding:4px 0}
@@ -412,19 +427,11 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 </div>
 
 <div id="tab-profile" class="hidden">
+<div class="profile-topbar"><h1>Profile</h1><button class="settings-btn" onclick="openSettings()" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></button></div>
 <div id="profileBody"></div>
 <div class="port-head" id="portHead"><h2>Portfolio</h2><button class="btn" onclick="openWork()">+ Add work</button></div>
 <p class="sub" id="portSub" style="margin-bottom:16px">Show your best edits here - images or short video clips.</p>
 <div id="workList"></div>
-<div style="margin-top:26px">
-<h2>Privacy &amp; data</h2>
-<p class="sub" style="margin:8px 0 14px">Your data, your choice. See our <span style="color:#f43f4e;font-weight:600">Privacy Policy</span>.</p>
-<div class="row2">
-<button class="btn ghost" onclick="downloadMyData()">Download my data</button>
-<button class="btn danger" id="deleteAccountBtn" onclick="deleteMyAccount()">Delete my account</button>
-</div>
-</div>
-<button class="btn danger" onclick="logout()">Log out</button>
 </div>
 
 </section>
@@ -2770,6 +2777,77 @@ function saveProfile(){
  if(user.role==="editor")profile={...profile,spec:$("pfSpec").value,exp:$("pfExp").value.trim(),
  price:$("pfPrice").value?+$("pfPrice").value:"",skills:[...pickSkills],software:[...pickSoftware]};
  store.set("profile",profile);if(user&&user.uid)store.set("profile_"+user.uid,profile);closeSheet();renderProfile();syncOwnToCloud();toast("Profile saved successfully ✅");
+}
+function notificationStatusText(){
+ if(!("Notification" in window))return "Not supported in this browser";
+ if(Notification.permission==="granted")return "On for this device";
+ if(Notification.permission==="denied")return "Blocked in browser settings";
+ return "Tap to turn on";
+}
+function openSettings(){
+ const name=(profile&&profile.fullName)||(user&&user.name)||"SKIL Edits";
+ const email=(user&&user.email)||"";
+ const roleText=user&&user.role==="editor"?"Video Editor":"Client";
+ openSheet(`<h2>Settings</h2>
+ <div class="settings-account"><b>${esc(name)}</b>${email?`<span>${esc(email)}</span>`:""}<span>${esc(roleText)} account</span></div>
+ <div class="settings-list">
+ <button class="settings-item" onclick="openEditProfile()"><span class="si">✎</span><span class="sm"><b>Edit profile</b><small>Name, username, bio${user&&user.role==="editor"?", skills and software":""}</small></span><span class="chev">›</span></button>
+ <button class="settings-item" onclick="settingsNotifications()"><span class="si">🔔</span><span class="sm"><b>Notifications</b><small>${esc(notificationStatusText())}</small></span><span class="chev">›</span></button>
+ <button class="settings-item" onclick="settingsChangePassword()"><span class="si">🔑</span><span class="sm"><b>Change password</b><small>Send a secure password reset link to your email</small></span><span class="chev">›</span></button>
+ </div>
+ <div class="settings-list">
+ <button class="settings-item" onclick="openPrivacyPolicy()"><span class="si">🛡️</span><span class="sm"><b>Privacy Policy</b><small>How your account data is used</small></span><span class="chev">›</span></button>
+ <button class="settings-item" onclick="openTerms()"><span class="si">📄</span><span class="sm"><b>Terms</b><small>Rules for using SKIL Edits</small></span><span class="chev">›</span></button>
+ <button class="settings-item" onclick="openAboutApp()"><span class="si">ℹ️</span><span class="sm"><b>About SKIL Edits</b><small>Where Editors Meet Opportunities</small></span><span class="chev">›</span></button>
+ </div>
+ <div class="settings-list">
+ <button class="settings-item" onclick="downloadMyData()"><span class="si">⬇️</span><span class="sm"><b>Download my data</b><small>Save a copy of your account and app data</small></span><span class="chev">›</span></button>
+ <button class="settings-item danger" id="deleteAccountBtn" onclick="deleteMyAccount()"><span class="si">🗑️</span><span class="sm"><b>Delete my account</b><small>Permanently delete your account</small></span><span class="chev">›</span></button>
+ <button class="settings-item danger" onclick="logout()"><span class="si">↪️</span><span class="sm"><b>Log out</b><small>Sign out from this device</small></span><span class="chev">›</span></button>
+ </div>
+ <p class="settings-note">Your data, your choice. You can download or delete your account data from here at any time.</p>
+ <button class="btn ghost" onclick="closeSheet()">Close</button>`);
+}
+async function settingsNotifications(){
+ if(!("Notification" in window))return toast("Notifications are not supported in this browser.");
+ if(Notification.permission==="granted")return toast("Notifications are already on ✅");
+ if(Notification.permission==="denied")return toast("Notifications are blocked. Please allow them in your browser settings.");
+ try{
+  const result=await Notification.requestPermission();
+  toast(result==="granted"?"Notifications turned on ✅":"Notifications were not turned on.");
+  openSettings();
+ }catch(e){toast("Could not turn on notifications. Please try again.")}
+}
+async function settingsChangePassword(){
+ const fbUser=fbAuth?fbAuth.currentUser:null;
+ const email=(fbUser&&fbUser.email)||(user&&user.email)||"";
+ if(!email)return toast("No email is connected to this account.");
+ const isGoogle=fbUser&&fbUser.providerData.some(p=>p.providerId==="google.com");
+ if(isGoogle)return toast("You signed in with Google. Manage your password in your Google account.");
+ if(!confirm("Send a password reset link to "+email+"?"))return;
+ try{
+  await fbAuth.sendPasswordResetEmail(email);
+  toast("Password reset link sent. Please check your email ✅");
+ }catch(e){toast("Could not send the reset link. Please try again.")}
+}
+function openPrivacyPolicy(){
+ openSheet(`<h2>Privacy Policy</h2>
+ <p class="sub" style="margin-top:12px">SKIL Edits collects and uses your name, email and the details you add to run your account and the marketplace. This can include your profile, packages, orders, messages and portfolio details.</p>
+ <p class="sub" style="margin-top:12px">Your client account is not shown in the editor directory. Editors with a launched package can be shown to clients so clients can contact and hire them.</p>
+ <p class="sub" style="margin-top:12px">You can download your data or delete your account from Settings at any time.</p>
+ <button class="btn ghost" onclick="openSettings()">Back to Settings</button>`);
+}
+function openTerms(){
+ openSheet(`<h2>Terms</h2>
+ <p class="sub" style="margin-top:12px">You must be 18 years of age or older to use SKIL Edits.</p>
+ <p class="sub" style="margin-top:12px">Use the app respectfully, share only work and files you have the right to share, and keep your account password private. Do not use your Gmail password as your SKIL Edits password.</p>
+ <p class="sub" style="margin-top:12px">Editors and clients should confirm the work, price, delivery time and payment clearly in chat before starting a project.</p>
+ <button class="btn ghost" onclick="openSettings()">Back to Settings</button>`);
+}
+function openAboutApp(){
+ openSheet(`<h2>About SKIL Edits</h2>
+ <p class="sub" style="margin-top:12px">SKIL Edits is where editors meet opportunities. Editors can create a profile and packages, and clients can discover editors, message them, call them and hire them directly.</p>
+ <button class="btn ghost" onclick="openSettings()">Back to Settings</button>`);
 }
 function openSheet(html){$("sheetRoot").innerHTML=`<div class="sheet-bg" onclick="if(event.target===this)closeSheet()"><div class="sheet">${html}</div></div>`}
 function closeSheet(){$("sheetRoot").innerHTML=""}
