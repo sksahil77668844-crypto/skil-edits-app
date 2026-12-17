@@ -126,8 +126,6 @@ nav button.on{color:#f43f4e}
 .call-log{clear:both;text-align:center;margin:12px 0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .call-log span{display:inline-block;background:#1c1c1c;border:1px solid #333;color:#e5e5e5;padding:8px 16px;border-radius:999px;font-size:13px;font-weight:600}
 .call-log span.missed{color:#fb7185;border-color:#4c1d24}
-.call-log .callback-btn{display:block;margin:9px auto 0;background:#f43f4e;color:#fff;border:0;border-radius:999px;padding:9px 22px;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 8px 22px rgba(244,63,94,.35)}
-.call-log .callback-btn:active{transform:scale(.97)}
 .chat-body{flex:1;overflow-y:auto;max-width:560px;width:100%;margin:0 auto;padding:15px 14px}
 .msg{max-width:78%;padding:10px 13px;border-radius:16px;margin-bottom:9px;line-height:1.45;font-size:14px;clear:both}
 .msg.me{background:#f43f4e;float:right;border-bottom-right-radius:6px}
@@ -1550,9 +1548,8 @@ function paintChat(){
   const reacts=Object.values(acts.reactions[mk]||{}).filter(Boolean);
   const reactHTML=reacts.length?`<button type="button" class="msg-react" data-mk="${esc(mk)}" aria-label="Reactions" onclick="openReactionPopup(event,this)">${esc(reacts.join(""))}</button>`:"" ;
   if(m.type==="callLog"){
-   const missed=!(m.callerId===user.uid);/* declined ho ya missed, receiver ko Callback milega */
-   const callback=missed?`<button type="button" class="callback-btn" onclick="startCall(${m.callKind==="video"})">Callback</button>`:"";
-   return`<div class="call-log" data-mk="${esc(mk)}" oncontextmenu="return longPressMsg(event,this)"><span class="${missed?"missed":""}">${esc(callLogText(m))}</span>${callback}</div>`;
+   const missed=!(m.callerId===user.uid);
+   return`<div class="call-log" data-mk="${esc(mk)}" oncontextmenu="return longPressMsg(event,this)"><span class="${missed?"missed":""}">${esc(callLogText(m))}</span></div>`;
   }
   const quote=m.replyTo?`<div class="msg-quote"><b>Reply</b>${esc(m.replyTo.preview||"")}</div>`:"" ;
   const pinIc=acts.pinned[mk]?` <span class="msg-pin-ic">📌</span>`:"" ;
