@@ -1049,11 +1049,53 @@ function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";set
    phone ki notification bar mein bhi dikhega. */
 const seenNotifMsgs={};/* tid -> Set, pehli baar purane message par notification nahi */
 let notifTimer=null,notifSoundAt=0;const NOTIF_START_AT=Date.now();
+/* Background mein call/message ki koi awaaz, popup ya vibration nahi.
+   APK background jaate hi __skilAppBackground bulata hai; browser mein
+   visibilitychange wahi kaam karta hai. Sirf app saamne khula ho tabhi
+   andar wala banner, ding aur incoming ringtone chalegi. */
+let appInBackground=!!document.hidden;
+let silentPendingIncoming=null;
+function appVisible(){return !appInBackground&&!document.hidden&&document.visibilityState!=="hidden"}
+function stopAlertSounds(){
+ try{stopRingtone()}catch(e){}
+ try{stopCallVibration()}catch(e){}
+ try{if(navigator.vibrate)navigator.vibrate(0)}catch(e){}
+ try{if(ringCtx&&ringCtx.state==="running")ringCtx.suspend().catch(()=>{})}catch(e){}
+ clearTimeout(notifTimer);
+ const el=$("msgNotif");if(el)el.classList.remove("show");
+}
+function resumeAlertSoundsIfNeeded(){
+ if(!appVisible()||!callState)return;
+ if(callState.caller&&!callState.answeredAt&&!callState.connectedAt){startRingtone("outgoing");return}
+ if(!callState.caller&&callState.incomingOffer&&!callState.pc){
+  if(Date.now()-(callState.startedAt||0)>CALL_RING_TIMEOUT_MS){finishedCalls.add(callState.callId);cleanupCall();return}
+  startRingtone("incoming");
+  try{if(navigator.vibrate&&!callState.ringInt){navigator.vibrate([400,200,400]);
+   callState.ringInt=setInterval(()=>{if(appVisible())try{navigator.vibrate([400,200,400])}catch(e){}},2000)}}catch(e){}
+ }
+}
+window.__skilAppBackground=function(){appInBackground=true;stopAlertSounds()};
+window.__skilAppForeground=function(){
+ appInBackground=false;
+ if(silentPendingIncoming){
+  const p=silentPendingIncoming;silentPendingIncoming=null;
+  if(!callState&&!finishedCalls.has(p.m.callId)&&Date.now()-(p.m.at||0)<=25000){
+   seenSignals.delete(p.key);handleCallSignal(p.tid,p.m);return;
+  }
+ }
+ resumeAlertSoundsIfNeeded();
+};
+document.addEventListener("visibilitychange",()=>{
+ if(document.hidden){appInBackground=true;stopAlertSounds()}
+ else window.__skilAppForeground();
+});
+window.addEventListener("pagehide",()=>{appInBackground=true;stopAlertSounds()});
 function notifOther(tid){
  const m=chatMeta[tid]||{};const isEd=user&&user.role==="editor";
  return{name:(isEd?m.clientName:m.editorName)||"SKIL Edits",photo:(isEd?m.clientPhoto:m.editorPhoto)||""};
 }
 function playNotifSound(){
+ if(!appVisible())return;
  const now=Date.now();if(now-notifSoundAt<1200)return;notifSoundAt=now;
  try{
   unlockRingAudio();if(!ringCtx)return;
@@ -1066,7 +1108,7 @@ function showMsgNotification(tid,m){
  /* Background popup aur background sound band (Sahil ka faisla):
     app saamne khula ho tabhi andar wala banner + ding aayega.
     App background/band ho to na popup, na awaaz, na system notification. */
- if(document.hidden)return;
+ if(!appVisible())return;
  const other=notifOther(tid);
  const preview=msgPreview(m,chatActions(tid))||"New message";
  playNotifSound();
@@ -4322,7 +4364,7 @@ function unlockRingAudio(){
    comp.attack.value=0.004;comp.release.value=0.18;
    ringGain.connect(comp);comp.connect(ringCtx.destination);
   }
-  if(ringCtx.state==="suspended")ringCtx.resume().catch(()=>{});
+  if(ringCtx.state==="suspended"&&appVisible())ringCtx.resume().catch(()=>{});
   applyRingSpeaker();
  }catch(e){}
 }
@@ -4344,6 +4386,7 @@ function applyRingSpeaker(){
    audio unlock kar do taaki baad mein incoming ringtone baj sake. */
 document.addEventListener("pointerdown",unlockRingAudio,{passive:true});
 function ringTone(freq,startAt,dur,vol){
+ if(!appVisible()||!ringCtx)return;
  const osc=ringCtx.createOscillator(),g=ringCtx.createGain();
  osc.type="sine";osc.frequency.value=freq;
  g.gain.setValueAtTime(0.0001,startAt);
@@ -4355,7 +4398,7 @@ function ringTone(freq,startAt,dur,vol){
  ringNodes.push(osc);
 }
 function playRingPattern(kind){
- if(!ringCtx)return;
+ if(!appVisible()||!ringCtx)return;
  const t=ringCtx.currentTime+0.05;
  if(kind==="outgoing"){
   /* Caller wali ring: tuut... tuut... */
@@ -4367,6 +4410,7 @@ function playRingPattern(kind){
 }
 function startRingtone(kind){
  stopRingtone();
+ if(!appVisible())return;
  unlockRingAudio();
  applyRingSpeaker();
  if(!ringCtx)return;
@@ -4858,12 +4902,19 @@ function handleCallSignal(tid,m){
   if(age>180000)return;
   if(callState){pushCallLog(tid,!!m.video,m.at||Date.now(),"declined",m.from,m.callId);sendSignal(tid,{callId:m.callId,signalKind:"reject"}).catch(()=>{});return}
   if(!canAccessThread(tid))return;
+  if(!appVisible()){
+   /* Background mein incoming call par na popup, na ringtone, na
+      vibration. Caller abhi bhi call kar raha ho aur user app khole,
+      to tabhi incoming screen dikhegi. */
+   silentPendingIncoming={tid:tid,m:m,key:key};
+   return;
+  }
   callState={tid:tid,callId:m.callId,video:!!m.video,pc:null,localStream:null,remoteStream:null,caller:false,startedAt:m.at||Date.now(),incomingOffer:m.sdp,speakerOn:!!m.video,pendingCandidates:earlyCandidates[m.callId]||[],remotePhoto:m.fromPhoto||"",remoteCamOff:true};
   delete earlyCandidates[m.callId];
   showCallUI(callOtherName(tid),m.video?"Incoming video call":"Incoming voice call",true);
   startRingtone("incoming");
   try{if(navigator.vibrate){navigator.vibrate([400,200,400]);
-   callState.ringInt=setInterval(()=>{try{navigator.vibrate([400,200,400])}catch(e){}},2000)}}catch(e){}
+   callState.ringInt=setInterval(()=>{if(appVisible())try{navigator.vibrate([400,200,400])}catch(e){}},2000)}}catch(e){}
   /* Na uthao to background timer se ring apne aap band ho jayegi.
      Missed call ka record caller ki taraf se chat mein padega. */
   callState.timeout=setTimeout(()=>{if(callState&&callState.incomingOffer&&!callState.pc){finishedCalls.add(callState.callId);cleanupCall()}},CALL_RING_TIMEOUT_MS);
