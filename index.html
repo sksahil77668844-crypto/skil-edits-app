@@ -194,8 +194,9 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 .msg-menu-card button{display:flex;align-items:center;gap:16px;width:100%;background:none;border:0;color:#111;font-size:17px;font-weight:500;padding:14px 22px;cursor:pointer;text-align:left}
 .msg-menu-card button .mi{width:24px;text-align:center;font-size:19px;flex:0 0 24px}
 .msg-menu-card button.danger{color:#e11d48}
-.msg-file{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-weight:600;word-break:break-all}
-.msg-file .fic{font-size:26px}.msg-file small{display:block;color:#d8d8d8;font-weight:500;margin-top:2px}
+.msg-file{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-weight:600;min-width:min(260px,68vw)}
+.msg-file .fic{font-size:30px;flex:0 0 auto}.msg-file .fmain{flex:1;min-width:0}.msg-file .fname{display:block;word-break:break-all;line-height:1.3}.msg-file small{display:block;color:#d8d8d8;font-weight:500;margin-top:3px}
+.msg-file .fdl{flex:0 0 auto;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:999px;padding:8px 12px;font-size:13px;font-weight:800;cursor:pointer}
 .call-wrap{position:fixed;inset:0;background:#0a0a0a;z-index:140;display:flex;flex-direction:column;align-items:center;padding:34px 18px calc(30px + env(safe-area-inset-bottom))}
 .call-wrap h2{font-size:25px;margin-top:14px;text-align:center}
 .call-status{color:#a3a3a3;margin-top:7px;font-size:15px;text-align:center}
@@ -961,6 +962,7 @@ function pushMsg(tid,text,media,opts){
  if(media&&media.kind==="image"){msg.type="image";msg.image=media.data}
  if(media&&media.kind!=="image"){
   msg.type=media.kind;msg.id="m"+Date.now()+Math.random().toString(36).slice(2,9);
+  if(media.asDocument||media.kind==="file")msg.asDocument=true;
   msg.mime=media.mime||"application/octet-stream";msg.name=media.name||media.kind;msg.size=media.size||0;
   msg.duration=media.duration||0;
   msg.videoMime=msg.mime;msg.videoName=msg.name;msg.videoSize=msg.size;
@@ -1109,7 +1111,7 @@ function renderMessages(){
   const av=isDemo?`<div class="avatar">D</div>`:isEd?`<div class="avatar">${esc(String(otherName||"C").trim()[0]||"C")}</div>`:avatarHTML(findEditor(m.editorId)||{name:otherName});
   const d=new Date(last.at).toLocaleDateString("en-IN",{day:"numeric",month:"short"});
   return`<div class="conv" onclick="openChat('${id}')">${av}
-  <div style="min-width:0"><div class="conv-name">${esc(otherName)}</div><div class="small">${esc(idLine)}</div><div class="conv-last">${esc(lastText||(last.type==="video"?"🎥 Video":last.type==="voice"?"🎙️ Voice message":last.type==="file"?"📄 File":last.image?"📷 Photo":""))}</div></div>
+  <div style="min-width:0"><div class="conv-name">${esc(otherName)}</div><div class="small">${esc(idLine)}</div><div class="conv-last">${esc(lastText||(last.type==="video"?"🎥 Video":last.type==="voice"?"🎙️ Voice message":last.type==="file"?"📄 "+(last.name||"File"):last.image?"📷 Photo":""))}</div></div>
   <div class="conv-date">${d}</div></div>`;
  }).join(""):'<div class="empty"><div class="ic">💬</div><h3>No messages</h3></div>';
 }
@@ -1210,9 +1212,13 @@ function paintChat(){
    return`<div class="${cls}" ${attrs}>${quote}${body}${m.text?`<div class="msg-cap">${esc(m.text)}${pinIc}</div>`:pinIc}${reactHTML}</div>`}
   if(m.type==="file"){const src=chatVideoSrc(chatId,m);
    if(src)chatMediaRegistry[key]={kind:"file",src:src,name:m.name||"file",mime:m.mime||"application/octet-stream",size:m.size||0};
-   const kb=m.size?Math.max(1,Math.round(m.size/1024))+" KB":"" ;
+   /* Files se bheja video/photo bhi document bankar dikhega:
+      naam, size aur Download, normal photo/video ki tarah nahi. */
+   const sizeTxt=m.size?fmtFileSize(m.size):"";
+   const ext=(String(m.name||"").match(/\.([A-Za-z0-9]{2,5})$/)||[])[1];
+   const meta=[sizeTxt,ext?ext.toUpperCase():""].filter(Boolean).join(" • ");
    const prog=src?null:chatMediaProgress(chatId,m);
-   const inner=`<span class="fic">📄</span><span>${esc(m.name||"File")}<small>${src?"Tap to open":"Loading..."+(prog!==null?" "+prog+"%":"")} ${kb}</small></span>`;
+   const inner=`<span class="fic">📄</span><span class="fmain"><span class="fname">${esc(m.name||"File")}</span><small>${esc(meta)}${meta?" • ":""}${src?"Tap to open":"Loading..."+(prog!==null?" "+prog+"%":"")}</small></span>${src?`<button type="button" class="fdl" aria-label="Download file" onclick="event.stopPropagation();downloadChatMedia('${key}')">⬇ Download</button>`:""}`;
    const body=src?`<div class="msg-file" onclick="openChatMedia('${key}')">${inner}</div>`:`<div class="msg-file">${inner}</div>`;
    return`<div class="${cls}" ${attrs}>${quote}${body}${m.text?`<div class="msg-cap">${esc(m.text)}${pinIc}</div>`:pinIc}${reactHTML}</div>`}
   if(isChatImage(m.image)){chatMediaRegistry[key]={kind:"image",src:m.image,name:"photo",mime:"",size:0};
@@ -1410,7 +1416,7 @@ function openChatMedia(key){
  const old=document.querySelector(".media-viewer");if(old)old.remove();
  const v=document.createElement("div");v.className="media-viewer";
  const title=item.kind==="image"?"Photo":item.kind==="video"?"Video":(item.name||"File");
- const kb=item.size?Math.max(1,Math.round(item.size/1024))+" KB":"";
+ const kb=item.size?fmtFileSize(item.size):"";
  const body=item.kind==="image"?`<img src="${item.src}" alt="Photo"><p>Tap Download above to save this photo to your gallery. To pay, scan this QR code with your payment app.</p>`
   :item.kind==="video"?`<video src="${item.src}" controls playsinline autoplay></video><p>Tap Download above to save this video to your gallery.</p>`
   :`<div class="mv-file"><span class="fic">📄</span><b>${esc(item.name||"File")}</b><small>${kb}</small></div><p>Tap Download above to save this file.</p>`;
@@ -1455,7 +1461,7 @@ function showChatPreview(){
    const thumb=m.kind==="video"?`<video src="${m.data}" muted playsinline preload="metadata"></video>`
     :m.kind==="image"?`<img src="${m.data}" alt="Selected photo">`
     :`<div class="cp-file">${m.kind==="voice"?"🎙️":"📄"}</div>`;
-   return`<div class="cp-item">${thumb}<button class="cp-remove" aria-label="Remove" onclick="removePendingMedia(${i})">✕</button><div class="cp-name">${esc(m.name||pendingLabel(m))}</div></div>`;
+   return`<div class="cp-item">${thumb}<button class="cp-remove" aria-label="Remove" onclick="removePendingMedia(${i})">✕</button><div class="cp-name">${esc(m.kind==="file"?pendingLabel(m):(m.name||pendingLabel(m)))}</div></div>`;
  }).join("")}</div></div>`;
 }
 /* Photo ko chhota karke bhejo taaki Firestore mein ja sake (QR scanner saaf dikhe, isliye size zyada chhota nahi). */
@@ -1477,6 +1483,10 @@ async function compressChatImage(file){
  return null;
 }
 async function pickChatFile(inp){
+ /* Files se chuna gaya video/photo bhi document/file bankar jayega,
+    normal media nahi. Isiliye source yaad rakho: inp.id clear hone
+    se pehle padh lo. Camera/Photos/Videos pehle jaise hi rahenge. */
+ const asDocument=inp.id==="chatFiles";
  const files=Array.from(inp.files||[]);inp.value="";if(!files.length)return;
  const btn=$("chatAttach");if(btn)btn.disabled=true;
  toast(files.length>1?"Please wait, preparing "+files.length+" files...":"Please wait, preparing...");
@@ -1487,15 +1497,17 @@ async function pickChatFile(inp){
    const isVid=/^video\//.test(f.type||"")||/\.(mp4|mov|mkv|webm|avi|m4v|3gp|wmv|flv|mpeg|mpg)$/i.test(f.name||"");
    /* Koi size limit nahi: badi video/file chunks mein jayegi. */
    try{
-    if(isImg&&!/\.(heic|heif)$/i.test(f.name||"")){
+    if(!asDocument&&isImg&&!/\.(heic|heif)$/i.test(f.name||"")){
      const data=await compressChatImage(f);
      if(!data){failed++;continue}
      pendingChatMedia.push({kind:"image",data:data,name:f.name,size:f.size});
     }else{
      /* Poori file memory mein mat padho: File object rakho, bhejte waqt
-        slice-slice karke chunks jayenge. Preview ke liye object URL kaafi hai. */
-     pendingChatMedia.push({kind:isVid?"video":"file",file:f,data:URL.createObjectURL(f),
-      mime:f.type||(isVid?"video/mp4":"application/octet-stream"),name:f.name,size:f.size});
+        slice-slice karke chunks jayenge. Preview ke liye object URL kaafi hai.
+        Files se aaya video/photo compress bhi nahi hoga, original
+        quality aur original naam/size ke saath document bankar jayega. */
+     pendingChatMedia.push({kind:asDocument?"file":(isVid?"video":"file"),asDocument:asDocument,file:f,data:URL.createObjectURL(f),
+      mime:f.type||(isVid?"video/mp4":isImg?"image/jpeg":"application/octet-stream"),name:f.name,size:f.size});
     }
     added++;
    }catch(e){failed++}
