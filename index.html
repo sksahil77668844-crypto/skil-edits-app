@@ -742,11 +742,7 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 <div id="tab-discover" class="hidden">
 <h1 id="discoverTitle">Discover</h1>
 <p class="sub" style="margin-bottom:20px">Find editors, view packages, and contact them directly.</p>
-<input id="searchBox" placeholder="Search editors by name" oninput="renderDiscover()" style="margin-bottom:14px">
-<select id="filterSkill" onchange="renderDiscover()" style="margin-bottom:14px"></select>
-<select id="filterBudget" onchange="renderDiscover()" style="margin-bottom:18px">
-<option value="">Any budget</option><option value="299">Up to ₹299</option><option value="499">Up to ₹499</option><option value="999">Up to ₹999</option><option value="99999">₹999 and above</option>
-</select>
+<input id="searchBox" placeholder="Search editors by name" oninput="renderDiscover()" style="margin-bottom:18px">
 <div class="chips" id="catChips"></div>
 <div class="toggle-row"><button class="switch" id="availOnly" onclick="toggleAvailOnly()"></button><span>Available now only</span></div>
 <div id="editorList"></div>
@@ -1843,7 +1839,6 @@ function enterApp(){
  $("discoverLabel").textContent=isClient?"Explore":"Discover";
  $("discoverTitle").textContent=isClient?"Explore":"Discover";
  document.querySelector(".nav-in").style.gridTemplateColumns="repeat(5,1fr)";
- $("filterSkill").innerHTML='<option value="">All skills & software</option>'+[...SKILLS,...SOFTWARE].map(s=>`<option>${s}</option>`).join("");
  renderCats();showTab(appEntered?currentTab:"home");appEntered=true;
  /* Messages/Explore cache se pehle hi bana do, taaki tab dabate hi
     account turant dikhe, cloud ka wait na ho. */
@@ -2465,15 +2460,13 @@ function toggleFav(id){favs=favs.includes(id)?favs.filter(x=>x!==id):[...favs,id
 function renderCats(){$("catChips").innerHTML=CATS.map(c=>`<button class="chip ${c===cat?"sel":""}" onclick="cat='${c}';renderCats();renderDiscover()">${c}</button>`).join("")}
 function toggleAvailOnly(){availOnly=!availOnly;$("availOnly").classList.toggle("on",availOnly);renderDiscover()}
 function renderDiscover(){
- const q=($("searchBox").value||"").toLowerCase(),sk=$("filterSkill").value,bud=$("filterBudget").value;
+ const q=($("searchBox").value||"").toLowerCase();/* Sirf search bar rakha hai: naam search par package hai to package ke saath, nahi hai to editor account aayega. */
  const cloudIds=editorsDirectoryLoaded?new Set(sharedEditors.map(e=>e.id)):null;
  let list=discoverEditors().filter(e=>{
   if(cloudIds&&!cloudIds.has(e.id))return false;/* Explore sirf cloud ke asal packages: delete kiya package yahan nahi dikhega */
   if(!q&&!(e.packages&&e.packages.length))return false;/* Bina search ke Explore mein sirf package wale editors. Search karne par bina package wala editor account bhi aayega, aur package hai to package ke saath aayega. */
   if(availOnly&&!e.available)return false;
   if(cat!=="All categories"&&!(e.cat||"").toLowerCase().includes(cat.split(" ")[0].toLowerCase()))return false;
-  if(sk&&![...(e.skills||[]),...(e.software||[])].includes(sk))return false;
-  if(bud&&(!startPrice(e)||startPrice(e)>+bud))return false;
   if(q&&!(e.name+" "+(e.username||"")+" "+(e.cat||"")+" "+(e.skills||[]).join(" ")+" "+(e.packages||[]).map(pk=>pk.name||"").join(" ")).toLowerCase().includes(q))return false;
   return true;
  });
