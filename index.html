@@ -129,6 +129,16 @@ nav button.on{color:#f43f4e}
 .chat-preview .cp-text{flex:1;min-width:0;font-size:14px;font-weight:600}
 .chat-preview .cp-text span{display:block;color:#8a8a8a;font-size:12px;font-weight:500;margin-top:2px}
 .chat-preview button{background:#1f1f1f;border:1px solid #2e2e2e;color:#fff;width:38px;height:38px;border-radius:11px;font-size:16px;cursor:pointer}
+.chat-preview-list{max-width:560px;width:100%;margin:0 auto;padding:10px 14px;border-top:1px solid #222;background:#101010}
+.chat-preview-list .cp-head{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700}
+.chat-preview-list .cp-head span{flex:1;color:#8a8a8a;font-size:12px;font-weight:500}
+.chat-preview-list .cp-clear{background:#262626;border:1px solid #333;color:#fff;border-radius:10px;padding:7px 11px;cursor:pointer}
+.cp-strip{display:flex;gap:9px;overflow-x:auto;padding:10px 0 2px}
+.cp-item{position:relative;flex:0 0 76px;width:76px}
+.cp-item img,.cp-item video{width:76px;height:62px;object-fit:cover;border-radius:11px;background:#000;display:block}
+.cp-file{height:62px;border-radius:11px;background:#1f1f1f;display:flex;align-items:center;justify-content:center;font-size:27px}
+.cp-name{font-size:10px;color:#aaa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px}
+.cp-remove{position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;border:1px solid #444;background:#262626;color:#fff;cursor:pointer;line-height:1}
 .chat-head .call-btn{background:#1f1f1f;border:1px solid #2e2e2e;color:#fff;width:42px;height:42px;flex:0 0 42px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .chat-head .call-btn svg{width:20px;height:20px}
 .chat-input{position:relative}
@@ -930,10 +940,13 @@ function fmtFileSize(n){n=+n||0;if(n>=1073741824)return (n/1073741824).toFixed(2
    Cloud par data safe rehta hai, wahi se wapas aa jata hai. */
 function safePersistChats(){try{let total=0;for(const tid in chats){for(const m of (chats[tid]||[])){if(m&&m.data)total+=String(m.data).length;if(total>3500000)return}}store.set("chats",chats)}catch(e){}}
 const chatVideoCache={};/* apni bheji video turant dikhane ke liye (cloud par nahi jata) */
-function pushMsg(tid,text,media){
+let lastChatMsgAt=0;
+let chatUploadQueue=Promise.resolve();/* multiple bade video ek-ek karke jayenge, saare ek saath nahi */
+function pushMsg(tid,text,media,opts){
  if(!canAccessThread(tid))return false;
  if(!chats[tid])chats[tid]=[];
- const msg={cid:"m"+Date.now()+Math.random().toString(36).slice(2,9),from:user.uid,fromRole:user.role,text:text||"",at:Date.now()};
+ lastChatMsgAt=Math.max(Date.now(),lastChatMsgAt+1);
+ const msg={cid:"m"+Date.now()+Math.random().toString(36).slice(2,9),from:user.uid,fromRole:user.role,text:text||"",at:lastChatMsgAt};
  if(pendingReply&&pendingReply.tid===tid){msg.replyTo={key:pendingReply.key,from:pendingReply.from,preview:pendingReply.preview};pendingReply=null}
  let chunks=null,uploadFile=null;
  if(media&&media.kind==="image"){msg.type="image";msg.image=media.data}
@@ -972,8 +985,8 @@ function pushMsg(tid,text,media){
   })().catch(()=>{});
  }
  safePersistChats();
- if(tid===DEMO_CHAT_ID){demoReply(text,media);return true}
- (async()=>{
+ if(tid===DEMO_CHAT_ID){if(!opts||opts.demoReply!==false)demoReply(text,media);return true}
+ const uploadJob=async()=>{
   await cloudPushMsg(tid,msg);
   if(uploadFile){
    const total=msg.chunks;let done=0,next=0,lastPct=-1;
@@ -989,8 +1002,11 @@ function pushMsg(tid,text,media){
   }
   if(chunks)for(let i=0;i<chunks.length;i++)
    await cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:msg.at,type:"chunk",chunkOf:msg.id,index:i,data:chunks[i]});
- })().catch(e=>{cloudFail(e);
+ };
+ const runUpload=()=>uploadJob().catch(e=>{cloudFail(e);
   if(media)toast("This could not be sent online. Please check your connection and try again.");});
+ if(media&&(uploadFile||chunks))chatUploadQueue=chatUploadQueue.then(runUpload,runUpload);
+ else runUpload();
  return true;
 }
 function isChatImage(v){return typeof v==="string"&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v)}
@@ -1121,14 +1137,17 @@ function openChatUI(title,subtitle,avatar){
  </div>
  <button class="attach" id="chatAttach" title="Attach" aria-label="Attach" onclick="event.stopPropagation();toggleAttachMenu()">+</button>
  <input type="file" id="chatCamera" accept="image/*" capture="environment" style="display:none" onchange="pickChatFile(this)">
- <input type="file" id="chatPhotos" accept="image/*" style="display:none" onchange="pickChatFile(this)">
- <input type="file" id="chatVideos" accept="video/*,.mkv,.avi,.mov,.m4v,.3gp" style="display:none" onchange="pickChatFile(this)">
- <!-- Files: accept="*/*" se Android seedha file manager (Documents) kholta hai, camera/gallery chooser nahi -->
- <input type="file" id="chatFiles" accept="*/*" style="display:none" onchange="pickChatFile(this)">
+ <input type="file" id="chatPhotos" accept="image/*" multiple style="display:none" onchange="pickChatFile(this)">
+ <input type="file" id="chatVideos" accept="video/*,.mkv,.avi,.mov,.m4v,.3gp,.wmv,.flv,.webm,.mpeg,.mpg" multiple style="display:none" onchange="pickChatFile(this)">
+ <!-- Files: sirf extensions diye hain, koi image/* ya video/* wildcard nahi.
+      Isse Android camera/gallery chooser ke bajaye seedha file manager
+      (Documents) kholta hai, jahan se video file bhi chun sakte hain. -->
+ <input type="file" id="chatFiles" multiple style="display:none" onchange="pickChatFile(this)"
+  accept=".mp4,.mov,.mkv,.avi,.m4v,.3gp,.wmv,.flv,.webm,.mpeg,.mpg,.jpg,.jpeg,.png,.webp,.gif,.bmp,.heic,.heif,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.rtf,.csv,.zip,.rar,.7z,.mp3,.wav,.ogg,.m4a,.aac,.flac,.psd,.ai,.prproj,.aep,.drp,.json,.xml,.html,.apk">
  <input id="chatText" placeholder="Message" onkeydown="if(event.key==='Enter')sendMsg()">
  <button class="mic" id="chatMic" title="Voice message" aria-label="Voice message" onclick="toggleRecord()">${SVG_MIC}</button>
  <button id="chatSend" onclick="sendMsg()">➤</button></div></div>`;
- pendingChatMedia=null;pendingReply=null;pendingEdit=null;
+ pendingChatMedia=[];pendingReply=null;pendingEdit=null;
  paintChat();
 }
 function toggleAttachMenu(){const m=$("attachMenu");if(m)m.classList.toggle("hidden")}
@@ -1394,18 +1413,41 @@ function viewChatImage(img){
  chatMediaRegistry["legacy"]={kind:"image",src:img.src,name:"photo",mime:"",size:0};
  openChatMedia("legacy");
 }
-let pendingChatMedia=null;
-function clearChatPreview(){if(pendingChatMedia&&pendingChatMedia.file&&String(pendingChatMedia.data||"").startsWith("blob:"))URL.revokeObjectURL(pendingChatMedia.data);pendingChatMedia=null;const e=$("chatPreview");if(e)e.innerHTML="";const t=$("chatText");if(t)t.placeholder="Message"}
+let pendingChatMedia=[];
+function revokePending(m){if(m&&m.file&&String(m.data||"").startsWith("blob:"))URL.revokeObjectURL(m.data)}
+function clearChatPreview(){(pendingChatMedia||[]).forEach(revokePending);pendingChatMedia=[];const e=$("chatPreview");if(e)e.innerHTML="";const t=$("chatText");if(t)t.placeholder="Message"}
+function removePendingMedia(i){const m=pendingChatMedia[i];revokePending(m);pendingChatMedia.splice(i,1);if(pendingChatMedia.length)showChatPreview();else clearChatPreview()}
+function pendingLabel(m){
+ const sizeTxt=m.size?" ("+fmtFileSize(m.size)+")":"";
+ return {video:"Video"+sizeTxt,image:"Photo",voice:"Voice message",file:(m.name||"File")+sizeTxt}[m.kind]||"File";
+}
 function showChatPreview(){
- const k=pendingChatMedia.kind;
- const thumb=k==="video"?`<video src="${pendingChatMedia.data}" muted playsinline preload="metadata"></video>`
-  :k==="image"?`<img src="${pendingChatMedia.data}" alt="Selected photo">`
-  :`<div style="font-size:34px;width:52px;text-align:center">${k==="voice"?"🎙️":"📄"}</div>`;
- const sizeTxt=pendingChatMedia.size?" ("+fmtFileSize(pendingChatMedia.size)+")":"";
- const label={video:"Video ready to send"+sizeTxt,image:"Photo ready to send",voice:"Voice message ready to send",file:(pendingChatMedia.name||"File")+" ready to send"+sizeTxt}[k]||"Ready to send";
- $("chatPreview").innerHTML=`<div class="chat-preview">${thumb}
- <div class="cp-text">${label}<span>Tap send to send it.</span></div>
- <button title="Remove" aria-label="Remove" onclick="clearChatPreview()">✕</button></div>`;
+ const list=pendingChatMedia||[];if(!list.length)return clearChatPreview();
+ if(list.length===1){
+  const m=list[0],k=m.kind;
+  const thumb=k==="video"?`<video src="${m.data}" muted playsinline preload="metadata"></video>`
+   :k==="image"?`<img src="${m.data}" alt="Selected photo">`
+   :`<div style="font-size:34px;width:52px;text-align:center">${k==="voice"?"🎙️":"📄"}</div>`;
+  $("chatPreview").innerHTML=`<div class="chat-preview">${thumb}
+  <div class="cp-text">${esc(pendingLabel(m))} ready to send<span>Tap send to send it.</span></div>
+  <button title="Remove" aria-label="Remove" onclick="clearChatPreview()">✕</button></div>`;
+  return;
+ }
+ const counts={};list.forEach(m=>counts[m.kind]=(counts[m.kind]||0)+1);
+ const parts=[];
+ if(counts.video)parts.push(counts.video+(counts.video>1?" videos":" video"));
+ if(counts.image)parts.push(counts.image+(counts.image>1?" photos":" photo"));
+ if(counts.file)parts.push(counts.file+(counts.file>1?" files":" file"));
+ if(counts.voice)parts.push(counts.voice+" voice");
+ $("chatPreview").innerHTML=`<div class="chat-preview-list">
+ <div class="cp-head">${list.length} selected — ${esc(parts.join(", "))}<span>Tap send to send all.</span>
+ <button class="cp-clear" onclick="clearChatPreview()">Clear</button></div>
+ <div class="cp-strip">${list.map((m,i)=>{
+   const thumb=m.kind==="video"?`<video src="${m.data}" muted playsinline preload="metadata"></video>`
+    :m.kind==="image"?`<img src="${m.data}" alt="Selected photo">`
+    :`<div class="cp-file">${m.kind==="voice"?"🎙️":"📄"}</div>`;
+   return`<div class="cp-item">${thumb}<button class="cp-remove" aria-label="Remove" onclick="removePendingMedia(${i})">✕</button><div class="cp-name">${esc(m.name||pendingLabel(m))}</div></div>`;
+ }).join("")}</div></div>`;
 }
 /* Photo ko chhota karke bhejo taaki Firestore mein ja sake (QR scanner saaf dikhe, isliye size zyada chhota nahi). */
 async function compressChatImage(file){
@@ -1426,27 +1468,34 @@ async function compressChatImage(file){
  return null;
 }
 async function pickChatFile(inp){
- const f=inp.files&&inp.files[0];inp.value="";if(!f)return;
- const isImg=/^image\//.test(f.type||"");
- const isVid=/^video\//.test(f.type||"")||/\.(mp4|mov|mkv|webm|avi|m4v|3gp)$/i.test(f.name||"");
- /* Koi size limit nahi: badi video/file chunks mein jayegi. */
+ const files=Array.from(inp.files||[]);inp.value="";if(!files.length)return;
  const btn=$("chatAttach");if(btn)btn.disabled=true;
- toast(isVid?"Please wait, preparing video...":isImg?"Please wait, preparing photo...":"Please wait, preparing file...");
+ toast(files.length>1?"Please wait, preparing "+files.length+" files...":"Please wait, preparing...");
+ let added=0,failed=0;
  try{
-  if(isImg){
-   const data=await compressChatImage(f);
-   if(!data)return toast("This photo is too large. Please try a smaller photo.");
-   pendingChatMedia={kind:"image",data:data};
-  }else{
-   /* Poori file memory mein mat padho: File object rakho, bhejte waqt
-      slice-slice karke chunks jayenge. Preview ke liye object URL kaafi hai. */
-   pendingChatMedia={kind:isVid?"video":"file",file:f,data:URL.createObjectURL(f),
-    mime:f.type||(isVid?"video/mp4":"application/octet-stream"),name:f.name,size:f.size};
-   if(f.size>50*1024*1024)toast("Large "+(isVid?"video":"file")+" selected ("+fmtFileSize(f.size)+"). Sending will take time — please keep the app open.");
+  for(const f of files){
+   const isImg=/^image\//.test(f.type||"")||/\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(f.name||"");
+   const isVid=/^video\//.test(f.type||"")||/\.(mp4|mov|mkv|webm|avi|m4v|3gp|wmv|flv|mpeg|mpg)$/i.test(f.name||"");
+   /* Koi size limit nahi: badi video/file chunks mein jayegi. */
+   try{
+    if(isImg&&!/\.(heic|heif)$/i.test(f.name||"")){
+     const data=await compressChatImage(f);
+     if(!data){failed++;continue}
+     pendingChatMedia.push({kind:"image",data:data,name:f.name,size:f.size});
+    }else{
+     /* Poori file memory mein mat padho: File object rakho, bhejte waqt
+        slice-slice karke chunks jayenge. Preview ke liye object URL kaafi hai. */
+     pendingChatMedia.push({kind:isVid?"video":"file",file:f,data:URL.createObjectURL(f),
+      mime:f.type||(isVid?"video/mp4":"application/octet-stream"),name:f.name,size:f.size});
+    }
+    added++;
+   }catch(e){failed++}
   }
-  showChatPreview();
- }catch(e){toast("Could not read this. Please try another one.")}
- finally{if(btn)btn.disabled=false}
+  if(added)showChatPreview();
+  if(failed)toast(failed+" file(s) could not be read. Please try again.");
+  const big=pendingChatMedia.filter(m=>m.size>50*1024*1024).length;
+  if(big)toast(big+" large file(s) selected. Sending will take time — please keep the app open.");
+ }finally{if(btn)btn.disabled=false}
 }
 function sendMsg(){
  if(recState){stopRecord(false);return}
@@ -1460,11 +1509,22 @@ function sendMsg(){
   if(t!==cur){sendMsgAction("edit",key,{newText:t});toast("Message edited ✅")}
   return;
  }
- if(!t&&!pendingChatMedia)return;
- if(!pushMsg(chatId,t,pendingChatMedia))return toast("Only clients can start a conversation.");
+ const mediaList=(pendingChatMedia||[]).slice();
+ if(!t&&!mediaList.length)return;
+ if(!mediaList.length){
+  if(!pushMsg(chatId,t,null))return toast("Only clients can start a conversation.");
+ }else{
+  /* Saare photo/video ek-ek karke alag message bankar jayenge,
+     order wahi rahega jis order mein choose kiye the. */
+  for(let i=0;i<mediaList.length;i++){
+   if(!pushMsg(chatId,i===0?t:"",mediaList[i],{demoReply:i===mediaList.length-1}))
+    return toast("Only clients can start a conversation.");
+  }
+  if(mediaList.length>1)toast("Sending "+mediaList.length+" files one by one — please keep the app open.");
+ }
  $("chatText").value="";clearChatPreview();showReplyBar();paintChat();
 }
-function closeChat(){cancelRecord(true);pendingChatMedia=null;pendingReply=null;pendingEdit=null;closeMsgMenu();$("chatRoot").innerHTML="";chatId=null;if(!$("tab-messages").classList.contains("hidden"))renderMessages()}
+function closeChat(){cancelRecord(true);clearChatPreview();pendingReply=null;pendingEdit=null;closeMsgMenu();$("chatRoot").innerHTML="";chatId=null;if(!$("tab-messages").classList.contains("hidden"))renderMessages()}
 
 /* ===== Voice message recording ===== */
 let recState=null;
