@@ -81,6 +81,7 @@ textarea{min-height:86px;resize:vertical}
 .msg-tab .tab-count{display:inline-flex;min-width:21px;height:21px;align-items:center;justify-content:center;border-radius:999px;background:#f43f4e;color:#fff;font-size:12px;padding:0 6px;margin-left:7px;vertical-align:2px}
 .msg-tab.sel .tab-count{background:#111;color:#fff}
 .conv-req{margin-top:9px;color:#fb7185;font-size:13px;font-weight:700;line-height:1.45}
+.conv-req-msg{color:#d4d4d4;margin-top:6px;font-size:14px;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
 .conv-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:11px;width:100%}
 .conv-actions .btn{margin-top:0;padding:10px 8px;font-size:13.5px}
 .chat-order{max-width:560px;width:100%;margin:0 auto;padding:10px 14px 0}
@@ -1174,7 +1175,6 @@ function showTab(t){
 let orderFilter="All";
 let msgTab="primary";/* Messages: Primary | Requests (Instagram jaisa) */
 function setMsgTab(t){msgTab=t==="requests"?"requests":"primary";renderMessages()}
-function openRequestsTab(){msgTab="requests";showTab("messages")}
 /* ===== Hire request + payment-complete niyam =====
    Hire this package par click = request seedha Messages > Requests
    mein jayegi, Home par nahi aur Primary chat mein bhi nahi.
@@ -1276,6 +1276,15 @@ function pendingOrderForThread(tid){return ordersForThread(tid).find(r=>orderSta
 function latestOrderForThread(tid){
  const list=ordersForThread(tid);
  return list.find(r=>!["rejected","cancelled","canceled"].includes(orderStatusKey(r)))||list[0]||null;
+}
+function hireRequestText(order){
+ if(!order)return"";
+ const parts=[`Hi! I would like to hire your "${order.pkg||"Package"}" package for ₹${order.price||0}.`];
+ if(order.included)parts.push(`Package details: ${order.included}.`);
+ if(order.days)parts.push(`Delivery: ${order.days} day${+order.days===1?"":"s"}.`);
+ if(order.revisions!==undefined&&order.revisions!=="")parts.push(`Revisions: ${order.revisions}.`);
+ parts.push("I am ready to start this package. Please accept my request.");
+ return parts.join(" ");
 }
 function editorHasReplied(tid){
  return (chats[tid]||[]).some(m=>m&&m.fromRole==="editor"&&!isHiddenMsg(m)&&m.type!=="callLog");
@@ -1530,12 +1539,7 @@ function renderHome(){
    <div class="stat"><div class="k">ACTIVE ORDERS</div><div class="v">${active}</div></div>
    <div class="stat"><div class="k">COMPLETED</div><div class="v">${done}</div></div>
    <div class="stat"><div class="k">EARNINGS</div><div class="v red">₹${earn}</div></div>`;
-  $("homeBody").innerHTML=`<div class="card">
-   <h2>Hire requests</h2>
-   <p class="sub">New hire requests appear in Messages → Requests, not here. Accept or reply there to start chatting in Primary.</p>
-   <button class="btn" onclick="openRequestsTab()">Open Requests${pending?` (${pending})`:""}</button>
-   <p class="sub" style="margin-top:12px">Completed and Earnings update only after the client sends the payment screenshot, or after both client and editor tap Yes in the payment confirmation that appears 1 minute after delivery.</p>
-  </div>`;
+  $("homeBody").innerHTML="";/* Hire request Home par nahi dikhegi: woh sirf Messages > Requests mein aayegi. */
  }else{
   $("homeSub").textContent="Meet editors here. Their packages are in Explore.";
   $("homeStats").innerHTML=`
@@ -1623,11 +1627,11 @@ function hirePkg(edId,i){
  if(edId===user.uid)return toast("You cannot hire your own package.");
  const e=findEditor(edId);if(!e||e.role!=="editor")return;
  const p=e.packages[i];if(!p)return;
- const req={from:profile.fullName||user.name,clientId:user.uid,clientUsername:profile.username||"",to:e.name,editorId:e.id,pkg:p.name,price:p.price,status:"pending",paymentStatus:"pending",at:Date.now()};
+ const req={from:profile.fullName||user.name,clientId:user.uid,clientUsername:profile.username||"",to:e.name,editorId:e.id,pkg:p.name,price:p.price,included:p.included||"",days:p.days,revisions:p.revisions,status:"pending",paymentStatus:"pending",at:Date.now()};
  requests.unshift(req);saveMyRequests();
  cloudCreateOrder(req).then(id=>{if(id){req.id=id;saveMyRequests()}});
  const tid=ensureClientThread(e,{hireRequest:true});
- if(tid)pushMsg(tid,`Hi! I would like to hire your "${p.name}" package (₹${p.price}). ${p.included}`,null,{hireRequest:true});
+ if(tid)pushMsg(tid,hireRequestText(req),null,{hireRequest:true});
  closeSheet();toast("Request sent ✅ It is in Messages → Requests. Chat will open after the editor accepts or replies.");
 }
 function renderPackages(){
@@ -2025,10 +2029,10 @@ function renderMessages(){
   const pinned=!!prefs.pinned[id];
   const av=isEd?`<div class="avatar">${esc(String(otherName||"C").trim()[0]||"C")}</div>`:avatarHTML(findEditor(m.editorId)||{name:otherName,photo:m.editorPhoto||""});
   const d=new Date(r.lastAt||Date.now()).toLocaleDateString("en-IN",{day:"numeric",month:"short"});
-  const reqLine=r.state!=="primary"&&order?`<div class="conv-req">${r.state==="declined"?"Request declined":isEd?"Hire request":"Request sent — waiting for editor"} • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}</div>`:"";
+  const reqLine=r.state!=="primary"&&order?`<div class="conv-req">${r.state==="declined"?"Request declined":isEd?"Hire request":"Request sent — waiting for editor"} • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}</div><div class="conv-req-msg">${esc(hireRequestText(order))}</div>`:"";
   const actions=r.state==="request"&&isEd?`<div class="conv-actions"><button class="btn" onclick="event.stopPropagation();acceptHireRequest('${id}')">Accept</button><button class="btn danger" onclick="event.stopPropagation();declineHireRequest('${id}')">Decline</button></div>`:"";
   return`<div class="conv" data-tid="${esc(id)}" onclick="openChat('${id}')">${av}
-  <div style="flex:1;min-width:0"><div class="conv-name">${esc(otherName)}</div><div class="presence${on?" online":""}">● ${on?"Online":"Offline"}</div><div class="conv-last"${act?' style="color:#22c55e;font-weight:700"':""}>${esc(lastText||(last&&last.type==="video"?"🎥 Video":last&&last.type==="voice"?"🎙️ Voice message":last&&last.type==="file"?"📄 "+(last.name||"File"):last&&last.image?"📷 Photo":""))}</div>${reqLine}${actions}</div>
+  <div style="flex:1;min-width:0"><div class="conv-name">${esc(otherName)}</div><div class="presence${on?" online":""}">● ${on?"Online":"Offline"}</div>${reqLine?"":`<div class="conv-last"${act?' style="color:#22c55e;font-weight:700"':""}>${esc(lastText||(last&&last.type==="video"?"🎥 Video":last&&last.type==="voice"?"🎙️ Voice message":last&&last.type==="file"?"📄 "+(last.name||"File"):last&&last.image?"📷 Photo":""))}</div>`}${reqLine}${actions}</div>
   <div class="conv-meta"><div class="conv-date">${d}</div>${pinned?'<div class="conv-pin" title="Pinned">📌</div>':""}</div></div>`;
  }).join(""):(msgTab==="requests"
   ?'<div class="empty"><div class="ic">📩</div><h3>No requests</h3><p>Hire requests will appear here.</p></div>'
@@ -2166,8 +2170,8 @@ function refreshChatRequestUI(){
  let html="";
  if(state==="request"){
   html=user.role==="editor"
-   ?`<div class="order-banner"><b>Hire request${order?` • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}`:""}</b><p>Accept this request or reply below. After that, this chat will move to Primary.</p><div class="row2"><button class="btn" onclick="acceptHireRequest('${chatId}')">Accept</button><button class="btn danger" onclick="declineHireRequest('${chatId}')">Decline</button></div></div>`
-   :`<div class="order-banner"><b>Request sent${order?` • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}`:""}</b><p>Waiting for the editor to accept or reply. You can chat here after that.</p></div>`;
+   ?`<div class="order-banner"><b>Hire request${order?` • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}`:""}</b>${order?`<p>${esc(hireRequestText(order))}</p>`:""}<p>Accept this request or reply below. After that, this chat will move to Primary.</p><div class="row2"><button class="btn" onclick="acceptHireRequest('${chatId}')">Accept</button><button class="btn danger" onclick="declineHireRequest('${chatId}')">Decline</button></div></div>`
+   :`<div class="order-banner"><b>Request sent${order?` • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}`:""}</b>${order?`<p>${esc(hireRequestText(order))}</p>`:""}<p>Waiting for the editor to accept or reply. You can chat here after that.</p></div>`;
  }else if(state==="declined"){
   html=`<div class="order-banner"><b>Request declined</b><p>The editor declined this hire request.</p></div>`;
  }else if(order&&i>=0&&!isPaidCompleted(order)&&!["rejected","cancelled","canceled"].includes(orderStatusKey(order))){
