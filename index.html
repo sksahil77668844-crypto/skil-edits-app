@@ -99,6 +99,7 @@ textarea{min-height:86px;resize:vertical}
 .order-banner b{font-size:15px}.order-banner p{color:#a3a3a3;font-size:13px;line-height:1.5;margin-top:4px}
 .order-banner .row2{margin-top:11px}.order-banner .btn{margin-top:0;padding:11px 8px;font-size:13.5px}
 .order-banner .btn.single{width:100%}
+.order-banner .hire-msg{color:#f5f5f5;font-size:14.5px;line-height:1.55;margin-top:8px}
 .chat-input button:disabled,.chat-input input:disabled,.call-btn:disabled{opacity:.38;cursor:not-allowed}
 .pkg{background:#161616;border:1px solid #262626;border-radius:19px;padding:17px;margin-bottom:12px}
 .pkg h3{font-size:18px}
@@ -1380,6 +1381,11 @@ function editorHasReplied(tid){
 function threadRequestState(tid){
  const m=chatMeta[tid]||{};
  if(m.requestState==="accepted")return"primary";
+ /* Decline ke BAAD client ne nayi hire request bheji ho to woh
+    nayi request hai: purani declined state use chhupaye nahi,
+    andar hire message + Accept/Decline phir dikhega. */
+ const pend=pendingOrderForThread(tid);
+ if(pend&&(m.requestState==="declined"||m.requestState==="request")&&(pend.at||0)>=(m.requestUpdatedAt||0))return"request";
  if(m.requestState==="declined")return"declined";
  if(editorHasReplied(tid))return"primary";
  const latest=latestOrderForThread(tid);
@@ -1460,8 +1466,10 @@ function setThreadRequestState(tid,state){
 function acceptHireRequest(tid,opts){
  opts=opts||{};
  if(!user||user.role!=="editor")return false;
- const order=pendingOrderForThread(tid);
- if(order)updateOrderRecord(order,{status:"accepted",acceptedAt:Date.now()});
+ /* Pending ho ya galti se Decline ho gayi ho: andar wale Accept
+    se order accepted hoga aur chat Primary mein jayegi. */
+ const order=pendingOrderForThread(tid)||latestOrderForThread(tid);
+ if(order&&["pending","rejected","cancelled","canceled"].includes(orderStatusKey(order)))updateOrderRecord(order,{status:"accepted",acceptedAt:Date.now(),rejectedAt:0});
  setThreadRequestState(tid,"accepted");
  if(!opts.silent){
   toast("Request accepted ✅ Chat is now in Primary.");
@@ -2308,10 +2316,14 @@ function refreshChatRequestUI(){
  let html="";
  if(state==="request"){
   html=user.role==="editor"
-   ?`<div class="order-banner"><b>Hire request${order?` • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}`:""}</b>${order?`<p>${esc(hireRequestText(order))}</p>`:""}<p>Accept this request or reply below. After that, this chat will move to Primary.</p><div class="row2"><button class="btn" onclick="acceptHireRequest('${chatId}')">Accept</button><button class="btn danger" onclick="declineHireRequest('${chatId}')">Decline</button></div></div>`
-   :`<div class="order-banner"><b>Request sent${order?` • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}`:""}</b>${order?`<p>${esc(hireRequestText(order))}</p>`:""}<p>Waiting for the editor to accept or reply. You can chat here after that.</p></div>`;
+   ?`<div class="order-banner"><b>Hire request${order?` • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}`:""}</b>${order?`<p class="hire-msg">${esc(hireRequestText(order))}</p>`:""}<p>Accept this request or reply below. After that, this chat will move to Primary.</p><div class="row2"><button class="btn" onclick="acceptHireRequest('${chatId}')">Accept</button><button class="btn danger" onclick="declineHireRequest('${chatId}')">Decline</button></div></div>`
+   :`<div class="order-banner"><b>Request sent${order?` • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}`:""}</b>${order?`<p class="hire-msg">${esc(hireRequestText(order))}</p>`:""}<p>Waiting for the editor to accept or reply. You can chat here after that.</p></div>`;
  }else if(state==="declined"){
-  html=`<div class="order-banner"><b>Request declined</b><p>The editor declined this hire request.</p></div>`;
+  /* Decline ke baad bhi andar hire message dikhega, aur editor
+     chahe to yahi se Accept karke chat Primary mein le ja sakta hai. */
+  html=user.role==="editor"
+   ?`<div class="order-banner"><b>Request declined${order?` • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}`:""}</b>${order?`<p class="hire-msg">${esc(hireRequestText(order))}</p>`:""}<p>You declined this hire request. Tap Accept to start this chat.</p><div class="row2"><button class="btn" onclick="acceptHireRequest('${chatId}')">Accept</button><button class="btn danger" onclick="declineHireRequest('${chatId}')">Decline</button></div></div>`
+   :`<div class="order-banner"><b>Request declined${order?` • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}`:""}</b>${order?`<p class="hire-msg">${esc(hireRequestText(order))}</p>`:""}<p>The editor declined this hire request.</p></div>`;
  }else if(order&&i>=0&&!isPaidCompleted(order)&&!["rejected","cancelled","canceled"].includes(orderStatusKey(order))){
   const st=orderStatusKey(order);
   const hint=user.role==="editor"
@@ -2402,8 +2414,25 @@ function openChat(id){
  }
  const e=findEditor(id);
  if(!e||e.role!=="editor"){
-  const order=myOrders().find(r=>threadIdFor(r.clientId,r.editorId)===id&&orderStatusKey(r)==="pending");
-  if(order)return toast(user&&user.role==="editor"?"This hire request is still syncing. Tap Accept in Requests to accept it.":"Request sent. Waiting for the editor to accept or reply.");
+  /* Hire order aa gaya lekin chat meta/message abhi sync nahi hua:
+     request par click karne se chat phir bhi khulegi aur andar
+     hire message + Accept/Decline dikhega. Meta sirf local banta
+     hai; cloud chat doc client ke pehle message se hi banta hai. */
+  const order=latestOrderForThread(id);
+  if(order&&canAccessThread(id)){
+   const st=orderStatusKey(order);
+   chatMeta[id]={clientId:order.clientId,editorId:order.editorId,
+    clientName:order.from||"Client",editorName:order.to||"Video Editor",
+    initiatedByRole:"client",initiatedByUid:order.clientId,
+    requestState:st==="pending"?"request":["rejected","cancelled","canceled"].includes(st)?"declined":"accepted",
+    requestUpdatedAt:order.rejectedAt||order.acceptedAt||order.at||0,createdAt:order.at||Date.now()};
+   store.set("chatMeta",chatMeta);
+   if(!chats[id])chats[id]=[];
+   chatId=id;const m=chatMeta[id];
+   if(user.role==="editor")openChatUI(m.clientName,"",avatarHTML({name:m.clientName,photo:""}));
+   else openChatUI(m.editorName,"",avatarHTML(findEditor(m.editorId)||{name:m.editorName,photo:""}));
+   return;
+  }
   return;
  }
  if(!user||user.role!=="client")return toast("Only clients can start a conversation with an editor.");
