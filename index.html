@@ -139,6 +139,13 @@ textarea{min-height:86px;resize:vertical}
 /* Profile card ke upar halki red light: editor aur client dono par */
 .profile-card{background:radial-gradient(420px 200px at 50% -40px,rgba(244,63,78,.20),transparent 65%),#141414}
 .profile-card.client .p-photo,.profile-card.client .p-empty{box-shadow:0 0 0 3px #141414,0 0 0 5px rgba(244,63,78,.65)}
+/* Sirf Sahil (App Developer) ke account ka unique golden background.
+   Ye class sirf isAppDeveloper(uid) par lagti hai - baaki editors
+   ka background waisa hi rahega, upar halki red light ke saath. */
+.profile-card.dev-golden,.ed-card.dev-golden{background:radial-gradient(460px 230px at 50% -50px,rgba(250,204,21,.34),transparent 68%),radial-gradient(340px 200px at 100% 110%,rgba(245,158,11,.16),transparent 70%),linear-gradient(165deg,#2a1d05 0%,#171106 45%,#100c04 100%);border:1px solid rgba(245,197,66,.75);box-shadow:0 0 0 1px rgba(250,204,21,.18),0 10px 34px rgba(245,158,11,.20),inset 0 1px 0 rgba(253,230,138,.35)}
+.profile-card.dev-golden .p-photo{box-shadow:0 0 0 3px #171106,0 0 0 5px rgba(250,204,21,.85),0 0 26px rgba(245,158,11,.45)}
+.profile-card.dev-golden .p-pencil{border-color:#171106}
+.ed-card.dev-golden .avatar{box-shadow:0 0 0 2px #171106,0 0 0 4px rgba(250,204,21,.8),0 0 18px rgba(245,158,11,.4)}
 .client-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:18px 0 4px}
 .client-stat{background:#1a1a1a;border:1px solid #2b2b2b;border-radius:16px;padding:13px 6px 11px}
 .client-stat .v{font-size:24px;font-weight:900;line-height:1}
@@ -1801,7 +1808,7 @@ function editorCardHTML(e,opts){
  /* Home par sirf editor ka account dikhega, package/price nahi.
     Package poori detail ke saath sirf Explore/Discover mein dikhega. */
  const pkgBlock=opts.home?"":(pkgs.length?`<div class="ed-pkgs">${pkgs.map((pk,i)=>pkgHTML(pk,canContact?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire this package — ₹${pk.price}</button>`:"")).join("")}</div>`:"");
- return`<div class="ed-card">
+ return`<div class="ed-card${isAppDeveloper(e.id)?" dev-golden":""}">
  <div class="ed-top">${avatarHTML(e)}
  <div class="ed-info"><div class="ed-name">${esc(e.name)}</div>
  ${cleanUsername(e.username)?`<div class="ed-cat">@${esc(cleanUsername(e.username))}</div>`:""}
@@ -1846,7 +1853,7 @@ function viewEditor(id){
     band karne ke liye upar X hai. App Developer badge sirf
     Sahil ke account par (devBadgeHTML asli ID se bandha hai). */
  openSheet(`<div class="sheet-head"><h2>Profile</h2><button class="sheet-x" aria-label="Close profile" onclick="closeSheet()">✕</button></div>
- <div class="profile-card" style="margin-top:16px">
+ <div class="profile-card${isAppDeveloper(e.id)?" dev-golden":""}" style="margin-top:16px">
  ${e.photo?`<img class="p-photo" src="${e.photo}" alt="">`:`<div class="avatar" style="width:104px;height:104px;font-size:42px;margin:0 auto">${esc((e.name||"E")[0])}</div>`}
  <div class="p-name" style="margin-top:12px">${esc(e.name)}</div>
  ${cleanUsername(e.username)?`<div class="p-user">@${esc(cleanUsername(e.username))}</div>`:""}
@@ -3852,7 +3859,7 @@ function renderProfile(){
  const cCounts={sent:cOrders.length,accepted:0,completed:0};
  cOrders.forEach(r=>{const b=orderBucket(r);if(b==="accepted")cCounts.accepted++;if(b==="completed")cCounts.completed++});
  const cUser=profile.username?(String(profile.username).startsWith("@")?profile.username:"@"+profile.username):"";
- $("profileBody").innerHTML=`<div class="profile-card${isClient?" client":""}">
+ $("profileBody").innerHTML=`<div class="profile-card${isClient?" client":""}${!isClient&&isAppDeveloper(user.uid)?" dev-golden":""}">
  <label class="p-photo-wrap" for="dpInput" aria-label="Change profile photo">${profile.photo?`<img class="p-photo" src="${profile.photo}" alt="DP">`:'<div class="p-empty"><span class="cam">📷</span><span>No profile photo</span></div>'}
  <span class="p-pencil" aria-hidden="true">✎</span></label>
  <input type="file" id="dpInput" class="dp-file" accept="image/*" onchange="changeDP(this)">
