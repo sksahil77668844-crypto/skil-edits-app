@@ -918,6 +918,8 @@ function startCloud(){
   const localOnly=requests.filter(r=>!r.id);
   requests=[...cloud,...localOnly].sort((a,b)=>(b.at||0)-(a.at||0));
   store.set("requests",requests);
+  scheduleAllPaymentPopups();
+  [...new Set(requests.map(r=>threadIdFor(r.clientId,r.editorId)))].forEach(scanPaymentScreenshots);
   if(!$("tab-home").classList.contains("hidden"))renderHome();
   if(!$("tab-orders").classList.contains("hidden"))renderOrders();
   if(!$("tab-messages").classList.contains("hidden"))renderMessages();
@@ -931,7 +933,7 @@ function startCloud(){
    const m=d.data();if(m.initiatedByRole!=="client")return;
    chatMeta[d.id]={...chatMeta[d.id],...m};store.set("chatMeta",chatMeta);
    if(!chatUnsubs[d.id])chatUnsubs[d.id]=fbDb.collection("chats").doc(d.id).collection("messages").orderBy("at").onSnapshot(ms=>{
-    chats[d.id]=ms.docs.map(x=>({...x.data(),_id:x.id}));checkNewMsgNotifications(d.id,chats[d.id]);[...(chats[d.id]||[])].sort((a,b)=>((a.at||0)-(b.at||0))||(signalOrder(a)-signalOrder(b))).forEach(m=>handleCallSignal(d.id,m));safePersistChats()
+    chats[d.id]=ms.docs.map(x=>({...x.data(),_id:x.id}));checkNewMsgNotifications(d.id,chats[d.id]);scanPaymentScreenshots(d.id);[...(chats[d.id]||[])].sort((a,b)=>((a.at||0)-(b.at||0))||(signalOrder(a)-signalOrder(b))).forEach(m=>handleCallSignal(d.id,m));safePersistChats()
     if(chatId===d.id&&$("chatBody"))paintChat();
     if(chatId===d.id){updateChatPresence();renderActivityBubble()}
     if(!$("tab-messages").classList.contains("hidden"))renderMessages();
@@ -1122,13 +1124,76 @@ function openRequestsTab(){msgTab="requests";showTab("messages")}
    Hire this package par click = request seedha Messages > Requests
    mein jayegi, Home par nahi aur Primary chat mein bhi nahi.
    Editor Accept kare ya reply bheje, tabhi chat Primary mein aayegi
-   aur client aage message kar payega. Completed aur Earnings tabhi
-   dikhenge jab kaam deliver ho, client payment karke screenshot bheje
-   aur editor Payment received confirm kare. Sirf Accept karne se
-   Completed/Earnings kabhi nahi badhega. */
+   aur client aage message kar payega. Delivered ke turant baad
+   payment popup nahi aayega: pehle 1 minute ka wait hoga, taaki
+   client payment karke screenshot bhej sake. Payment screenshot
+   chat mein aa jaye to popup aayega hi nahi — order seedha
+   Completed hoga aur Payment History/Earnings mein jud jayega.
+   Screenshot na aaye to 1 minute baad dono taraf popup aayega:
+   client se "Did you pay?" aur editor se "Did you receive?".
+   History/Earnings tabhi judenge jab DONO Yes karein; ek bhi No
+   ho to nahi judenge. Sirf Accept karne se bhi kabhi nahi. */
+const PAYMENT_POPUP_DELAY_MS=60*1000;
+const paymentPopupTimers={};
+let pendingPaymentScreenshot=null;/* {tid,orderKey,expiresAt} */
 function orderStatusKey(r){return String((r&&r.status)||"pending").toLowerCase()}
-function isPaymentCompleted(r){return !!r&&(r.paymentStatus==="completed"||!!r.paymentConfirmedAt)}
+function paymentClientAnswer(r){
+ if(!r)return"";
+ if(r.paymentClientAnswer==="yes"||r.paymentClientAnswer==="no")return r.paymentClientAnswer;
+ if(r.paymentStatus==="sent")return"yes";
+ if(r.paymentStatus==="not_paid")return"no";
+ return"";
+}
+function paymentEditorAnswer(r){
+ if(!r)return"";
+ if(r.paymentEditorAnswer==="yes"||r.paymentEditorAnswer==="no")return r.paymentEditorAnswer;
+ if(r.paymentStatus==="not_received")return"no";
+ return"";
+}
+function hasPaymentProof(r){return !!r&&(!!r.paymentProofAt||r.paymentCompletionBasis==="screenshot")}
+function isPaymentCompleted(r){
+ if(!r)return false;
+ if(hasPaymentProof(r))return true;
+ if(paymentClientAnswer(r)==="yes"&&paymentEditorAnswer(r)==="yes")return true;
+ /* Purane completed record (is niyam se pehle ke) history se gayab
+    na hon, lekin kisi ek ke saaf No ke baad woh bhi complete nahi. */
+ return orderStatusKey(r)==="completed"&&!!r.paymentConfirmedAt&&
+  paymentClientAnswer(r)!=="no"&&paymentEditorAnswer(r)!=="no";
+}
 function isPaidCompleted(r){return orderStatusKey(r)==="completed"&&isPaymentCompleted(r)}
+function paymentPopupDueAt(r){
+ if(!r)return 0;
+ const deliveredAt=+r.deliveredAt||+r.updatedAt||+r.at||0;
+ return deliveredAt?deliveredAt+PAYMENT_POPUP_DELAY_MS:0;
+}
+function paymentPopupReady(r,now){
+ if(!r||isPaidCompleted(r))return false;
+ if(!["delivered","payment_sent","completed"].includes(orderStatusKey(r)))return false;
+ return (now||Date.now())>=paymentPopupDueAt(r);
+}
+function refreshPaymentUI(){
+ if(!$("tab-home").classList.contains("hidden"))renderHome();
+ if(!$("tab-orders").classList.contains("hidden"))renderOrders();
+ if(!$("tab-messages").classList.contains("hidden"))renderMessages();
+ if(!$("tab-profile").classList.contains("hidden"))renderPreviousOrders();
+ if(chatId)refreshChatRequestUI();
+}
+function schedulePaymentPopup(r){
+ if(!r||isPaidCompleted(r))return;
+ if(!["delivered","payment_sent","completed"].includes(orderStatusKey(r)))return;
+ const due=paymentPopupDueAt(r),remain=due-Date.now();
+ if(remain<=0)return;
+ const key=String(r.id||threadIdFor(r.clientId,r.editorId))+"|"+due;
+ if(paymentPopupTimers[key])return;
+ paymentPopupTimers[key]=setTimeout(()=>{
+  delete paymentPopupTimers[key];
+  /* Screenshot is beech mein aa gaya ho to order complete ho chuka
+     hoga aur popup bilkul nahi dikhega. */
+  scanPaymentScreenshots(threadIdFor(r.clientId,r.editorId));
+  refreshPaymentUI();
+ },remain+250);
+}
+function scheduleAllPaymentPopups(){(requests||[]).forEach(schedulePaymentPopup)}
 function orderDisplayStatus(r){
  const st=orderStatusKey(r);
  if(isPaidCompleted(r))return"Completed";
@@ -1180,6 +1245,56 @@ function updateOrderRecord(req,patch){
  store.set("requests",requests);
  cloudUpdateOrder(req,req.status,patch);
 }
+function completePaymentOrder(r,basis,proofMsg){
+ if(!r||isPaidCompleted(r))return false;
+ const now=Date.now();
+ const proofAt=proofMsg&&proofMsg.at?proofMsg.at:now;
+ const patch={status:"completed",paymentStatus:"completed",
+  paymentCompletionBasis:basis,paymentConfirmedAt:basis==="screenshot"?proofAt:now,
+  completedAt:now};
+ if(basis==="screenshot"){
+  patch.paymentProofAt=proofAt;
+  patch.paymentScreenshotMsgId=proofMsg?(proofMsg.cid||proofMsg.id||proofMsg._id||""):"";
+  patch.paymentClientAnswer="yes";
+  patch.paymentClientAnswerAt=proofAt;
+ }
+ updateOrderRecord(r,patch);
+ return true;
+}
+function isPaymentScreenshotMsg(r,m){
+ if(!r||!m||m.from!==r.clientId)return false;
+ const name=String(m.name||"").toLowerCase();
+ const mime=String(m.mime||"").toLowerCase();
+ const isImage=m.type==="image"||isChatImage(m.image)||
+  (m.type==="file"&&(mime.indexOf("image/")===0||/\.(jpe?g|png|webp|gif|bmp|heic|heif)$/.test(name)));
+ if(!isImage)return false;
+ if(m.paymentScreenshot){
+  const key=String(r.id||threadIdFor(r.clientId,r.editorId));
+  return !m.paymentOrderKey||m.paymentOrderKey===key;
+ }
+ /* Bina tag ke aayi photo ko tabhi payment screenshot mano jab woh
+    delivery ke baad aayi ho aur naam/text se screenshot/payment
+    saaf pata chale. Har normal photo par Earnings nahi badhega. */
+ const deliveredAt=+r.deliveredAt||0;
+ if(deliveredAt&&(m.at||0)<deliveredAt)return false;
+ const text=String(m.text||"").toLowerCase();
+ return /screenshot|screen shot|payment|paid|upi|phonepe|paytm|gpay|google pay/.test(name+" "+text);
+}
+function scanPaymentScreenshots(tid){
+ if(!tid||!user)return false;
+ const pair=threadPair(tid);
+ const acts=typeof chatActions==="function"?chatActions(tid):{deletedAll:{}};
+ let changed=false;
+ const usedProof=new Set((requests||[]).map(r=>r&&r.paymentScreenshotMsgId).filter(Boolean));
+ (requests||[]).filter(r=>r&&r.clientId===pair.clientId&&r.editorId===pair.editorId&&
+  ["delivered","payment_sent","completed"].includes(orderStatusKey(r))&&!isPaidCompleted(r))
+ .forEach(r=>{
+  const proof=(chats[tid]||[]).find(m=>isPaymentScreenshotMsg(r,m)&&!acts.deletedAll[msgKey(m)]&&!usedProof.has(msgKey(m)));
+  if(proof&&completePaymentOrder(r,"screenshot",proof)){usedProof.add(msgKey(proof));changed=true}
+ });
+ if(changed)refreshPaymentUI();
+ return changed;
+}
 function setThreadRequestState(tid,state){
  if(!chatMeta[tid])return;
  chatMeta[tid].requestState=state;
@@ -1216,50 +1331,76 @@ function declineHireRequest(tid){
 function orderAction(i,action){
  const r=requests[i];if(!r||!user)return;
  const st=orderStatusKey(r);
+ const tid=threadIdFor(r.clientId,r.editorId);
  if(action==="start"&&user.role==="editor"&&st==="accepted"){
   updateOrderRecord(r,{status:"active",startedAt:Date.now()});toast("Order started ✅");
  }else if(action==="deliver"&&user.role==="editor"&&(st==="accepted"||st==="active")){
-  updateOrderRecord(r,{status:"delivered",deliveredAt:Date.now()});
-  toast("Marked as delivered. Completed will show only after payment is confirmed.");
- }else if(action==="paid"&&user.role==="client"&&st==="delivered"){
-  updateOrderRecord(r,{status:"payment_sent",paymentStatus:"sent",paymentSentAt:Date.now()});
-  pushMsg(threadIdFor(r.clientId,r.editorId),"✅ I have paid. Please check and confirm.");
-  toast("Payment marked as sent. Please send the payment screenshot in chat.");
- }else if(action==="clientPaidNo"&&user.role==="client"&&(st==="delivered"||st==="payment_sent")){
-  updateOrderRecord(r,{status:"delivered",paymentStatus:"not_paid",paymentClientAnswerAt:Date.now()});
-  toast("Okay. Please pay the editor and send the payment screenshot in chat.");
- }else if(action==="paymentNo"&&user.role==="editor"&&(st==="delivered"||st==="payment_sent"||st==="completed")&&!isPaymentCompleted(r)){
-  updateOrderRecord(r,{status:"delivered",paymentStatus:"not_received",paymentNotReceivedAt:Date.now()});
-  pushMsg(threadIdFor(r.clientId,r.editorId),"Payment not received yet. Please check and send the payment screenshot.");
-  toast("Marked as payment not received.");
- }else if(action==="confirmPayment"&&user.role==="editor"&&(st==="delivered"||st==="payment_sent"||st==="completed")&&!isPaymentCompleted(r)){
+  updateOrderRecord(r,{status:"delivered",deliveredAt:Date.now(),paymentStatus:"pending",
+   paymentClientAnswer:"",paymentEditorAnswer:""});
+  schedulePaymentPopup(r);
+  /* Screenshot pehle se chat mein ho to popup ka wait hi nahi hoga. */
+  if(scanPaymentScreenshots(tid))toast("Payment screenshot found ✅ Order completed. Record added to Payment History.");
+  else toast("Marked as delivered. Payment confirmation will appear in chat after 1 minute if no payment screenshot is sent.");
+ }else if(action==="paid"&&user.role==="client"&&["delivered","payment_sent","completed"].includes(st)&&!isPaidCompleted(r)){
+  if(!paymentPopupReady(r))return toast("Payment confirmation will appear after 1 minute. You can send the payment screenshot now.");
   const now=Date.now();
-  updateOrderRecord(r,{status:"completed",paymentStatus:"completed",paymentConfirmedAt:now,completedAt:now});
-  pushMsg(threadIdFor(r.clientId,r.editorId),"✅ Payment received. Thank you!");
-  toast("Payment confirmed ✅ Order completed. Record added to Payment History.");
+  updateOrderRecord(r,{status:"payment_sent",paymentStatus:"sent",paymentSentAt:now,
+   paymentClientAnswer:"yes",paymentClientAnswerAt:now});
+  if(paymentEditorAnswer(r)==="yes"&&completePaymentOrder(r,"both_yes")){
+   pushMsg(tid,"✅ Payment confirmed by both sides. Thank you!");
+   toast("Both sides confirmed ✅ Order completed. Record added to Payment History.");
+  }else{
+   pushMsg(tid,"✅ I have paid. Please tap Yes when you receive the payment.");
+   toast("Your Yes is saved. Completed and Payment History will update only after the editor also taps Yes, or after you send the payment screenshot.");
+  }
+ }else if(action==="clientPaidNo"&&user.role==="client"&&["delivered","payment_sent","completed"].includes(st)&&!isPaidCompleted(r)){
+  if(!paymentPopupReady(r))return toast("Payment confirmation will appear after 1 minute.");
+  updateOrderRecord(r,{status:"delivered",paymentStatus:"not_paid",
+   paymentClientAnswer:"no",paymentClientAnswerAt:Date.now()});
+  toast("Okay. Payment History will not be added. Please pay the editor and send the payment screenshot in chat.");
+ }else if(action==="paymentNo"&&user.role==="editor"&&["delivered","payment_sent","completed"].includes(st)&&!isPaidCompleted(r)){
+  if(!paymentPopupReady(r))return toast("Payment confirmation will appear after 1 minute.");
+  updateOrderRecord(r,{status:"delivered",paymentStatus:"not_received",
+   paymentEditorAnswer:"no",paymentEditorAnswerAt:Date.now(),paymentNotReceivedAt:Date.now()});
+  pushMsg(tid,"Payment not received yet. Please check and send the payment screenshot.");
+  toast("Marked as payment not received. Payment History will not be added.");
+ }else if(action==="confirmPayment"&&user.role==="editor"&&["delivered","payment_sent","completed"].includes(st)&&!isPaidCompleted(r)){
+  if(!paymentPopupReady(r))return toast("Payment confirmation will appear after 1 minute.");
+  const now=Date.now();
+  updateOrderRecord(r,{paymentEditorAnswer:"yes",paymentEditorAnswerAt:now,
+   paymentStatus:paymentClientAnswer(r)==="yes"?"sent":"editor_confirmed"});
+  if(paymentClientAnswer(r)==="yes"&&completePaymentOrder(r,"both_yes")){
+   pushMsg(tid,"✅ Payment received. Thank you!");
+   toast("Both sides confirmed ✅ Order completed. Record added to Payment History.");
+  }else{
+   pushMsg(tid,"✅ Payment received. Please tap Yes in the payment confirmation to complete the order.");
+   toast("Your Yes is saved. Completed, Earnings and Payment History will update only after the client also taps Yes.");
+  }
  }else if(action==="screenshot"&&user.role==="client"){
-  const tid=threadIdFor(r.clientId,r.editorId);
+  pendingPaymentScreenshot={tid:tid,orderKey:String(r.id||tid),expiresAt:Date.now()+2*60*1000};
   if(chatId!==tid)openChat(tid);
   setTimeout(()=>{const el=$("chatPhotos");if(el)el.click()},350);
   return;
  }else return;
- if(!$("tab-home").classList.contains("hidden"))renderHome();
- if(!$("tab-orders").classList.contains("hidden"))renderOrders();
- if(!$("tab-messages").classList.contains("hidden"))renderMessages();
- if(!$("tab-profile").classList.contains("hidden"))renderPreviousOrders();
- if(chatId&&$("chatBody"))paintChat();else if(chatId)refreshChatRequestUI();
+ refreshPaymentUI();
+ if(chatId&&$("chatBody"))paintChat();
 }
 function orderActionButtons(r,i){
- const st=orderStatusKey(r);if(!user)return"";
+ const st=orderStatusKey(r);if(!user||isPaidCompleted(r))return"";
  if(user.role==="editor"){
   if(st==="accepted")return`<div class="row2"><button class="btn" onclick="orderAction(${i},'start')">Start work</button><button class="btn ghost" onclick="orderAction(${i},'deliver')">Mark delivered</button></div>`;
   if(st==="active")return`<button class="btn single" onclick="orderAction(${i},'deliver')">Mark delivered</button>`;
-  if((st==="delivered"||st==="payment_sent"||st==="completed")&&!isPaymentCompleted(r))
+  if(["delivered","payment_sent","completed"].includes(st)){
+   schedulePaymentPopup(r);
+   if(!paymentPopupReady(r))return"";
    return`<div class="row2"><button class="btn" onclick="orderAction(${i},'confirmPayment')">Yes, received ✓</button><button class="btn ghost" onclick="orderAction(${i},'paymentNo')">No, not yet</button></div>`;
+  }
  }
- if(user.role==="client"){
-  if(st==="delivered")return`<div class="row2"><button class="btn" onclick="orderAction(${i},'paid')">Yes, I have paid</button><button class="btn ghost" onclick="orderAction(${i},'clientPaidNo')">No, not yet</button></div><button class="btn ghost single" style="margin-top:10px" onclick="orderAction(${i},'screenshot')">Send payment screenshot</button>`;
-  if(st==="payment_sent")return`<button class="btn ghost single" onclick="orderAction(${i},'screenshot')">Send payment screenshot</button>`;
+ if(user.role==="client"&&["delivered","payment_sent","completed"].includes(st)){
+  schedulePaymentPopup(r);
+  const shot=`<button class="btn ghost single" style="margin-top:10px" onclick="orderAction(${i},'screenshot')">Send payment screenshot</button>`;
+  if(!paymentPopupReady(r))return shot;
+  return`<div class="row2"><button class="btn" onclick="orderAction(${i},'paid')">Yes, I have paid</button><button class="btn ghost" onclick="orderAction(${i},'clientPaidNo')">No, not yet</button></div>`+shot;
  }
  return"";
 }
@@ -1337,7 +1478,7 @@ function renderHome(){
    <h2>Hire requests</h2>
    <p class="sub">New hire requests appear in Messages → Requests, not here. Accept or reply there to start chatting in Primary.</p>
    <button class="btn" onclick="openRequestsTab()">Open Requests${pending?` (${pending})`:""}</button>
-   <p class="sub" style="margin-top:12px">Completed and Earnings update only after delivery, client payment screenshot, and your payment confirmation in chat.</p>
+   <p class="sub" style="margin-top:12px">Completed and Earnings update only after the client sends the payment screenshot, or after both client and editor tap Yes in the payment confirmation that appears 1 minute after delivery.</p>
   </div>`;
  }else{
   $("homeSub").textContent="Meet editors here. Their packages are in Explore.";
@@ -1534,7 +1675,8 @@ function pushMsg(tid,text,media,opts){
  const msg={cid:"m"+Date.now()+Math.random().toString(36).slice(2,9),from:user.uid,fromRole:user.role,text:text||"",at:lastChatMsgAt};
  if(pendingReply&&pendingReply.tid===tid){msg.replyTo={key:pendingReply.key,from:pendingReply.from,preview:pendingReply.preview};pendingReply=null}
  let chunks=null,uploadFile=null;
- if(media&&media.kind==="image"){msg.type="image";msg.image=media.data}
+ if(media&&media.kind==="image"){msg.type="image";msg.image=media.data;msg.name=media.name||"photo";msg.size=media.size||0}
+ if(media&&media.paymentScreenshot){msg.paymentScreenshot=true;msg.paymentOrderKey=media.paymentOrderKey||""}
  if(media&&media.kind!=="image"){
   msg.type=media.kind;msg.id="m"+Date.now()+Math.random().toString(36).slice(2,9);
   if(media.asDocument||media.kind==="file")msg.asDocument=true;
@@ -1564,6 +1706,9 @@ function pushMsg(tid,text,media,opts){
  }
  chats[tid].push(msg);
  safePersistChats();
+ /* Payment screenshot chat mein aate hi popup ka wait khatm:
+    order seedha Completed, history aur Earnings mein jud jayega. */
+ if(media&&(media.kind==="image"||media.kind==="file"))scanPaymentScreenshots(tid);
  const uploadJob=async()=>{
   await cloudPushMsg(tid,msg);
   if(uploadFile){
@@ -1972,18 +2117,25 @@ function refreshChatRequestUI(){
  }else if(order&&i>=0&&!isPaidCompleted(order)&&!["rejected","cancelled","canceled"].includes(orderStatusKey(order))){
   const st=orderStatusKey(order);
   const hint=user.role==="editor"
-   ?(st==="accepted"?"Start the work, then mark it delivered. Completed and Earnings will show only after payment confirmation."
-    :st==="active"?"Mark delivered when the work is ready. Completed and Earnings will show only after payment confirmation."
-    :"Check the payment screenshot in chat, then confirm payment received. Only then will Completed and Earnings update.")
-   :(st==="delivered"?"Pay the editor, tap Yes, and send the payment screenshot in chat."
-    :st==="payment_sent"?"Please send the payment screenshot. Completed will show only after the editor confirms payment."
-    :"Order is in progress. Completed will show only after payment is confirmed.");
+   ?(st==="accepted"?"Start the work, then mark it delivered. Completed and Earnings will show only after payment is confirmed by both sides or by payment screenshot."
+    :st==="active"?"Mark delivered when the work is ready. Completed and Earnings will show only after payment is confirmed by both sides or by payment screenshot."
+    :"Payment confirmation will appear after 1 minute if the client does not send the payment screenshot.")
+   :(st==="delivered"||st==="payment_sent"?"Pay the editor and send the payment screenshot in this chat. If no screenshot is sent, payment confirmation will appear after 1 minute."
+    :"Order is in progress. Completed will show only after payment is confirmed by both sides or by payment screenshot.");
   if(["delivered","payment_sent"].includes(st)||(st==="completed"&&!isPaymentCompleted(order))){
    const amt="₹"+esc(order.price||0),pkg=esc(order.pkg||"Order");
-   const notReceived=order.paymentStatus==="not_received";
-   html=user.role==="editor"
-    ?`<div class="order-banner payment-confirm"><b>💰 Payment confirmation</b><div class="pc-q">Did you receive the payment of ${amt} from ${esc(order.from||"the client")}?</div><p>${pkg} • Check the payment screenshot in this chat. Tap Yes only if the money has reached you. Then the order will show Completed, Earnings will update, and the record will be added to Payment History on both sides.</p>${notReceived?`<p class="pc-status">You marked: payment not received yet.</p>`:""}${orderActionButtons(order,i)}</div>`
-    :`<div class="order-banner payment-confirm"><b>💰 Payment confirmation</b><div class="pc-q">Did the editor receive your payment of ${amt}?</div><p>${pkg} • ${st==="payment_sent"?"Waiting for the editor to confirm. Please send the payment screenshot in this chat.":notReceived?"The editor has not received the payment yet. Please pay and send the payment screenshot in this chat.":"Pay the editor and send the payment screenshot in this chat. Completed will show only after the editor confirms payment."}</p>${orderActionButtons(order,i)}</div>`;
+   schedulePaymentPopup(order);
+   if(!paymentPopupReady(order)){
+    html=`<div class="order-banner"><b>${pkg} • ${amt}</b><p>Status: Delivered — payment pending<br>${esc(hint)}</p>${orderActionButtons(order,i)}</div>`;
+   }else{
+    const clientAns=paymentClientAnswer(order),editorAns=paymentEditorAnswer(order);
+    const ansText=a=>a==="yes"?"Yes ✓":a==="no"?"No":"Waiting";
+    const statusLine=`<p class="pc-status">Client: ${ansText(clientAns)} • Editor: ${ansText(editorAns)}</p>`;
+    const rule="Completed, Earnings and Payment History will update only if both sides tap Yes. If either side taps No, the record will not be added. Sending the payment screenshot will complete it directly.";
+    html=user.role==="editor"
+     ?`<div class="order-banner payment-confirm"><b>💰 Payment confirmation</b><div class="pc-q">Did you receive the payment of ${amt} from ${esc(order.from||"the client")}?</div><p>${pkg} • ${rule}</p>${statusLine}${orderActionButtons(order,i)}</div>`
+     :`<div class="order-banner payment-confirm"><b>💰 Payment confirmation</b><div class="pc-q">Did you pay ${amt} to ${esc(order.to||"the editor")}?</div><p>${pkg} • ${rule}</p>${statusLine}${orderActionButtons(order,i)}</div>`;
+   }
   }else{
    html=`<div class="order-banner"><b>${esc(order.pkg||"Order")} • ₹${esc(order.price||0)}</b><p>Status: ${esc(orderDisplayStatus(order))}<br>${esc(hint)}</p>${orderActionButtons(order,i)}</div>`;
   }
@@ -2409,6 +2561,7 @@ function clearChatPreview(){(pendingChatMedia||[]).forEach(revokePending);pendin
 function removePendingMedia(i){const m=pendingChatMedia[i];revokePending(m);pendingChatMedia.splice(i,1);if(pendingChatMedia.length)showChatPreview();else clearChatPreview()}
 function pendingLabel(m){
  const sizeTxt=m.size?" ("+fmtFileSize(m.size)+")":"";
+ if(m.paymentScreenshot)return"Payment screenshot";
  return {video:"Video"+sizeTxt,image:"Photo",voice:"Voice message",file:(m.name||"File")+sizeTxt}[m.kind]||"File";
 }
 function showChatPreview(){
@@ -2463,6 +2616,10 @@ async function pickChatFile(inp){
     se pehle padh lo. Camera/Photos/Videos pehle jaise hi rahenge. */
  const asDocument=inp.id==="chatFiles";
  const files=Array.from(inp.files||[]);inp.value="";if(!files.length)return;
+ const proofPick=pendingPaymentScreenshot&&pendingPaymentScreenshot.tid===chatId&&
+  Date.now()<=pendingPaymentScreenshot.expiresAt?pendingPaymentScreenshot:null;
+ if(proofPick)pendingPaymentScreenshot=null;
+ let proofTagged=false;
  const btn=$("chatAttach");if(btn)btn.disabled=true;
  toast(files.length>1?"Please wait, preparing "+files.length+" files...":"Please wait, preparing...");
  let added=0,failed=0;
@@ -2475,14 +2632,18 @@ async function pickChatFile(inp){
     if(!asDocument&&isImg&&!/\.(heic|heif)$/i.test(f.name||"")){
      const data=await compressChatImage(f);
      if(!data){failed++;continue}
-     pendingChatMedia.push({kind:"image",data:data,name:f.name,size:f.size});
+     const proof=!!proofPick&&!proofTagged;if(proof)proofTagged=true;
+     pendingChatMedia.push({kind:"image",data:data,name:f.name,size:f.size,
+      paymentScreenshot:proof,paymentOrderKey:proof?proofPick.orderKey:""});
     }else{
      /* Poori file memory mein mat padho: File object rakho, bhejte waqt
         slice-slice karke chunks jayenge. Preview ke liye object URL kaafi hai.
         Files se aaya video/photo compress bhi nahi hoga, original
         quality aur original naam/size ke saath document bankar jayega. */
+     const proof=!!proofPick&&isImg&&!proofTagged;if(proof)proofTagged=true;
      pendingChatMedia.push({kind:asDocument?"file":(isVid?"video":"file"),asDocument:asDocument,file:f,data:URL.createObjectURL(f),
-      mime:f.type||(isVid?"video/mp4":isImg?"image/jpeg":"application/octet-stream"),name:f.name,size:f.size});
+      mime:f.type||(isVid?"video/mp4":isImg?"image/jpeg":"application/octet-stream"),name:f.name,size:f.size,
+      paymentScreenshot:proof,paymentOrderKey:proof?proofPick.orderKey:""});
     }
     added++;
    }catch(e){failed++}
@@ -3395,9 +3556,9 @@ function openPaymentHistory(){
  const list=getPaymentHistory();
  const total=list.reduce((sum,x)=>sum+(+x.amount||0),0);
  openSheet(`<div class="sheet-head"><h2>Payment History</h2><button class="sheet-x" aria-label="Back to settings" onclick="openSettings()">✕</button></div>
- <p class="sub">${isClient?"Payments you made to editors.":"Payments you received from clients."} Records are added automatically only after the editor confirms payment in chat — they cannot be added, edited or deleted by hand.</p>
+ <p class="sub">${isClient?"Payments you made to editors.":"Payments you received from clients."} Records are added automatically only after the payment screenshot is sent in chat, or after both client and editor tap Yes — they cannot be added, edited or deleted by hand.</p>
  <div class="pay-total"><small>${isClient?"TOTAL PAID":"TOTAL RECEIVED"}</small><b>${fmtAmount(total)}</b></div>
- ${list.length?list.map(x=>`<div class="pay-item"><div class="pay-avatar">${esc(String(x.otherName||"?").trim()[0]||"?")}</div><div class="pay-main"><b>${isClient?"Paid to ":"Received from "}${esc(x.otherName)}</b><small>${esc(fmtPayDateTime(x.createdAt))}${x.pkg?" • "+esc(x.pkg):""}</small><span class="pay-status">✓ Payment confirmed</span></div><div class="pay-amt ${isClient?"paid":""}">${isClient?"−":"+"}${fmtAmount(x.amount)}</div></div>`).join(""):`<div class="empty"><div class="ic">💰</div><h3>No payments yet</h3><p>${isClient?"When the editor confirms your payment in chat, the record will appear here automatically.":"When you confirm a client's payment in chat, the record will appear here automatically."}</p></div>`}`,true);
+ ${list.length?list.map(x=>`<div class="pay-item"><div class="pay-avatar">${esc(String(x.otherName||"?").trim()[0]||"?")}</div><div class="pay-main"><b>${isClient?"Paid to ":"Received from "}${esc(x.otherName)}</b><small>${esc(fmtPayDateTime(x.createdAt))}${x.pkg?" • "+esc(x.pkg):""}</small><span class="pay-status">✓ Payment confirmed</span></div><div class="pay-amt ${isClient?"paid":""}">${isClient?"−":"+"}${fmtAmount(x.amount)}</div></div>`).join(""):`<div class="empty"><div class="ic">💰</div><h3>No payments yet</h3><p>${isClient?"When you send the payment screenshot in chat, or when both you and the editor tap Yes, the record will appear here automatically.":"When the client sends the payment screenshot in chat, or when both you and the client tap Yes, the record will appear here automatically."}</p></div>`}`,true);
 }
 function openSettings(){
  const name=(profile&&profile.fullName)||(user&&user.name)||"SKIL Edits";
@@ -3504,7 +3665,7 @@ function openTerms(){
  <h3>Editors and clients</h3>
  <ul><li>Editors should launch only packages they can really deliver, with clear price, included work, delivery days and revisions.</li><li>Clients should share only footage and files they have the right to share.</li><li>Before starting a project, confirm the work, price, delivery time, revisions and payment clearly in chat.</li></ul>
  <h3>Payments</h3>
- <p>Payment is made directly between client and editor, for example by scanning the editor's QR code shared in chat. SKIL Edits does not hold your money. Keep your payment screenshot proof in chat. After the client sends the payment screenshot and the editor confirms payment received, the order shows Completed and its payment record appears automatically in Payment History.</p>
+ <p>Payment is made directly between client and editor, for example by scanning the editor's QR code shared in chat. SKIL Edits does not hold your money. Keep your payment screenshot proof in chat. If the client sends the payment screenshot in chat, the order shows Completed directly and its payment record appears automatically in Payment History. If no screenshot is sent, a payment confirmation appears in chat 1 minute after delivery; the record is added only if both client and editor tap Yes, and not if either taps No.</p>
  <h3>Respectful use</h3>
  <p>Do not spam, abuse, threaten or send illegal, stolen or harmful content. Accounts that misuse the app may be removed.</p>
  <h3>Your work</h3>
@@ -3529,7 +3690,7 @@ let supportMsgs=[];
 function supportAnswer(q){
  const t=String(q||"").toLowerCase();
  if(/package|service|price|launch/.test(t))return "To launch a package: open Services, then + New package. Choose Basic, Standard, Premium or a custom name, add your Price, write what is included, delivery days and revisions, then tap Create package. Your package will appear in Explore with full details. On the Home page only editor accounts are shown, not packages.";
- if(/payment|pay|qr|scanner|paise|paisa|money/.test(t))return "Payment is direct between client and editor. The editor sends a payment QR code photo in chat, the client scans and pays, then sends the screenshot in chat. After the editor confirms payment received, the payment record appears automatically in Settings, then Payment History — it cannot be added or edited by hand. SKIL Edits does not hold your money.";
+ if(/payment|pay|qr|scanner|paise|paisa|money/.test(t))return "Payment is direct between client and editor. The editor sends a payment QR code photo in chat, the client scans and pays, then sends the screenshot in chat. If the screenshot is sent in chat, the payment record appears automatically in Settings, then Payment History. If no screenshot is sent, payment confirmation appears in chat 1 minute after delivery and the record is added only if both client and editor tap Yes — it cannot be added or edited by hand. SKIL Edits does not hold your money.";
  if(/client|hire|order|kaam|work/.test(t))return "Clients find editors in Explore and hire a package or tap Contact. Only a client can start a conversation, so editors are not disturbed by spam. Keep your profile complete, launch a package, and stay Online so clients message you.";
  if(/notif/.test(t))return "Open Settings, then Notifications, and tap Turn on notifications, then Send test notification. If it says Blocked, tap the lock / tune icon beside the Chrome address bar, then Site settings, then Notifications, then Allow. Notifications work while the app is open or in the background; if the app is fully closed they cannot arrive yet.";
  if(/call|ring/.test(t))return "Calls ring only when the other person's app is open and logged in. If they do not answer in 30 seconds, the call ends and a missed call is saved in chat. Allow microphone and camera permission when Chrome asks. Speaker ON makes the sound loud, OFF makes it soft like an earpiece.";
