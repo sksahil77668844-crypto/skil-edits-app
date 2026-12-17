@@ -3012,7 +3012,7 @@ function previousOrderStatus(status){
 }
 function renderPreviousOrders(){
  const box=$("previousOrders");if(!box||!user)return;
- const list=[...(requests||[])].sort((a,b)=>(b.at||0)-(a.at||0));
+ const list=[...(requests||[])].filter(r=>previousOrderStatus(r.status).key==="completed").sort((a,b)=>(b.at||0)-(a.at||0));
  box.innerHTML=`<section class="prev-orders" aria-label="Previous orders">
   <div class="prev-orders-head"><h2>Previous Orders</h2><span>${list.length} ${list.length===1?"order":"orders"}</span></div>
   ${list.length?list.map(r=>{
@@ -3025,7 +3025,7 @@ function renderPreviousOrders(){
     <p>${whoLabel}: ${esc(who)}${date?"<br>"+esc(date):""}</p>
     <span class="po-status ${st.key}">${st.label}</span>
    </article>`;
-  }).join(""):'<div class="prev-orders-empty">No orders yet</div>'}
+  }).join(""):'<div class="prev-orders-empty">No completed orders yet</div>'}
  </section>`;
 }
 function renderProfile(){
