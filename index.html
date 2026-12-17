@@ -1877,46 +1877,76 @@ function markOffline(){
 /* ===== Typing / voice-recording indicator (dono taraf) =====
    Chat doc mein apna activity signal likho: clientActivity ya
    editorActivity = {kind:"typing"|"recording", at:time}. Dusri taraf
-   wahi padh kar naam ke neeche dot-dot / mic dikhati hai. Signal
-   5 second se purana ho to apne aap gayab (band karna bhool jao to
-   bhi atka nahi rahega). Rules participant ko chat doc update allow
+   wahi padh kar naam ke neeche dot-dot / mic dikhati hai. Naya
+   signal aana band ho to 8 second mein apne aap gayab (band karna
+   bhool jao to bhi atka nahi rahega). Rules participant ko chat doc update allow
    karte hain, isliye rules badalne ki zaroorat nahi. */
-const ACTIVITY_FRESH_MS=5000;
+const ACTIVITY_FRESH_MS=8000;
 let myActivity=null;/* {tid,kind,at} jo maine bheja hai */
 function myActivityField(){return user&&user.role==="editor"?"editorActivity":"clientActivity"}
+/* Dusri taraf ka signal taaza hai ya nahi, ye bhejne wale phone ki
+   ghadi se mat naapo. Dono phone ki ghadi mein kuch second ka farak
+   ho to editor ka typing/recording client ko aate hi "purana" maan
+   kar gayab ho jata tha, jabki client ka editor ko dikh raha tha —
+   bilkul wahi shikayat aayi thi. Isliye signal yahan kab pahuncha
+   (apni ghadi) wahi yaad rakho; naya signal aata rahe to indicator
+   bana rahega, band hone ke 8 second baad apne aap hat jayega.
+   App khulte hi mila bahut purana atka signal pehli baar nahi
+   dikhega; woh sach mein chal raha hoga to agla signal (1.5 second
+   mein) aate hi dikhne lagega. */
+const activityReceipt={};
 function otherActivity(tid){
  const m=chatMeta[tid]||{};
- const a=user&&user.role==="editor"?m.clientActivity:m.editorActivity;
- if(!a||!a.kind||Date.now()-(a.at||0)>=ACTIVITY_FRESH_MS)return "";
- return a.kind==="recording"?"recording":a.kind==="typing"?"typing":"";
+ const isEd=user&&user.role==="editor";
+ const a=isEd?m.clientActivity:m.editorActivity;
+ const kind=a&&(a.kind==="recording"||a.kind==="typing")?a.kind:"";
+ const key=tid+"|"+(isEd?"client":"editor");
+ if(!kind){delete activityReceipt[key];return ""}
+ const sig=kind+"@"+(a.at||0),now=Date.now();
+ let rec=activityReceipt[key];
+ if(!rec||rec.sig!==sig){
+  const senderAge=now-(a.at||0);
+  rec={sig:sig,seenAt:now,live:!!rec||(senderAge>=-120000&&senderAge<30000)};
+  activityReceipt[key]=rec;
+ }
+ if(!rec.live||now-rec.seenAt>=ACTIVITY_FRESH_MS)return "";
+ return kind;
 }
 function writeActivity(tid,kind){
  if(!fbDb||!user||!user.role||!tid||!chatMeta[tid]||!canAccessThread(tid))return;
  const now=Date.now();
  const act=kind?{kind:kind,at:now}:{kind:"",at:0};
  chatMeta[tid][myActivityField()]=act;
+ const doc=fbDb.collection("chats").doc(tid);
+ const small={};small[myActivityField()]=act;
  if(cloudChatDocs.has(tid)){
   /* Typing ke har signal par poora meta (photo samet) mat bhejo.
      Activity presence ko haath nahi lagayegi: background jaate hi
      typing clear hota hai, aur wahi online:true likh kar band
      bande ko Online dikha raha tha. */
-  const meta={};meta[myActivityField()]=act;
-  fbDb.collection("chats").doc(tid).set(meta,{merge:true}).catch(()=>{});
+  doc.set(small,{merge:true}).catch(()=>doc.update(small).catch(()=>{}));
  }else{
   const meta={...chatMeta[tid]};
   delete meta.clientSeenAt;delete meta.editorSeenAt;delete meta.clientOnline;delete meta.editorOnline;delete meta.clientOfflineAt;delete meta.editorOfflineAt;delete meta.clientActivity;delete meta.editorActivity;
   delete meta.requestState;delete meta.requestUpdatedAt;delete meta.hireRequestAt;
   meta[myActivityField()]=act;
-  fbDb.collection("chats").doc(tid).set(meta,{merge:true})
-   .then(()=>{cloudChatDocs.add(tid)}).catch(()=>{});
+  doc.set(meta,{merge:true})
+   .then(()=>{cloudChatDocs.add(tid)})
+   /* Poora meta kisi wajah se reject ho (badi photo/rules) lekin
+      chat doc cloud par pehle se ho, to sirf activity wala chhota
+      update bhej do — warna editor ka typing/recording client tak
+      kabhi pahunchega hi nahi aur galti chup-chaap dab jayegi. */
+   .catch(()=>doc.update(small).then(()=>{cloudChatDocs.add(tid)}).catch(()=>{}));
  }
 }
 function setMyActivity(kind){
  if(!chatId)return;
  const now=Date.now();
- /* Har akshar par cloud mat likho: 2 second mein ek baar kaafi hai,
-    dusri taraf signal 5 second tak taaza rehta hai. */
- if(myActivity&&myActivity.tid===chatId&&myActivity.kind===kind&&now-myActivity.at<2000)return;
+ /* Har akshar par cloud mat likho: 1.5 second mein ek baar kaafi
+    hai, dusri taraf signal pahunchne ke 8 second tak taaza rehta
+    hai, isliye beech mein network late ho to bhi indicator
+    jhalak kar gayab nahi hoga. */
+ if(myActivity&&myActivity.tid===chatId&&myActivity.kind===kind&&now-myActivity.at<1500)return;
  myActivity={tid:chatId,kind:kind,at:now};
  writeActivity(chatId,kind);
 }
@@ -1968,6 +1998,15 @@ setInterval(()=>{
   if(psig!==editorPresenceSig){editorPresenceSig=psig;
    if(homeTab&&!homeTab.classList.contains("hidden"))renderHome();
    if(discTab&&!discTab.classList.contains("hidden"))renderDiscover();}
+ }
+ /* Message box mein text pada hai to typing signal bhejte raho:
+    banda type karke dusra phone uthakar dekhe, tab tak 5 second
+    mein indicator gayab ho jata tha aur lagta tha typing chal hi
+    nahi raha. Text bhejte/mitate hi clearMyActivity band kar dega.
+    Recording ka signal uske apne timer se jaata rehta hai. */
+ if(myActivity&&myActivity.kind==="typing"&&chatId===myActivity.tid&&!document.hidden){
+  const inp=$("chatText");
+  if(inp&&inp.value.trim())setMyActivity("typing");
  }
  if(chatId){updateChatPresence();renderActivityBubble()}
  const tab=$("tab-messages");
