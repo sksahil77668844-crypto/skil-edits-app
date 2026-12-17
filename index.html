@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <script>/* App khulte hi sahi page: login yaad hai to seedha app/role,
    nahi hai to login page turant. Black screen / Please wait nahi. */
+try{if(!window.SkilNative&&/googleSignIn=1/.test(location.search))document.documentElement.classList.add("google-flow")}catch(e){}
 try{var _bu=JSON.parse(localStorage.getItem("skil5_user")||"null");
 if(_bu&&_bu.uid){var _br=_bu.role||JSON.parse(localStorage.getItem("skil5_role_"+_bu.uid)||'""');
 document.documentElement.classList.add(_br?"boot-app":"boot-role")}}catch(e){}</script>
@@ -22,6 +23,7 @@ html,body{touch-action:manipulation;-webkit-text-size-adjust:100%}
 body{background:#0a0a0a;color:#fff;min-height:100vh;touch-action:manipulation;overscroll-behavior-y:none}
 .wrap{max-width:560px;margin:0 auto;padding:16px 14px 96px}
 .hidden{display:none!important}
+html.google-flow #loginPage,html.google-flow #rolePage,html.google-flow #appPage,html.google-flow #bottomNav{display:none!important}
 header{display:flex;align-items:center;gap:10px;padding:2px 0 16px}
 .logo{width:44px;height:44px;border-radius:50%;object-fit:cover}
 .brand{font-size:19px;font-weight:900;letter-spacing:.5px}
@@ -1135,7 +1137,7 @@ function setBusy(b){
 }
 function fbReady(){if(fbAuth)return true;authError("Please check your internet connection and reload the page.");return false}
 
-function googleProvider(){const pr=new firebase.auth.GoogleAuthProvider();pr.setCustomParameters({prompt:"select_account"});return pr}
+function googleProvider(){const pr=new firebase.auth.GoogleAuthProvider();pr.addScope("profile");pr.addScope("email");pr.setCustomParameters({prompt:"select_account"});return pr}
 async function googleLogin(){
  if(!$("termsBox").checked)return authError("Please accept the Terms above before continuing with Google.");
  if(!fbReady())return;
@@ -1166,33 +1168,83 @@ window.__skilGoogleCredential=async function(idToken,accessToken){
 };
 window.__skilGoogleCancelled=function(){setBusy(false);authError("Google sign-in was cancelled. Please try again.")};
 /* Ye page Chrome mein ?googleSignIn=1 ke saath khula hai (APK se):
-   phone ke Google accounts ki list dikhao, choose hone par login
-   app ko wapas bhejo. Normal website khulne par kuch nahi hoga. */
+   seedha phone ke Google accounts ki list (email choose) dikhao.
+   Choose hone ke baad website/app page par mat ruko — login ko
+   deep link se SKIL Edits APK ke andar wapas bhejo, wahi login hoga.
+   Chrome bina tap ke app kholna block kar sakta hai, isliye bada
+   "Open SKIL Edits app" button bhi dikhta hai — usi tap se app
+   khulega aur andar login ho jayega. */
 (function(){
  try{
   const q=new URLSearchParams(location.search);
-  const returning=sessionStorage.getItem("skilGoogleReturn")==="1";
+  let flagTs=0;
+  try{flagTs=parseInt(localStorage.getItem("skilGoogleReturn")||"0",10)||0}catch(e){}
+  const returning=(Date.now()-flagTs<10*60*1000)||sessionStorage.getItem("skilGoogleReturn")==="1";
   if(q.get("googleSignIn")!=="1"&&!returning)return;
   if(window.SkilNative)return;/* APK WebView mein ye flow nahi */
-  if(!fbAuth)return;
-  const box=$("authStatus");
+  window.__skilGoogleFlow=true;
+  document.documentElement.classList.add("google-flow");
+  /* Poori screen par sirf ye wala page — website ka login/dashboard nahi */
+  const ov=document.createElement("div");
+  ov.id="googleReturnOverlay";
+  ov.setAttribute("style","position:fixed;inset:0;z-index:99999;background:#0a0a0a;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px 22px;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif");
+  ov.innerHTML='<div style="font-size:30px;font-weight:900;letter-spacing:.5px">SKIL <span style="color:#f43f4e">EDITS</span></div>'
+   +'<p id="grStatus" style="color:#d4d4d4;font-size:16px;line-height:1.55;margin:18px 0 6px;max-width:340px">Choose your Google account...</p>'
+   +'<a id="grOpenApp" href="#" style="display:none;margin-top:22px;background:linear-gradient(135deg,#ff2e4d,#f43f4e);color:#fff;text-decoration:none;font-weight:800;font-size:18px;padding:17px 34px;border-radius:16px;box-shadow:0 8px 28px rgba(244,63,78,.4)">Open SKIL Edits app</a>'
+   +'<button id="grRetry" style="display:none;margin-top:22px;border:0;background:linear-gradient(135deg,#ff2e4d,#f43f4e);color:#fff;font-weight:800;font-size:17px;padding:16px 32px;border-radius:16px;cursor:pointer">Choose account again</button>'
+   +'<a id="grWeb" href="#" style="margin-top:26px;color:#a3a3a3;font-size:14px;text-decoration:underline">Continue on website instead</a>';
+  document.body.appendChild(ov);
+  const status=ov.querySelector("#grStatus"),openBtn=ov.querySelector("#grOpenApp"),retryBtn=ov.querySelector("#grRetry");
+  ov.querySelector("#grWeb").onclick=function(ev){ev.preventDefault();try{localStorage.removeItem("skilGoogleReturn");sessionStorage.removeItem("skilGoogleReturn")}catch(e){}location.href=location.pathname};
+  function clearFlag(){try{localStorage.removeItem("skilGoogleReturn");sessionStorage.removeItem("skilGoogleReturn")}catch(e){}}
+  function sendToApp(cred){
+   const qs="idToken="+encodeURIComponent(cred.idToken||"")+"&accessToken="+encodeURIComponent(cred.accessToken||"");
+   /* intent:// se Chrome seedha hamari app (package) kholta hai */
+   const intentUrl="intent://google-auth?"+qs+"#Intent;scheme=skiledits;package=com.skiledits.app;end";
+   openBtn.href=intentUrl;
+   openBtn.style.display="inline-block";
+   retryBtn.style.display="none";
+   status.textContent="Account chosen. Tap the button below to finish signing in inside the SKIL Edits app.";
+   clearFlag();
+   /* Auto try: agar Chrome allow kare to bina tap app khul jayega,
+      block kare to upar wala button tap karna hai. */
+   setTimeout(function(){try{location.href=intentUrl}catch(e){}},350);
+  }
+  function showRetry(msg){
+   status.textContent=msg;
+   openBtn.style.display="none";
+   retryBtn.style.display="inline-block";
+  }
+  retryBtn.onclick=function(){
+   retryBtn.style.display="none";
+   status.textContent="Choose your Google account...";
+   /* Popup se choose karne par credential yahi mil jata hai */
+   fbAuth.signInWithPopup(googleProvider()).then(function(r){
+    const c=r&&r.credential;
+    if(c&&(c.idToken||c.accessToken))sendToApp(c);
+    else showRetry("Google sign-in could not finish. Please tap below and choose your account again.");
+   }).catch(function(){showRetry("Google sign-in was cancelled. Please tap below and choose your account again.")});
+  };
+  if(!fbAuth){showRetry("Please check your internet connection, then tap below to try again.");return}
   if(returning){
-   sessionStorage.removeItem("skilGoogleReturn");
-   if(box){box.textContent="Returning to SKIL Edits app...";box.style.display="block"}
+   status.textContent="Returning to SKIL Edits app...";
    fbAuth.getRedirectResult().then(function(r){
     const c=r&&r.credential;
-    if(c&&(c.idToken||c.accessToken)){
-     location.href="skiledits://google-auth?idToken="+encodeURIComponent(c.idToken||"")+"&accessToken="+encodeURIComponent(c.accessToken||"");
-    }else if(box){box.textContent="Google sign-in was cancelled. Please go back to the SKIL Edits app and try again."}
-   }).catch(function(e){
-    if(box)box.textContent="Google sign-in could not finish. Please go back to the SKIL Edits app and try again.";
+    if(c&&(c.idToken||c.accessToken)){sendToApp(c);return}
+    /* Credential token na mile to website par login karke mat ruko:
+       dobara choose karne ka button do, wahan se app ko bhejenge. */
+    clearFlag();
+    showRetry("Almost done. Tap below, choose the same Google account once more, and you will go straight into the app.");
+   }).catch(function(){
+    clearFlag();
+    showRetry("Google sign-in could not finish. Tap below and choose your account again.");
    });
   }else{
-   sessionStorage.setItem("skilGoogleReturn","1");
-   if(box){box.textContent="Choose your Google account...";box.style.display="block"}
-   authPersistenceReady.then(function(){return fbAuth.signInWithRedirect(googleProvider())}).catch(function(e){
-    sessionStorage.removeItem("skilGoogleReturn");
-    if(box)box.textContent="Google sign-in could not open. Please go back to the SKIL Edits app and try again.";
+   try{localStorage.setItem("skilGoogleReturn",String(Date.now()));sessionStorage.setItem("skilGoogleReturn","1")}catch(e){}
+   status.textContent="Choose your Google account...";
+   authPersistenceReady.then(function(){return fbAuth.signInWithRedirect(googleProvider())}).catch(function(){
+    clearFlag();
+    showRetry("Google sign-in could not open. Tap below and choose your account again.");
    });
   }
  }catch(e){}
@@ -1293,6 +1345,7 @@ async function deleteMyAccount(){
  }
 }
 function onFbUser(fbUser){
+ if(window.__skilGoogleFlow)return;/* Chrome wala Google flow: login app ke andar hoga, website par nahi */
  authResolved=true;
  if(!fbUser){hideSplash();store.set("user",null);user=null;$("loginPage").classList.remove("hidden");$("rolePage").classList.add("hidden");$("appPage").classList.add("hidden");$("bottomNav").classList.add("hidden");return}
  const isGoogle=fbUser.providerData.some(p=>p.providerId==="google.com");
