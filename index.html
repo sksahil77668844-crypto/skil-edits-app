@@ -37,6 +37,16 @@ textarea{min-height:86px;resize:vertical}
 .stat .k{font-size:11px;letter-spacing:1.2px;color:#a3a3a3;font-weight:700;line-height:1.45;max-width:130px}
 .stat .v{font-size:28px;font-weight:900;margin-top:10px;line-height:1}
 .stat .v.red{color:#f43f4e}
+.stat .v.green{color:#22c55e}.stat .v.yellow{color:#facc15}
+.order-stats{margin:0 0 16px}.order-stats .stat{min-height:88px}
+.req.order-completed{border-color:#166534;background:#0c1f13}
+.req.order-accepted{border-color:#854d0e;background:#211a07}
+.req.order-declined{border-color:#991b1b;background:#230c0e}
+.order-status{display:inline-block;margin-top:8px;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:800;letter-spacing:.4px}
+.order-status.completed{background:#14532d;color:#4ade80;border:1px solid #22c55e}
+.order-status.accepted{background:#422006;color:#facc15;border:1px solid #eab308}
+.order-status.declined{background:#450a0a;color:#f87171;border:1px solid #ef4444}
+.order-status.pending{background:#262626;color:#d4d4d4;border:1px solid #404040}
 .empty{text-align:center;padding:30px 14px 18px}
 .empty .ic{width:64px;height:64px;margin:0 auto 15px;background:#1c1c1c;border-radius:20px;display:flex;align-items:center;justify-content:center;font-size:28px;color:#a3a3a3}
 .empty h3{font-size:17px;margin-bottom:8px}
@@ -500,7 +510,8 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 
 <div id="tab-orders" class="hidden">
 <h1>My orders</h1>
-<p class="sub" id="orderCount" style="margin-bottom:20px">0 orders</p>
+<p class="sub" id="orderCount" style="margin-bottom:16px">0 orders</p>
+<div class="stats order-stats" id="orderStats"></div>
 <div class="chips" id="orderChips"></div>
 <div id="orderList"></div>
 </div>
@@ -1334,7 +1345,8 @@ function orderDisplayStatus(r){
  if(st==="delivered"&&!deliveredVideoAt(r))return"In Progress — edited video pending";
  if(st==="delivered")return"Delivered — payment pending";
  if(st==="payment_sent")return"Payment sent — waiting for confirmation";
- if(st==="rejected"||st==="cancelled"||st==="canceled")return"Cancelled";
+ if(st==="rejected")return"Declined";
+ if(st==="cancelled"||st==="canceled")return"Cancelled";
  return st;
 }
 function threadPair(tid){
@@ -1554,7 +1566,7 @@ function orderActionButtons(r,i){
  }
  return"";
 }
-const ORDER_FILTERS=["All","Pending","Accepted","In Progress","Delivered","Completed","Cancelled"];
+const ORDER_FILTERS=["All","Pending","Accepted","In Progress","Delivered","Completed","Declined"];
 function orderMatches(r){
  const st=orderStatusKey(r);
  if(orderFilter==="All")return true;
@@ -1563,18 +1575,46 @@ function orderMatches(r){
  if(orderFilter==="In Progress")return st==="active"||st==="in progress"||st==="in_progress";
  if(orderFilter==="Delivered")return st==="delivered"||st==="payment_sent"||(st==="completed"&&!isPaymentCompleted(r));
  if(orderFilter==="Completed")return isPaidCompleted(r);
- if(orderFilter==="Cancelled")return st==="cancelled"||st==="canceled"||st==="rejected";
+ if(orderFilter==="Declined")return st==="cancelled"||st==="canceled"||st==="rejected";
  return true;
 }
 function setOrderFilter(f){orderFilter=f;renderOrders()}
+/* Orders ke rang: Completed = hara, Declined = laal,
+   Accepted lekin complete nahi = peela, Pending = grey. */
+function orderBucket(r){
+ if(isPaidCompleted(r))return"completed";
+ const st=orderStatusKey(r);
+ if(st==="rejected"||st==="cancelled"||st==="canceled")return"declined";
+ if(["accepted","active","in progress","in_progress","delivered","payment_sent","completed"].includes(st))return"accepted";
+ return"pending";
+}
+function orderBucketLabel(r){
+ const b=orderBucket(r),st=orderStatusKey(r);
+ if(b==="completed")return"Completed";
+ if(b==="declined")return st==="rejected"?"Declined":"Cancelled";
+ if(b==="accepted")return"Accepted \u2022 Not completed";
+ return"Request sent \u2022 Waiting";
+}
 function renderOrders(){
- $("orderCount").textContent=myOrders().length+" orders";
+ const mine=myOrders();
+ const counts={sent:mine.length,accepted:0,completed:0,declined:0};
+ mine.forEach(r=>{const b=orderBucket(r);if(counts[b]!==undefined)counts[b]++});
+ $("orderCount").textContent=mine.length+" orders";
+ $("orderStats").innerHTML=`
+  <div class="stat"><div class="k">REQUESTS SENT</div><div class="v">${counts.sent}</div></div>
+  <div class="stat"><div class="k">ACCEPTED</div><div class="v yellow">${counts.accepted}</div></div>
+  <div class="stat"><div class="k">COMPLETED</div><div class="v green">${counts.completed}</div></div>
+  <div class="stat"><div class="k">DECLINED</div><div class="v red">${counts.declined}</div></div>`;
  $("orderChips").innerHTML=ORDER_FILTERS.map(f=>`<button class="chip ${f===orderFilter?"sel":""}" onclick="setOrderFilter('${f}')">${f}</button>`).join("");
  const list=requests.map((r,i)=>({r:r,i:i})).filter(x=>isMyOrder(x.r)&&orderMatches(x.r));
- $("orderList").innerHTML=list.length?list.map(({r,i})=>`
-  <div class="req" style="margin-bottom:12px"><b>${esc(r.pkg||"Video editing order")}</b> <b style="color:#f43f4e">₹${r.price||0}</b>
-  <p>Editor: ${esc(r.to||"Video Editor")}<br>Status: ${esc(orderDisplayStatus(r))}${isPaidCompleted(r)?"":"<br>Payment confirmation will appear in your chat after the editor sends the edited video."}</p>
-  </div>`).join(""):
+ $("orderList").innerHTML=list.length?list.map(({r,i})=>{
+  const b=orderBucket(r);
+  return`
+  <div class="req order-${b}" style="margin-bottom:12px"><b>${esc(r.pkg||"Video editing order")}</b> <b style="color:#f43f4e">\u20B9${r.price||0}</b>
+  <p>Editor: ${esc(r.to||"Video Editor")}</p>
+  <span class="order-status ${b}">${esc(orderBucketLabel(r))}</span>
+  <p>Status: ${esc(orderDisplayStatus(r))}${b==="accepted"?"<br>Payment confirmation will appear in your chat after the editor sends the edited video.":""}</p>
+  </div>`}).join(""):
   `<div class="empty"><div class="ic"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg></div><h3>No orders here</h3><p>Hire an editor from the Explore page to<br>start a project.</p></div>`;
 }
 function editorCardFromProfile(uid,pr,pkgs){
