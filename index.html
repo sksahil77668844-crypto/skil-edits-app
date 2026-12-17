@@ -111,8 +111,9 @@ textarea{min-height:86px;resize:vertical}
 .svc-head .btn{width:auto;margin-top:2px;padding:11px 15px;font-size:14px;flex:0 0 auto}
 .profile-card{background:#141414;border:1px solid #262626;border-radius:26px;padding:26px 18px 24px;text-align:center;margin-bottom:20px}
 .p-photo{width:104px;height:104px;border-radius:50%;object-fit:cover;margin:0 auto}
-.p-photo-wrap{position:relative;width:104px;margin:0 auto 12px}
-.p-pencil{position:absolute;right:0;bottom:2px;width:30px;height:30px;border-radius:50%;background:#f43f4e;border:3px solid #141414;color:#fff;font-size:14px;cursor:pointer}
+.p-photo-wrap{position:relative;display:block;width:104px;margin:0 auto 12px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.p-pencil{position:absolute;right:0;bottom:2px;width:30px;height:30px;border-radius:50%;background:#f43f4e;border:3px solid #141414;color:#fff;font-size:14px;cursor:pointer;display:flex;align-items:center;justify-content:center;box-sizing:border-box}
+.dp-file{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;padding:0;margin:-1px}
 .p-empty{width:104px;height:104px;border-radius:50%;margin:0 auto;border:2px dashed #444;background:#1b1b1b;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#8a8a8a;font-size:15px;gap:6px}
 .p-empty .cam{font-size:34px}
 .p-name{font-size:23px;font-weight:900;letter-spacing:.5px}
@@ -3800,9 +3801,9 @@ function renderPreviousOrders(){
 function renderProfile(){
  renderPreviousOrders();
  $("profileBody").innerHTML=`<div class="profile-card">
- <div class="p-photo-wrap" onclick="document.getElementById('dpInput').click()" style="cursor:pointer">${profile.photo?`<img class="p-photo" src="${profile.photo}" alt="DP">`:'<div class="p-empty"><span class="cam">📷</span><span>No profile photo</span></div>'}
- <button class="p-pencil" onclick="event.stopPropagation();document.getElementById('dpInput').click()">✎</button></div>
- <input type="file" id="dpInput" accept="image/*" style="display:none" onchange="changeDP(this)">
+ <label class="p-photo-wrap" for="dpInput" aria-label="Change profile photo">${profile.photo?`<img class="p-photo" src="${profile.photo}" alt="DP">`:'<div class="p-empty"><span class="cam">📷</span><span>No profile photo</span></div>'}
+ <span class="p-pencil" aria-hidden="true">✎</span></label>
+ <input type="file" id="dpInput" class="dp-file" accept="image/*" onchange="changeDP(this)">
  <div class="p-name">${esc(profile.fullName||user.name)}</div>
  ${profile.username?`<div class="p-user">${esc(profile.username)}</div>`:""}
  ${user.role==="editor"&&devBadgeHTML(user.uid)?`<div>${devBadgeHTML(user.uid)}</div>`:""}
@@ -3818,7 +3819,7 @@ function renderProfile(){
  <button class="btn danger" style="padding:11px" onclick="delWork(${i})">Delete</button></div>`}).join("")
  :'<p class="sub" style="margin-bottom:16px">No portfolio work added yet.</p>';
 }
-function changeDP(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{const c=document.createElement("canvas");const m=Math.min(1,400/Math.max(img.width,img.height));c.width=img.width*m;c.height=img.height*m;c.getContext("2d").drawImage(img,0,0,c.width,c.height);profile.photo=c.toDataURL("image/jpeg",.85);try{store.set("profile",profile);if(user&&user.uid)store.set("profile_"+user.uid,profile)}catch(e){}renderProfile();syncOwnToCloud();toast("Profile photo updated ✅")};img.src=r.result};r.readAsDataURL(f)}
+function changeDP(inp){const f=inp.files[0];inp.value="";if(!f)return;const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{const c=document.createElement("canvas");const m=Math.min(1,400/Math.max(img.width,img.height));c.width=img.width*m;c.height=img.height*m;c.getContext("2d").drawImage(img,0,0,c.width,c.height);profile.photo=c.toDataURL("image/jpeg",.85);try{store.set("profile",profile);if(user&&user.uid)store.set("profile_"+user.uid,profile)}catch(e){}renderProfile();syncOwnToCloud();toast("Profile photo updated ✅")};img.src=r.result};r.readAsDataURL(f)}
 function toggleAvailable(){profile.available=!profile.available;store.set("profile",profile);if(user&&user.uid)store.set("profile_"+user.uid,profile);renderProfile();syncOwnToCloud()}
 let sessionMedia={},pendingWorkFile=null;
 function openWork(){pendingWorkFile=null;
