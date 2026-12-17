@@ -67,11 +67,14 @@ textarea{min-height:86px;resize:vertical}
 .avail.off{color:#a3a3a3;border-color:#333;background:#1c1c1c}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .row2 .btn{margin-top:0;padding:12px 6px;font-size:14px}
-.conv{display:flex;gap:12px;align-items:center;background:#1a1a1a;border-radius:19px;padding:14px;margin-bottom:10px;cursor:pointer;border:1px solid #262626}
+.conv{display:flex;gap:12px;align-items:center;background:#1a1a1a;border-radius:19px;padding:14px;margin-bottom:10px;cursor:pointer;border:1px solid #262626;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .conv .avatar{width:54px;height:54px;font-size:21px}
 .conv-name{font-size:16px;font-weight:800}
 .conv-last{color:#a3a3a3;margin-top:3px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:300px}
-.conv-date{margin-left:auto;color:#8a8a8a;font-size:12px;flex:0 0 auto}
+.conv-meta{margin-left:auto;flex:0 0 auto;text-align:right}
+.conv-date{color:#8a8a8a;font-size:12px}
+.conv-pin{font-size:14px;margin-top:5px;line-height:1}
+.conv-menu-name{padding:14px 22px 8px;font-size:16px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pkg{background:#161616;border:1px solid #262626;border-radius:19px;padding:17px;margin-bottom:12px}
 .pkg h3{font-size:18px}
 .pkg .price{font-size:34px;font-weight:900;margin:8px 0}
@@ -534,6 +537,69 @@ let favs=store.get("favs",[]);
 let works=store.get("works",[]);
 let payProofData="";
 ["s1","s2","s3","s4","me","demo-check"].forEach(id=>delete chats[id]);delete chatMeta["demo-check"];favs=favs.filter(id=>id!=="me");store.set("chats",chats);store.set("chatMeta",chatMeta);store.set("favs",favs);
+/* ===== Messages list: Pin / Delete (sirf apni taraf) =====
+   Pin ki hui chat sabse upar rahegi. Delete karne par woh chat aur
+   uske purane messages sirf mere Messages se hatenge; dusri taraf
+   wale ke paas uski chat waisi hi rahegi. Baad mein naya message
+   aaye to chat wapas aayegi, lekin sirf naye message ke saath.
+   Ye pasand apne private users/{uid} doc mein sync hoti hai, taaki
+   dusre phone par login karne par bhi Pin/Delete waisa hi dikhe. */
+let chatListPrefsCache=null;/* {uid,prefs} */
+function normalizeChatListPrefs(raw){
+ const out={pinned:{},deleted:{},updatedAt:0};
+ if(!raw||typeof raw!=="object")return out;
+ ["pinned","deleted"].forEach(k=>{
+  const src=raw[k];
+  if(src&&typeof src==="object")Object.keys(src).forEach(tid=>{
+   const v=Number(src[tid]);
+   if(tid&&Number.isFinite(v)&&v>0)out[k][tid]=v;
+  });
+ });
+ const u=Number(raw.updatedAt);
+ if(Number.isFinite(u)&&u>0)out.updatedAt=u;
+ return out;
+}
+function getChatListPrefs(){
+ if(!user||!user.uid)return normalizeChatListPrefs(null);
+ if(!chatListPrefsCache||chatListPrefsCache.uid!==user.uid)
+  chatListPrefsCache={uid:user.uid,prefs:normalizeChatListPrefs(store.get("chatListPrefs_"+user.uid,null))};
+ return chatListPrefsCache.prefs;
+}
+function saveChatListPrefs(prefs){
+ if(!user||!user.uid)return;
+ prefs.updatedAt=Date.now();
+ chatListPrefsCache={uid:user.uid,prefs:prefs};
+ store.set("chatListPrefs_"+user.uid,prefs);
+ syncChatListPrefsToCloud();
+}
+function syncChatListPrefsToCloud(){
+ if(!fbDb||!user||!user.uid)return;
+ const prefs=getChatListPrefs();
+ fbDb.collection("users").doc(user.uid).set({chatListPrefs:prefs,chatListPrefsUpdatedAt:prefs.updatedAt},{merge:true})
+  .catch(e=>console.warn("Chat list sync:",e&&e.code||e));
+}
+function mergeChatListPrefsFromCloud(x){
+ if(!user||!user.uid)return;
+ const local=getChatListPrefs();
+ const cloudRaw=x&&x.chatListPrefs?x.chatListPrefs:null;
+ const cloudUpdated=Number((x&&x.chatListPrefsUpdatedAt)||(cloudRaw&&cloudRaw.updatedAt)||0);
+ if(cloudRaw&&cloudUpdated>local.updatedAt){
+  const prefs=normalizeChatListPrefs(cloudRaw);
+  prefs.updatedAt=cloudUpdated;
+  chatListPrefsCache={uid:user.uid,prefs:prefs};
+  store.set("chatListPrefs_"+user.uid,prefs);
+  if(!$("tab-messages").classList.contains("hidden"))renderMessages();
+ }else if(local.updatedAt>cloudUpdated){
+  syncChatListPrefsToCloud();
+ }
+}
+function isConvPinned(tid){return !!getChatListPrefs().pinned[tid]}
+function convDeletedThrough(tid){return getChatListPrefs().deleted[tid]||0}
+function compareConvRows(a,b,prefs){
+ const pa=prefs.pinned[a.id]?1:0,pb=prefs.pinned[b.id]?1:0;
+ if(pa!==pb)return pb-pa;/* Pin wali chat hamesha upar */
+ return (b.lastAt||0)-(a.lastAt||0);
+}
 function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";setTimeout(()=>e.style.display="none",2600)}
 /* ===== Message notification: upar se banner + sound =====
    Dusri taraf se naya message aate hi screen ke upar se notification
@@ -716,7 +782,7 @@ async function login(){
 }
 async function logout(){clearMyActivity();stopCloud();try{if(fbAuth)await fbAuth.signOut()}catch(e){}store.set("user",null);user=null;location.reload()}
 function downloadMyData(){
- const data={exportedAt:new Date().toISOString(),account:user,profile:profile,packages:packages,requests:requests,orders:store.get("orders",[]),messages:chats,chatMeta:chatMeta,favourites:favs,portfolio:works,paymentHistory:getPaymentHistory()};
+ const data={exportedAt:new Date().toISOString(),account:user,profile:profile,packages:packages,requests:requests,orders:store.get("orders",[]),messages:chats,chatMeta:chatMeta,chatListPrefs:getChatListPrefs(),favourites:favs,portfolio:works,paymentHistory:getPaymentHistory()};
  const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="skil-edits-my-data.json";
  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
@@ -824,6 +890,9 @@ function startCloud(){
     store.set("paymentHistory_"+user.uid,x.paymentHistory.map(r=>({...r,proof:localProof[r.id]||""})));
     store.set("paymentHistoryUpdatedAt_"+user.uid,x.paymentHistoryUpdatedAt||0);
    }
+   mergeChatListPrefsFromCloud(x);
+  }else{
+   mergeChatListPrefsFromCloud(null);
   }
   syncOwnToCloud();
  }).catch(cloudFail);
@@ -1514,8 +1583,12 @@ function chatActions(tid){
 }
 function visibleMsgs(tid){
  const acts=chatActions(tid);
+ const deletedThrough=convDeletedThrough(tid);
  const seenCallLog=new Set();
  return (chats[tid]||[]).filter(m=>{
+  /* Delete ki hui chat ke purane messages meri taraf nahi dikhenge.
+     Delete ke baad aaya naya message hi chat ko wapas layega. */
+  if(deletedThrough&&(m.at||0)<=deletedThrough)return false;
   if(isHiddenMsg(m)||acts.deletedAll[msgKey(m)]||acts.deletedForMe[msgKey(m)])return false;
   /* Ek hi call ka record dono phone se pad gaya ho to popup ek hi dikhe */
   if(m.type==="callLog"){
@@ -1536,22 +1609,108 @@ function sendMsgAction(action,target,extra){
  if(!$("tab-messages").classList.contains("hidden"))renderMessages();
 }
 function renderMessages(){
- const ids=Object.keys(chatMeta).filter(id=>canAccessThread(id)&&chats[id]&&chats[id].length)
-  .sort((a,b)=>(chats[b][chats[b].length-1].at||0)-(chats[a][chats[a].length-1].at||0));
- $("convCount").textContent=ids.length+" conversations";
- $("convList").innerHTML=ids.length?ids.map(id=>{
-  const m=chatMeta[id],vis=visibleMsgs(id),last=vis[vis.length-1]||{text:"",at:0};
+ const prefs=getChatListPrefs();
+ const rows=Object.keys(chatMeta)
+  .filter(id=>canAccessThread(id)&&chats[id]&&chats[id].length)
+  .map(id=>{
+   const vis=visibleMsgs(id);
+   const last=vis[vis.length-1]||null;
+   return{id:id,vis:vis,last:last,lastAt:last?(last.at||0):0};
+  })
+  /* Delete ki hui chat list mein nahi aayegi. Naya message aane par
+     visibleMsgs mein sirf woh naya message hoga aur chat wapas aayegi. */
+  .filter(r=>r.vis.length)
+  .sort((a,b)=>compareConvRows(a,b,prefs));
+ $("convCount").textContent=rows.length+" conversations";
+ $("convList").innerHTML=rows.length?rows.map(r=>{
+  const id=r.id,m=chatMeta[id],last=r.last;
   const act=otherActivity(id);
   const lastText=act==="typing"?"typing...":act==="recording"?"🎙️ recording...":last.type==="callLog"?callLogText(last):editedText(chatActions(id),last);
   const isEd=user.role==="editor";
   const otherName=isEd?m.clientName:m.editorName;
   const on=isOtherOnline(id);
+  const pinned=!!prefs.pinned[id];
   const av=isEd?`<div class="avatar">${esc(String(otherName||"C").trim()[0]||"C")}</div>`:avatarHTML(findEditor(m.editorId)||{name:otherName});
   const d=new Date(last.at).toLocaleDateString("en-IN",{day:"numeric",month:"short"});
-  return`<div class="conv" onclick="openChat('${id}')">${av}
+  return`<div class="conv" data-tid="${esc(id)}" onclick="openChat('${id}')">${av}
   <div style="min-width:0"><div class="conv-name">${esc(otherName)}</div><div class="presence${on?" online":""}">● ${on?"Online":"Offline"}</div><div class="conv-last"${act?' style="color:#22c55e;font-weight:700"':""}>${esc(lastText||(last.type==="video"?"🎥 Video":last.type==="voice"?"🎙️ Voice message":last.type==="file"?"📄 "+(last.name||"File"):last.image?"📷 Photo":""))}</div></div>
-  <div class="conv-date">${d}</div></div>`;
+  <div class="conv-meta"><div class="conv-date">${d}</div>${pinned?'<div class="conv-pin" title="Pinned">📌</div>':""}</div></div>`;
  }).join(""):'<div class="empty"><div class="ic">💬</div><h3>No messages</h3></div>';
+ bindConvLongPress();
+}
+/* Messages list mein account ko long press karne par sirf Pin aur
+   Delete aayega. Normal tap se chat pehle ki tarah khulegi. */
+let convMenuTid=null;
+function bindConvLongPress(){
+ document.querySelectorAll(".conv[data-tid]").forEach(el=>{
+  let timer=null,startX=0,startY=0,fired=false;
+  const clear=()=>{if(timer)clearTimeout(timer);timer=null};
+  el.addEventListener("pointerdown",e=>{
+   if(e.button&&e.button!==0)return;
+   fired=false;startX=e.clientX;startY=e.clientY;clear();
+   timer=setTimeout(()=>{
+    fired=true;
+    if(navigator.vibrate)navigator.vibrate(15);
+    openConvMenu(el.dataset.tid);
+   },550);
+  });
+  el.addEventListener("pointermove",e=>{
+   if(Math.abs(e.clientX-startX)>12||Math.abs(e.clientY-startY)>12)clear();
+  });
+  ["pointerup","pointercancel","pointerleave"].forEach(ev=>el.addEventListener(ev,clear));
+  el.addEventListener("contextmenu",e=>{
+   e.preventDefault();fired=true;openConvMenu(el.dataset.tid);
+  });
+  el.addEventListener("click",e=>{
+   if(fired){e.preventDefault();e.stopPropagation();fired=false}
+  },true);
+ });
+}
+function closeConvMenu(){
+ const o=document.querySelector(".conv-menu-bg");
+ if(o)o.remove();
+ convMenuTid=null;
+}
+function openConvMenu(tid){
+ if(!tid||!chatMeta[tid]||!canAccessThread(tid))return;
+ closeConvMenu();closeMsgMenu();
+ convMenuTid=tid;
+ const m=chatMeta[tid];
+ const otherName=(user&&user.role==="editor"?m.clientName:m.editorName)||"Chat";
+ const pinned=isConvPinned(tid);
+ const o=document.createElement("div");
+ o.className="msg-menu-bg conv-menu-bg";
+ o.innerHTML=`<div class="msg-menu-card">
+  <div class="conv-menu-name">${esc(otherName)}</div>
+  <button onclick="togglePinConv()"><span class="mi">📌</span>${pinned?"Unpin":"Pin"}</button>
+  <button class="danger" onclick="deleteConvChat()"><span class="mi">🗑</span>Delete</button>
+ </div>`;
+ o.addEventListener("click",e=>{if(e.target===o)closeConvMenu()});
+ document.body.appendChild(o);
+}
+function togglePinConv(){
+ const tid=convMenuTid;if(!tid)return;
+ const prefs=getChatListPrefs();
+ const wasPinned=!!prefs.pinned[tid];
+ if(wasPinned)delete prefs.pinned[tid];
+ else prefs.pinned[tid]=Date.now();
+ saveChatListPrefs(prefs);
+ closeConvMenu();
+ renderMessages();
+ toast(wasPinned?"Chat unpinned.":"Chat pinned 📌");
+}
+function deleteConvChat(){
+ const tid=convMenuTid;if(!tid)return;
+ closeConvMenu();
+ if(!confirm("Delete this chat?\n\nAll messages in this chat will be removed from your Messages."))return;
+ const prefs=getChatListPrefs();
+ const maxAt=(chats[tid]||[]).reduce((mx,m)=>Math.max(mx,m.at||0),0);
+ prefs.deleted[tid]=Math.max(maxAt,Date.now());
+ delete prefs.pinned[tid];
+ saveChatListPrefs(prefs);
+ if(chatId===tid)closeChat();
+ renderMessages();
+ toast("Chat deleted.");
 }
 let chatId=null;
 const SVG_PHONE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>';
