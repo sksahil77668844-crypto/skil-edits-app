@@ -1676,7 +1676,12 @@ function threadRequestState(tid){
     andar hire message + Accept/Decline phir dikhega. */
  const pend=pendingOrderForThread(tid);
  if(pend&&(m.requestState==="declined"||m.requestState==="request")&&(pend.at||0)>=(m.requestUpdatedAt||0))return"request";
- if(m.requestState==="declined")return"declined";
+ /* Decline sirf us package request ko khatm karta hai, poori chat ko
+    nahi. Purani declined request (package delete ho chuka ho tab bhi)
+    chat mein card bankar nahi dikhegi aur client ko message, voice
+    ya call bhejne se nahi rokegi — chat normal Primary rahegi.
+    Order ka Declined record Orders mein waisa hi rahega. */
+ if(m.requestState==="declined")return"primary";
  if(editorHasReplied(tid))return"primary";
  const latest=latestOrderForThread(tid);
  if(latest&&["accepted","active","delivered","payment_sent","completed"].includes(orderStatusKey(latest))&&!pendingOrderForThread(tid))return"primary";
@@ -1686,7 +1691,7 @@ function threadRequestState(tid){
  if(pendingOrderForThread(tid))return"request";
  return"primary";
 }
-function isRequestThread(tid){const st=threadRequestState(tid);return st==="request"||st==="declined"}
+function isRequestThread(tid){return threadRequestState(tid)==="request"}
 function updateOrderRecord(req,patch){
  if(!req)return;
  Object.assign(req,patch,{updatedAt:Date.now()});
@@ -2523,7 +2528,7 @@ function renderMessages(){
  });
  rows.sort((a,b)=>compareConvRows(a,b,prefs));
  const primaryRows=rows.filter(r=>r.state==="primary");
- const requestRows=rows.filter(r=>r.state==="request"||r.state==="declined");
+ const requestRows=rows.filter(r=>r.state==="request");
  const shown=msgTab==="requests"?requestRows:primaryRows;
  const tabs=$("msgTabs");
  if(tabs)tabs.innerHTML=`<button class="msg-tab ${msgTab==="primary"?"sel":""}" onclick="setMsgTab('primary')">Primary</button><button class="msg-tab ${msgTab==="requests"?"sel":""}" onclick="setMsgTab('requests')">Requests${requestRows.length?`<span class="tab-count">${requestRows.length}</span>`:""}</button>`;
@@ -2538,7 +2543,7 @@ function renderMessages(){
   const pinned=!!prefs.pinned[id];
   const av=isEd?`<div class="avatar">${esc(String(otherName||"C").trim()[0]||"C")}</div>`:avatarHTML(findEditor(m.editorId)||{name:otherName,photo:m.editorPhoto||""});
   const d=new Date(r.lastAt||Date.now()).toLocaleDateString("en-IN",{day:"numeric",month:"short"});
-  const reqLine=r.state!=="primary"&&order?`<div class="conv-req">${r.state==="declined"?"Request declined":isEd?"Hire request":"Request sent — waiting for editor"} • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}</div><div class="conv-req-msg">${esc(hireRequestText(order))}</div>`:"";
+  const reqLine=r.state!=="primary"&&order?`<div class="conv-req">${isEd?"Hire request":"Request sent — waiting for editor"} • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}</div><div class="conv-req-msg">${esc(hireRequestText(order))}</div>`:"";
   const actions=r.state==="request"&&isEd?`<div class="conv-actions"><button class="btn" onclick="event.stopPropagation();acceptHireRequest('${id}')">Accept</button><button class="btn danger" onclick="event.stopPropagation();declineHireRequest('${id}')">Decline</button></div>`:"";
   return`<div class="conv" data-tid="${esc(id)}" onclick="openChat('${id}')">${av}
   <div style="flex:1;min-width:0"><div class="conv-name">${esc(otherName)}${!isEd?devBadgeHTML(m.editorId,"small"):""}</div><div class="presence${on?" online":""}">● ${on?"Online":"Offline"}</div>${reqLine?"":`<div class="conv-last"${act?' style="color:#22c55e;font-weight:700"':""}>${esc(lastText||(last&&last.type==="video"?"🎥 Video":last&&last.type==="voice"?"🎙️ Voice message":last&&last.type==="file"?"📄 "+(last.name||"File"):last&&last.image?"📷 Photo":""))}</div>`}${reqLine}${actions}</div>
@@ -2678,19 +2683,16 @@ function openChatUI(title,subtitle,avatar){
 function refreshChatRequestUI(){
  const box=$("chatOrder");if(!box||!chatId||!user)return;
  const state=threadRequestState(chatId);
- const order=latestOrderForThread(chatId);
+ /* Sabse nayi request declined hai to chat mein koi package card
+    nahi dikhega, chahe usse purana koi order pada ho. */
+ const newestOrder=ordersForThread(chatId)[0]||null;
+ const order=newestOrder&&["rejected","cancelled","canceled"].includes(orderStatusKey(newestOrder))?null:latestOrderForThread(chatId);
  const i=order?requests.indexOf(order):-1;
  let html="";
  if(state==="request"){
   html=user.role==="editor"
    ?`<div class="order-banner"><b>Hire request${order?` • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}`:""}</b>${order?`<p class="hire-msg">${esc(hireRequestText(order))}</p>`:""}<p>Accept this request or reply below. After that, this chat will move to Primary.</p><div class="row2"><button class="btn" onclick="acceptHireRequest('${chatId}')">Accept</button><button class="btn danger" onclick="declineHireRequest('${chatId}')">Decline</button></div></div>`
    :`<div class="order-banner"><b>Request sent${order?` • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}`:""}</b>${order?`<p class="hire-msg">${esc(hireRequestText(order))}</p>`:""}<p>Waiting for the editor to accept or reply. You can chat here after that.</p></div>`;
- }else if(state==="declined"){
-  /* Decline ke baad bhi andar hire message dikhega, aur editor
-     chahe to yahi se Accept karke chat Primary mein le ja sakta hai. */
-  html=user.role==="editor"
-   ?`<div class="order-banner"><b>Request declined${order?` • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}`:""}</b>${order?`<p class="hire-msg">${esc(hireRequestText(order))}</p>`:""}<p>You declined this hire request. Tap Accept to start this chat.</p><div class="row2"><button class="btn" onclick="acceptHireRequest('${chatId}')">Accept</button><button class="btn danger" onclick="declineHireRequest('${chatId}')">Decline</button></div></div>`
-   :`<div class="order-banner"><b>Request declined${order?` • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}`:""}</b>${order?`<p class="hire-msg">${esc(hireRequestText(order))}</p>`:""}<p>The editor declined this hire request.</p></div>`;
  }else if(order&&i>=0&&!isPaidCompleted(order)&&!["rejected","cancelled","canceled"].includes(orderStatusKey(order))){
   const st=orderStatusKey(order);
   const hint=user.role==="editor"
@@ -2730,11 +2732,11 @@ function refreshChatRequestUI(){
  box.innerHTML=html;
  /* Client Requests mein aage message/call nahi kar sakta. Editor
     reply karke accept kar sakta hai, isliye uska input khula rahega. */
- const locked=state==="declined"||(state==="request"&&user.role==="client");
+ const locked=state==="request"&&user.role==="client";
  ["chatText","chatAttach","chatMic","chatSend"].forEach(id=>{const el=$(id);if(el)el.disabled=locked});
  document.querySelectorAll(".call-btn").forEach(b=>b.disabled=state!=="primary");
  const inp=$("chatText");
- if(inp)inp.placeholder=locked?(state==="declined"?"Request declined":"Waiting for editor to accept..."):"Message";
+ if(inp)inp.placeholder=locked?"Waiting for editor to accept...":"Message";
 }
 /* Chat header par naam/photo dabane se saamne wale ki profile khulti hai. */
 function openChatProfile(){
