@@ -136,6 +136,18 @@ textarea{min-height:86px;resize:vertical}
 .p-online.on{color:#22c55e;border-color:#14532d;background:#0b241a}
 .p-exp{color:#bdbdbd;font-size:13.5px;margin-top:13px}
 .avail-row{display:flex;align-items:center;justify-content:center;gap:10px;margin:15px 0 4px;font-size:13.5px;color:#d4d4d4}
+/* Client profile: editor profile jaisa professional card */
+.profile-card.client{background:radial-gradient(420px 200px at 50% -40px,rgba(244,63,78,.20),transparent 65%),#141414}
+.profile-card.client .p-photo,.profile-card.client .p-empty{box-shadow:0 0 0 3px #141414,0 0 0 5px rgba(244,63,78,.65)}
+.client-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:18px 0 4px}
+.client-stat{background:#1a1a1a;border:1px solid #2b2b2b;border-radius:16px;padding:13px 6px 11px}
+.client-stat .v{font-size:24px;font-weight:900;line-height:1}
+.client-stat .v.yellow{color:#facc15}.client-stat .v.green{color:#22c55e}
+.client-stat .k{font-size:10px;letter-spacing:.8px;color:#a3a3a3;font-weight:800;margin-top:7px;line-height:1.35;text-transform:uppercase}
+.client-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.client-actions .btn{margin-top:0;padding:13px 8px;font-size:14px}
+.client-actions .btn.ghost{background:#1c1c1c;border:1px solid #333;box-shadow:none}
+.client-tip{color:#8a8a8a;font-size:12.5px;line-height:1.5;margin:14px auto 0;max-width:300px}
 .prev-orders{margin:0 0 22px}
 .prev-orders-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
 .prev-orders-head h2{font-size:20px}
@@ -2505,11 +2517,11 @@ function openChatProfile(){
  const presenceLine=`<p class="sub" style="color:${on?"#22c55e":"#8a8a8a"};font-weight:700">● ${on?"Online":"Offline"}</p>`;
  if(user&&user.role==="editor"){
   const name=m.clientName||"Client";
-  openSheet(`<div class="sheet-head"><h2>Profile</h2><button class="sheet-x" aria-label="Close profile" onclick="closeSheet()">✕</button></div><div style="text-align:center;margin-top:18px">${m.clientPhoto?`<img class="p-photo" src="${m.clientPhoto}">`:`<div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">${esc(String(name).trim()[0]||"C")}</div>`}
-  <div class="p-name" style="margin-top:16px">${esc(name)}</div>
-  <div><span class="p-pill">CLIENT</span></div>
+  openSheet(`<div class="sheet-head"><h2>Profile</h2><button class="sheet-x" aria-label="Close profile" onclick="closeSheet()">✕</button></div>
+  <div class="profile-card client" style="margin-top:16px">${m.clientPhoto?`<img class="p-photo" src="${m.clientPhoto}">`:`<div class="avatar" style="width:104px;height:104px;font-size:42px;margin:0 auto">${esc(String(name).trim()[0]||"C")}</div>`}
+  <div class="p-name" style="margin-top:14px">${esc(name)}</div>
   ${cleanUsername(m.clientUsername)?`<div class="p-user">@${esc(cleanUsername(m.clientUsername))}</div>`:""}
-  ${presenceLine}
+  <div class="p-status-row"><span class="p-pill">CLIENT</span><span class="p-online ${on?"on":""}">● ${on?"Online":"Offline"}</span></div>
   <p class="p-bio">${esc(m.clientBio||"No bio yet")}</p></div>`,true);
   return;
  }
@@ -3802,18 +3814,33 @@ function renderPreviousOrders(){
 }
 function renderProfile(){
  renderPreviousOrders();
- $("profileBody").innerHTML=`<div class="profile-card">
+ const isClient=user.role==="client";
+ const cOrders=isClient?myOrders():[];
+ const cCounts={sent:cOrders.length,accepted:0,completed:0};
+ cOrders.forEach(r=>{const b=orderBucket(r);if(b==="accepted")cCounts.accepted++;if(b==="completed")cCounts.completed++});
+ const cUser=profile.username?(String(profile.username).startsWith("@")?profile.username:"@"+profile.username):"";
+ $("profileBody").innerHTML=`<div class="profile-card${isClient?" client":""}">
  <label class="p-photo-wrap" for="dpInput" aria-label="Change profile photo">${profile.photo?`<img class="p-photo" src="${profile.photo}" alt="DP">`:'<div class="p-empty"><span class="cam">📷</span><span>No profile photo</span></div>'}
  <span class="p-pencil" aria-hidden="true">✎</span></label>
  <input type="file" id="dpInput" class="dp-file" accept="image/*" onchange="changeDP(this)">
  <div class="p-name">${esc(profile.fullName||user.name)}</div>
- ${profile.username?`<div class="p-user">${esc(profile.username)}</div>`:""}
+ ${isClient?(cUser?`<div class="p-user">${esc(cUser)}</div>`:""):(profile.username?`<div class="p-user">${esc(profile.username)}</div>`:"")}
  ${user.role==="editor"&&devBadgeHTML(user.uid)?`<div>${devBadgeHTML(user.uid)}</div>`:""}
- <div><span class="p-pill">${user.role==="editor"?"VIDEO EDITOR":"CLIENT"}</span></div>
+ ${isClient?`<div class="p-status-row"><span class="p-pill">CLIENT</span><span class="p-online on">● Online</span></div>`:`<div><span class="p-pill">VIDEO EDITOR</span></div>`}
  ${profile.bio?`<p class="p-bio">${esc(profile.bio)}</p>`:'<p class="p-bio" style="color:#8a8a8a">No bio yet</p>'}
  ${user.role==="editor"?`${profile.skills.length?`<div class="skill-chips two">${profile.skills.map(s=>`<span class="chip">${esc(s)}</span>`).join("")}</div>`:""}
  ${profile.software.length?`<div class="skill-chips" style="margin-top:8px">${profile.software.map(s=>`<span class="chip red">${esc(s)}</span>`).join("")}</div>`:""}
  <div class="avail-row"><button class="switch ${profile.available?"on":""}" onclick="toggleAvailable()"></button><span>Available for work</span></div>`:""}
+ ${isClient?`<div class="client-stats">
+  <div class="client-stat"><div class="v">${cCounts.sent}</div><div class="k">Requests sent</div></div>
+  <div class="client-stat"><div class="v yellow">${cCounts.accepted}</div><div class="k">In progress</div></div>
+  <div class="client-stat"><div class="v green">${cCounts.completed}</div><div class="k">Completed</div></div>
+ </div>
+ <div class="client-actions">
+  <button class="btn" onclick="showTab('discover')">Explore editors</button>
+  <button class="btn ghost" onclick="showTab('orders')">My orders</button>
+ </div>
+ ${(!profile.photo||!profile.bio)?'<p class="client-tip">Add a photo and bio so editors know who they are working with.</p>':""}`:""}
  <button class="btn" style="width:auto;padding:12px 26px;margin:16px auto 0;font-size:14px" onclick="openEditProfile()">✎ Edit profile</button>
  </div>`;
  const isEd=user.role==="editor";$("portHead").style.display=isEd?"flex":"none";$("portSub").style.display=isEd?"block":"none";$("workList").style.display=isEd?"block":"none";
