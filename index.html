@@ -850,7 +850,7 @@ let profile=store.get("profile",null);
 let packages=store.get("packages",[]);
 let chats=store.get("chats",{});
 let chatMeta=store.get("chatMeta",{});
-Object.values(chatMeta).forEach(m=>{if(m){delete m.clientSeenAt;delete m.editorSeenAt;delete m.clientOnline;delete m.editorOnline}});
+Object.values(chatMeta).forEach(m=>{if(m){delete m.clientSeenAt;delete m.editorSeenAt;delete m.clientOnline;delete m.editorOnline;delete m.clientOfflineAt;delete m.editorOfflineAt}});
 let sharedEditors=store.get("editorsCache",[]);/* Refresh par Home/Explore turant: pichli baar ke editors cache se dikhenge, Firestore taaza list peeche se badal dega. Client accounts is list mein kabhi nahi aayenge. */
 if(!Array.isArray(sharedEditors))sharedEditors=[];
 sharedEditors=sharedEditors.filter(e=>e&&e.role==="editor"&&(e.id||e.uid)).map(e=>({...e,seenAt:0,online:false}));
@@ -1434,10 +1434,11 @@ async function playPortfolioVideo(editorId,workId,total,mime){
  }
 }
 function publicEditorDoc(includePortfolio){
+ /* Presence (seenAt/offlineAt) yahan mat likho: profile sync background mein poora ho jaye to band app Online dikhne lagta tha. Woh sirf heartbeat aur markOffline likhenge. */
  const doc={role:"editor",uid:user.uid,name:profile.fullName||user.name||"Editor",username:profile.username||"",
  photo:profile.photo||"",cat:profile.spec||"",about:profile.bio||"",price:profile.price||"",
  available:!!profile.available,skills:profile.skills||[],software:profile.software||[],
- exp:profile.exp||"",packages:packages||[],packagesUpdatedAt:(user?store.get("packagesUpdatedAt_"+user.uid,0):0)||0,seenAt:Date.now(),online:document.visibilityState==="visible",updatedAt:Date.now()};
+ exp:profile.exp||"",packages:packages||[],packagesUpdatedAt:(user?store.get("packagesUpdatedAt_"+user.uid,0):0)||0,updatedAt:Date.now()};
  /* Naye phone par local packages khaali hon aur cloud check na hua ho to
     packages field bhejo hi mat, warna cloud ke asal package mit jayenge.
     Package delete kiya ho to timestamp hota hai, tab khaali list jayegi
@@ -1788,7 +1789,7 @@ function cloudEnsureThread(tid,includeState){
    hireRequestAt:chatMeta[tid].hireRequestAt||0};
   return fbDb.collection("chats").doc(tid).set(st,{merge:true}).catch(cloudFail);
  }
- const meta={...chatMeta[tid]};delete meta.clientSeenAt;delete meta.editorSeenAt;delete meta.clientOnline;delete meta.editorOnline;delete meta.clientActivity;delete meta.editorActivity;
+ const meta={...chatMeta[tid]};delete meta.clientSeenAt;delete meta.editorSeenAt;delete meta.clientOnline;delete meta.editorOnline;delete meta.clientOfflineAt;delete meta.editorOfflineAt;delete meta.clientActivity;delete meta.editorActivity;
  /* Request state sirf wahi bheje jo use badal raha hai (hire/accept/
     decline). Warna ek phone ki purani "request" copy dusre phone ki
     Accept ko kuchal kar editor/client dono ko phir lock kar deti thi. */
@@ -1796,40 +1797,52 @@ function cloudEnsureThread(tid,includeState){
  return fbDb.collection("chats").doc(tid).set(meta,{merge:true})
   .then(()=>{cloudChatDocs.add(tid)}).catch(cloudFail);
 }
-/* Online/Offline sach mein: app saamne khula ho tabhi har 10 second
-   mein "seenAt" heartbeat + online:true likha jata hai. App band,
-   background ya logout hote hi online:false likh jata hai, isliye
-   dusri taraf turant Offline dikhta hai. Agar app crash/force-stop
-   ho jaye aur Offline likhna reh jaye, to 30 second se purana
-   heartbeat apne aap Offline maan liya jata hai. Purana heartbeat
-   der se pahunche ya purane message ka snapshot aaye to usse
-   Online kabhi nahi mana jayega. */
+/* Online/Offline sach mein: app saamne khula ho tabhi har 5 second
+   mein "seenAt" heartbeat likha jata hai. App band, background ya
+   logout hote hi "offlineAt" likh jata hai (seenAt ko haath nahi
+   lagta). Dusri taraf faisla timestamp se hota hai: seenAt taaza
+   ho aur offlineAt se baad ka ho tabhi Online, warna Offline.
+   Isse der se pahunchi purani write ulta nahi dikha sakti. Agar app
+   crash/force-stop ho jaye aur offlineAt likhna reh jaye, to 20
+   second se purana heartbeat apne aap Offline maan liya jata hai. */
 let presenceInt=null;
 const cloudChatDocs=new Set();/* cloud par maujood chat docs */
-const PRESENCE_FRESH_MS=30000;
-function seenFresh(ts){const age=Date.now()-(ts||0);return age>=-60000&&age<PRESENCE_FRESH_MS}
+const PRESENCE_FRESH_MS=20000;
+function seenFresh(ts){if(!ts)return false;const age=Date.now()-ts;return age>=-120000&&age<PRESENCE_FRESH_MS}
 function mySeenField(){return user&&user.role==="editor"?"editorSeenAt":"clientSeenAt"}
 function myOnlineField(){return user&&user.role==="editor"?"editorOnline":"clientOnline"}
 function otherOnlineField(){return user&&user.role==="editor"?"clientOnline":"editorOnline"}
+function myOfflineField(){return user&&user.role==="editor"?"editorOfflineAt":"clientOfflineAt"}
+function otherOfflineField(){return user&&user.role==="editor"?"clientOfflineAt":"editorOfflineAt"}
 function otherSeenAt(tid){
  const m=chatMeta[tid]||{};
  return (user&&user.role==="editor"?m.clientSeenAt:m.editorSeenAt)||0;
 }
 function isOtherOnline(tid){
- const m=chatMeta[tid]||{};
- if(m[otherOnlineField()]===false)return false;/* band/background: pakka Offline */
- return seenFresh(otherSeenAt(tid));
+ const m=chatMeta[tid]||{},seen=otherSeenAt(tid);
+ /* Asli faisla timestamp se hoga: band hone ka offlineAt aakhri
+    heartbeat (seenAt) se baad ka hai to Offline, chahe purani
+    online:true wali write der se pahunchi ho. Wapas aane par naya
+    heartbeat offlineAt se aage hoga to Online. Boolean online flag
+    par bharosa nahi karna - wahi ulta (offline ko Online, online ko
+    Offline) dikha raha tha, kyunki alag-alag writes race karti thi. */
+ if(!seen||seen<=(m[otherOfflineField()]||0))return false;
+ return seenFresh(seen);
 }
 /* App band/background/logout par apni haalat Offline likh do,
    taaki dusri taraf turant Offline dikhe, wait na karna pade. */
 function markOffline(){
+ lastHeartbeatAt=0;/* wapas aate hi heartbeat turant jaye, gap wala rukawat na bane */
  if(!fbDb||!user||!user.role)return Promise.resolve();
- const now=Date.now(),field=mySeenField(),ofield=myOnlineField(),jobs=[];
- if(user.role==="editor")jobs.push(fbDb.collection("editors").doc(user.uid).update({online:false,seenAt:now}).catch(()=>{}));
+ const now=Date.now(),ofield=myOnlineField(),offField=myOfflineField(),jobs=[];
+ /* seenAt ko haath mat lagao: use abhi ka time karne se band banda
+    taaza heartbeat wala (Online) dikhne lagta tha. Sirf offlineAt
+    likho, jo aakhri heartbeat se baad ka hoga. */
+ if(user.role==="editor")jobs.push(fbDb.collection("editors").doc(user.uid).update({online:false,offlineAt:now}).catch(()=>{}));
  Object.keys(chatMeta).forEach(tid=>{
   if(!canAccessThread(tid)||!cloudChatDocs.has(tid))return;
-  if(chatMeta[tid])chatMeta[tid][ofield]=false;
-  const meta={};meta[ofield]=false;meta[field]=now;
+  if(chatMeta[tid]){chatMeta[tid][ofield]=false;chatMeta[tid][offField]=now}
+  const meta={};meta[ofield]=false;meta[offField]=now;
   jobs.push(fbDb.collection("chats").doc(tid).set(meta,{merge:true}).catch(()=>{}));
  });
  return Promise.all(jobs);
@@ -1855,17 +1868,18 @@ function writeActivity(tid,kind){
  const now=Date.now();
  const act=kind?{kind:kind,at:now}:{kind:"",at:0};
  chatMeta[tid][myActivityField()]=act;
- chatMeta[tid][mySeenField()]=now;
- chatMeta[tid][myOnlineField()]=true;
  if(cloudChatDocs.has(tid)){
-  /* Typing ke har signal par poora meta (photo samet) mat bhejo. */
-  const meta={};meta[mySeenField()]=now;meta[myOnlineField()]=true;meta[myActivityField()]=act;
+  /* Typing ke har signal par poora meta (photo samet) mat bhejo.
+     Activity presence ko haath nahi lagayegi: background jaate hi
+     typing clear hota hai, aur wahi online:true likh kar band
+     bande ko Online dikha raha tha. */
+  const meta={};meta[myActivityField()]=act;
   fbDb.collection("chats").doc(tid).set(meta,{merge:true}).catch(()=>{});
  }else{
   const meta={...chatMeta[tid]};
-  delete meta.clientSeenAt;delete meta.editorSeenAt;delete meta.clientOnline;delete meta.editorOnline;delete meta.clientActivity;delete meta.editorActivity;
+  delete meta.clientSeenAt;delete meta.editorSeenAt;delete meta.clientOnline;delete meta.editorOnline;delete meta.clientOfflineAt;delete meta.editorOfflineAt;delete meta.clientActivity;delete meta.editorActivity;
   delete meta.requestState;delete meta.requestUpdatedAt;delete meta.hireRequestAt;
-  meta[mySeenField()]=now;meta[myOnlineField()]=true;meta[myActivityField()]=act;
+  meta[myActivityField()]=act;
   fbDb.collection("chats").doc(tid).set(meta,{merge:true})
    .then(()=>{cloudChatDocs.add(tid)}).catch(()=>{});
  }
@@ -1945,7 +1959,7 @@ function heartbeatPresence(minGap){
  const field=mySeenField(),ofield=myOnlineField();
  /* Editor card par Online/Offline: editor apne public doc mein
     seenAt heartbeat likhta hai, client wahi padh kar card par
-    Online (50 second ke andar) ya Offline dikhata hai. */
+    Online (20 second ke andar) ya Offline dikhata hai. */
  if(user.role==="editor")fbDb.collection("editors").doc(user.uid).update({seenAt:now,online:true}).catch(()=>{});
  Object.keys(chatMeta).forEach(tid=>{
   if(!canAccessThread(tid))return;
@@ -1975,7 +1989,7 @@ function heartbeatPresence(minGap){
    }
    fbDb.collection("chats").doc(tid).set(meta,{merge:true}).catch(()=>{});
   }else{
-   const meta={...m};delete meta.clientSeenAt;delete meta.editorSeenAt;delete meta.clientOnline;delete meta.editorOnline;delete meta.clientActivity;delete meta.editorActivity;delete meta.requestState;delete meta.requestUpdatedAt;delete meta.hireRequestAt;meta[field]=now;meta[ofield]=true;
+   const meta={...m};delete meta.clientSeenAt;delete meta.editorSeenAt;delete meta.clientOnline;delete meta.editorOnline;delete meta.clientOfflineAt;delete meta.editorOfflineAt;delete meta.clientActivity;delete meta.editorActivity;delete meta.requestState;delete meta.requestUpdatedAt;delete meta.hireRequestAt;meta[field]=now;meta[ofield]=true;
    fbDb.collection("chats").doc(tid).set(meta,{merge:true})
     .then(()=>{cloudChatDocs.add(tid)}).catch(()=>{});
   }
@@ -1985,13 +1999,13 @@ function heartbeatPresence(minGap){
 function startPresence(){
  clearInterval(presenceInt);
  heartbeatPresence();
- presenceInt=setInterval(()=>{heartbeatPresence();updateChatPresence()},10000);
+ presenceInt=setInterval(()=>{heartbeatPresence();updateChatPresence()},5000);
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){heartbeatPresence();updateChatPresence()}else{clearMyActivity();markOffline()}});
 window.addEventListener("pagehide",()=>{markOffline()});
 window.addEventListener("beforeunload",()=>{markOffline()});
-window.addEventListener("focus",()=>{heartbeatPresence(3000);updateChatPresence()});
-window.addEventListener("pageshow",()=>{heartbeatPresence(3000);updateChatPresence()});
+window.addEventListener("focus",()=>{heartbeatPresence(1000);updateChatPresence()});
+window.addEventListener("pageshow",()=>{heartbeatPresence(1000);updateChatPresence()});
 window.addEventListener("online",()=>{heartbeatPresence();updateChatPresence()});
 async function cloudPushMsg(tid,msg,skipEnsure){
  if(!fbDb)throw new Error("no-db");
@@ -2588,7 +2602,7 @@ function allEditors(){
   if(!e||e.role!=="editor")return;/* Sirf editor accounts/packages; client kabhi nahi */
   const id=e.id||e.uid;if(!id)return;
   const prev=map.get(id);
-  map.set(id,{...e,id:id,uid:id,cat:e.cat||"",skills:e.skills||[],software:e.software||[],packages:e.packages||[],seenAt:e.seenAt||0,online:e.online});
+  map.set(id,{...e,id:id,uid:id,cat:e.cat||"",skills:e.skills||[],software:e.software||[],packages:e.packages||[],seenAt:e.seenAt||0,offlineAt:e.offlineAt||0,online:e.online});
  });
  const mine=myEditorCard();if(mine)map.set(mine.id,mine);
  return[...map.values()];
@@ -2633,12 +2647,12 @@ function startPrice(e){const ps=(e.packages||[]).map(p=>+p.price).filter(x=>x>0)
 function isEditorOnline(e){
  if(!e)return false;
  if(user&&e.id===user.uid)return true;/* apna card: app khula hai matlab Online */
- if(e.online===false)return false;/* app band/background: pakka Offline */
- if(seenFresh(e.seenAt))return true;
- /* Purane version wala editor: chat heartbeat se bhi Online maan lo,
-    lekin sirf taaza heartbeat par aur band hone ka nishan na ho tab. */
+ if(e.seenAt>(e.offlineAt||0)&&seenFresh(e.seenAt))return true;
+ /* Chat heartbeat se bhi Online maan lo, lekin sirf taaza heartbeat
+    par aur woh band hone ke offlineAt se baad ka ho tab. Boolean
+    flag par bharosa nahi, wahi ulta dikha raha tha. */
  return Object.keys(chatMeta).some(tid=>{const m=chatMeta[tid];
-  return m&&m.editorId===e.id&&m.editorOnline!==false&&seenFresh(m.editorSeenAt)});
+  return m&&m.editorId===e.id&&m.editorSeenAt>(m.editorOfflineAt||0)&&seenFresh(m.editorSeenAt)});
 }
 function editorCardHTML(e,opts){
  opts=opts||{};
