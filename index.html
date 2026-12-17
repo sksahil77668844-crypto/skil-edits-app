@@ -1382,7 +1382,7 @@ function healWorks(list){(list||[]).forEach(w=>{if(w&&w.mediaData&&w.uploaded===
 function publicPortfolio(){
  let used=0;const out=[];
  for(const w of (works||[])){
-  const item={id:w.id,title:w.title||"",mediaType:w.mediaType||"",chunks:0,uploaded:false,size:w.size||0};
+  const item={id:w.id,title:w.title||"",mediaType:w.mediaType||"",chunks:0,uploaded:false,size:w.size||0,soundOk:!!w.soundOk};
   /* mediaData wala kaam hamesha embed hoga - purani entries jinka chunk
      upload fail hua tha lekin mediaData phone par hai, woh bhi ab
      khud theek hokar client ko dikhengi, dobara add nahi karna padega. */
@@ -1403,7 +1403,7 @@ function portfolioHTML(list,own,editorId){
   else if(src)media=`<div class="port-media"><img src="${src}" alt=""></div>`;
   else if(w.chunks&&w.uploaded!==false)media=`<div class="port-media" id="portMedia_${esc(w.id)}"><button class="port-play" aria-label="Play portfolio video" onclick="playPortfolioVideo('${esc(editorId||"")}','${esc(w.id)}',${w.chunks},'${esc(type||"video/mp4")}')"><span>▶</span></button></div>`;
   else media=`<div class="port-media"><div class="port-loading" style="position:static;background:transparent;color:#9a9a9a;font-size:13px;padding:16px;text-align:center">${own?"This video did not save last time. Delete it and add it once more — now it will save permanently.":"Video preview is not available yet."}</div></div>`;
-  return `<div class="port-card">${media}<div class="port-title">${esc(w.title)}</div></div>`;
+  return `<div class="port-card">${media}<div class="port-title">${esc(w.title)}</div>${own&&w.mediaData&&!w.soundOk?'<div style="padding:0 14px 12px;color:#f5c542;font-size:12.5px;line-height:1.45">Old saved video may have no sound. Delete it and add it once more — the new save keeps the sound for you and for clients.</div>':""}</div>`;
  }).join("");
 }
 /* Portfolio video chunks Firestore se laakar wahi card mein chalao,
@@ -4828,11 +4828,18 @@ function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Plea
  if(f.type.startsWith("image/")){
   const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{try{const c=document.createElement("canvas");const m=Math.min(1,640/Math.max(img.width,img.height));c.width=Math.round(img.width*m);c.height=Math.round(img.height*m);c.getContext("2d").drawImage(img,0,0,c.width,c.height);w.mediaData=c.toDataURL("image/jpeg",.72)}catch(e){}done()};img.onerror=done;img.src=r.result};r.onerror=done;r.readAsDataURL(f);
  }else if(f.type.startsWith("video/")){
+  /* Add dabate hi (user ke tap ke andar) AudioContext chalu kar do.
+     Pehle chunk upload ke fail hone ka wait hota tha, tab tak tap wala
+     permission khatm ho jata tha, AudioContext band (suspended) rehta
+     tha aur compress hui video bina awaaz save ho jati thi - editor ko
+     bhi awaaz nahi, client ko bhi nahi. Ab awaaz wala engine tap par
+     hi chalu hoga. */
+  ensurePortfolioAC();
   /* Portfolio video chunks mein Firestore jayegi, taaki client
      play dabakar wahi video dekh sake. File naam bankar nahi rahegi. */
   w.size=f.size;
   uploadPortfolioVideo(w,f).then(async ok=>{
-   if(ok){done();toast("Portfolio video added ✅ Everyone can play it now.");return}
+   if(ok){w.soundOk=true;done();toast("Portfolio video added ✅ Everyone can play it now.");return}
    /* Chunk upload fail ho (Firestore rules mein portfolioChunks
       publish na ho to har baar permission-denied hota hai) to video
       ko yahi browser mein compress karke public profile doc mein
@@ -4840,34 +4847,78 @@ function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Plea
       ek baar add karne par video permanent save ho jati hai -
       bar-bar add nahi karna padega. */
    toast("Saving portfolio video permanently... please keep the app open.");
-   let blob=null;
-   try{blob=f.size<=430000?f:await compressPortfolioVideo(f)}catch(e){blob=null}
-   if(blob&&blob.size<=470000){
+   let blob=null,silent=false;
+   try{
+    /* Chhoti video asal file hi embed karo - asal awaaz jaisi hai waisi
+       rahegi, compress hi nahi hogi. Badi video compress hogi aur
+       compress ke time awaaz naap kar pakka kiya jayega ki awaaz
+       record hui hai. */
+    if(f.size<=560000)blob=f;
+    else{const cr=await compressPortfolioVideo(f);blob=cr&&cr.blob;silent=!!(cr&&cr.silent)}
+   }catch(e){blob=null}
+   if(silent){
+    /* Bina awaaz wali video chup-chaap save nahi karenge. */
+    w.uploaded=false;done();
+    toast("Sound could not be saved this time. Please delete this and add the video once more.");
+    return;
+   }
+   if(blob&&blob.size<=580000){
     const r=new FileReader();
-    r.onload=()=>{w.mediaData=r.result;w.mediaType=blob.type||f.type;w.chunks=0;w.uploaded=true;w.size=blob.size;done();toast("Portfolio video added ✅ Everyone can play it now.")};
+    r.onload=()=>{w.mediaData=r.result;w.mediaType=blob.type||f.type;w.chunks=0;w.uploaded=true;w.soundOk=true;w.size=blob.size;done();toast("Portfolio video added ✅ Everyone can play it now.")};
     r.onerror=()=>{done();toast("Video could not save. Please try a shorter video.")};
     r.readAsDataURL(blob);
    }else{done();toast("Video could not save. Please try a shorter video.")}
   });
  }else{done()}
 }
-/* Portfolio video ko chhota karke embed karne layak banao.
-   Canvas par video chalakar MediaRecorder se dobara record karte
-   hain, bitrate duration ke hisaab se taaki size ~400 KB ke andar
-   rahe. Quality preview layak rehti hai, file permanent save hoti hai. */
+/* Awaaz wala engine (AudioContext) Add dabane wale tap par hi chalu
+   karo aur chalu rakho. Baad mein (chunk upload fail hone ke baad)
+   banane par browser use band (suspended) rakhta hai aur record hui
+   video mein awaaz aati hi nahi - yahi purani galti thi. */
+let portfolioAC=null;
+function ensurePortfolioAC(){
+ try{
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)return null;
+  if(!portfolioAC)portfolioAC=new AC();
+  if(portfolioAC.state==="suspended")portfolioAC.resume().catch(()=>{});
+  return portfolioAC;
+ }catch(e){return null}
+}
+function portfolioMime(){
+ /* MP4 (AAC awaaz) pehle: Android app/WebView mein sabse pakka chalta
+    hai. Na mile to WebM (Opus awaaz). */
+ return ["video/mp4;codecs=avc1,mp4a.40.2","video/mp4","video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"]
+  .find(m=>{try{return MediaRecorder.isTypeSupported(m)}catch(e){return false}});
+}
+/* Compress ke time awaaz naapo: asal video mein awaaz thi lekin record
+   mein bilkul khaamoshi aayi to silent=true milega aur woh video save
+   nahi hogi - dusra tareeka chalega. */
 async function compressPortfolioVideo(f){
  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)return null;
- let blob=await compressPortfolioOnce(f,400000);
- if(blob&&blob.size>470000)blob=await compressPortfolioOnce(f,240000);
- return blob;
+ let r=await compressPortfolioOnce(f,400000);
+ if(!r||r.silent){
+  const d=await compressPortfolioDirect(f,400000);
+  if(d&&d.blob&&(!r||!d.silent||r.silent))r=d;
+ }
+ if(r&&r.blob&&r.blob.size>470000){
+  let r2=await compressPortfolioOnce(f,240000);
+  if(!r2||r2.silent){
+   const d2=await compressPortfolioDirect(f,240000);
+   if(d2&&d2.blob&&(!r2||!d2.silent))r2=d2;
+  }
+  if(r2&&r2.blob)r=r2;
+ }
+ return r;
 }
 function compressPortfolioOnce(f,target){
  return new Promise(resolve=>{
   const url=URL.createObjectURL(f);
   const v=document.createElement("video");
   v.src=url;v.playsInline=true;v.preload="auto";v.volume=0;
-  let done=false,lastPct=-1,ac=null,audioSrc=null;
-  const finish=b=>{if(done)return;done=true;try{v.pause()}catch(e){}try{if(ac)ac.close()}catch(e){}URL.revokeObjectURL(url);resolve(b)};
+  let done=false,lastPct=-1,audioSrc=null,analyser=null,peak=0,hasAudio=false,forcedSilent=false,ac=null;
+  const finish=b=>{if(done)return;done=true;try{v.pause()}catch(e){}URL.revokeObjectURL(url);
+   resolve(b?{blob:b,hasAudio:hasAudio,silent:!!(hasAudio&&(forcedSilent||peak<0.0015))}:null)};
   v.onerror=()=>finish(null);
   v.onloadedmetadata=async()=>{
    try{
@@ -4878,38 +4929,101 @@ function compressPortfolioOnce(f,target){
     c.height=Math.max(2,Math.round((v.videoHeight||640)*scale/2)*2);
     const ctx=c.getContext("2d");
     const stream=c.captureStream(24);
-    try{
-     const AC=window.AudioContext||window.webkitAudioContext;
-     /* Awaaz alag se decode karke recorder mein bhejo. Pehle video ka
-        volume 0 tha aur awaaz usi band volume wale video se li ja rahi
-        thi, isiliye save hui portfolio video dono taraf bina awaaz
-        chalti thi. Decode wale raste mein video khaamosh chal sakta hai
-        (autoplay bhi nahi rukega, phone par awaaz bhi nahi bajegi) aur
-        asal awaaz recorder mein jayegi. Decode na ho to video ko
-        volume 1 par seedha recorder se jodo - speaker se kabhi nahi. */
-     if(AC){ac=new AC();const dest=ac.createMediaStreamDestination();
-      let decoded=null;
-      if(f.size<=60000000&&dur<=240){try{decoded=await ac.decodeAudioData(await f.arrayBuffer())}catch(e){decoded=null}}
-      if(decoded){audioSrc=ac.createBufferSource();audioSrc.buffer=decoded;audioSrc.connect(dest)}
-      else{const sn=ac.createMediaElementSource(v);sn.connect(dest);v.muted=false;v.volume=1}
-      dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));await ac.resume()}
-    }catch(e){}
+    ac=ensurePortfolioAC();
+    if(ac){
+     const dest=ac.createMediaStreamDestination();
+     analyser=ac.createAnalyser();analyser.fftSize=2048;
+     let decoded=null;
+     if(f.size<=60000000&&dur<=240){try{decoded=await ac.decodeAudioData(await f.arrayBuffer())}catch(e){decoded=null}}
+     if(decoded){
+      /* Asal awaaz hai ya nahi, decode hue sound se pakka karo. */
+      try{const ch=decoded.getChannelData(0);let p=0;const step=Math.max(1,Math.floor(ch.length/20000));
+       for(let i=0;i<ch.length;i+=step){const a=Math.abs(ch[i]);if(a>p)p=a}
+       hasAudio=p>0.002;}catch(e){hasAudio=true}
+      audioSrc=ac.createBufferSource();audioSrc.buffer=decoded;
+      audioSrc.connect(dest);audioSrc.connect(analyser);
+     }else{
+      hasAudio=!!((v.audioTracks&&v.audioTracks.length)||v.mozHasAudio||v.webkitAudioDecodedByteCount);
+      const sn=ac.createMediaElementSource(v);
+      sn.connect(dest);sn.connect(analyser);
+      v.muted=false;v.volume=1;
+     }
+     dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+     /* Engine chalu hone ka wait karo, lekin atko mat. */
+     try{await Promise.race([ac.resume(),new Promise(r=>setTimeout(r,1500))])}catch(e){}
+     if(ac.state!=="running"&&hasAudio)forcedSilent=true;
+    }else if(v.audioTracks&&v.audioTracks.length)hasAudio=true;
     const bps=Math.max(80000,Math.min(850000,Math.floor(target*8/Math.max(dur,1))-64000));
-    const mime=["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm","video/mp4"].find(m=>{try{return MediaRecorder.isTypeSupported(m)}catch(e){return false}});
+    const mime=portfolioMime();
     const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:bps,audioBitsPerSecond:64000}:{videoBitsPerSecond:bps});
     const parts=[];
     rec.ondataavailable=e=>{if(e.data&&e.data.size)parts.push(e.data)};
     rec.onerror=()=>finish(null);
     rec.onstop=()=>{const b=new Blob(parts,{type:(mime||"video/webm").split(";")[0]});finish(b.size?b:null)};
+    const buf=analyser?new Float32Array(analyser.fftSize):null;
     let raf;
     const draw=()=>{try{ctx.drawImage(v,0,0,c.width,c.height)}catch(e){}
+     if(analyser&&buf){try{analyser.getFloatTimeDomainData(buf);
+      for(let i=0;i<buf.length;i+=8){const a=Math.abs(buf[i]);if(a>peak)peak=a}}catch(e){}}
      if(!v.ended&&!done){raf=requestAnimationFrame(draw);
       const pct=Math.min(99,Math.round(v.currentTime/dur*100));
       if(pct>=lastPct+10){lastPct=pct;toast("Preparing portfolio video... "+pct+"% — please keep the app open.")}}};
     v.onended=()=>{cancelAnimationFrame(raf);try{rec.stop()}catch(e){finish(null)}};
     rec.start(500);draw();
-    try{await v.play()}catch(e){v.muted=true;v.volume=0;await v.play()}
-    if(audioSrc){try{audioSrc.start(0,Math.min(v.currentTime||0,Math.max(0,(audioSrc.buffer?audioSrc.buffer.duration:0)-0.1)))}catch(e){}}
+    try{await v.play()}catch(e){v.muted=true;v.volume=0;if(hasAudio&&!audioSrc)forcedSilent=true;await v.play()}
+    if(v.webkitAudioDecodedByteCount)hasAudio=true;
+    if(audioSrc){try{audioSrc.start(0,Math.min(v.currentTime||0,Math.max(0,(audioSrc.buffer?audioSrc.buffer.duration:0)-0.1)))}catch(e){forcedSilent=hasAudio}}
+    setTimeout(()=>{if(!done)try{rec.stop()}catch(e){finish(null)}},(dur+20)*1000);
+   }catch(e){finish(null)}
+  };
+ });
+}
+/* Dusra tareeka: video element se seedha uski asal video+awaaz wali
+   stream record karo (canvas/AudioContext wala rasta nahi). Isme
+   taiyaari ke time phone se awaaz baj sakti hai, isliye pehle bata do.
+   Awaaz wali track hi na mile to ye tareeka chhod do. */
+function compressPortfolioDirect(f,target){
+ return new Promise(resolve=>{
+  const url=URL.createObjectURL(f);
+  const v=document.createElement("video");
+  v.src=url;v.playsInline=true;v.preload="auto";v.muted=false;v.volume=1;
+  let done=false,lastPct=-1,analyser=null,peak=0,hasAudio=false,ac=null;
+  const finish=b=>{if(done)return;done=true;try{v.pause()}catch(e){}URL.revokeObjectURL(url);
+   const measured=!!(ac&&ac.state==="running"&&analyser);
+   resolve(b?{blob:b,hasAudio:hasAudio,silent:!!(hasAudio&&measured&&peak<0.0015)}:null)};
+  v.onerror=()=>finish(null);
+  v.onloadedmetadata=async()=>{
+   try{
+    const dur=isFinite(v.duration)&&v.duration>0?v.duration:30;
+    const cap=v.captureStream||v.mozCaptureStream;
+    if(!cap){finish(null);return}
+    const stream=cap.call(v);
+    if(!stream||!stream.getVideoTracks().length){finish(null);return}
+    hasAudio=stream.getAudioTracks().length>0;
+    if(!hasAudio){finish(null);return}
+    ac=ensurePortfolioAC();
+    if(ac){try{analyser=ac.createAnalyser();analyser.fftSize=2048;
+     ac.createMediaStreamSource(stream).connect(analyser);
+     await Promise.race([ac.resume(),new Promise(r=>setTimeout(r,1000))]);}catch(e){analyser=null}}
+    toast("Preparing portfolio video with sound... sound may play for a few seconds. Please keep the app open.");
+    const bps=Math.max(80000,Math.min(850000,Math.floor(target*8/Math.max(dur,1))-64000));
+    const mime=portfolioMime();
+    const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:bps,audioBitsPerSecond:64000}:{videoBitsPerSecond:bps});
+    const parts=[];
+    rec.ondataavailable=e=>{if(e.data&&e.data.size)parts.push(e.data)};
+    rec.onerror=()=>finish(null);
+    rec.onstop=()=>{const b=new Blob(parts,{type:(mime||"video/webm").split(";")[0]});finish(b.size?b:null)};
+    const buf=analyser?new Float32Array(analyser.fftSize):null;
+    let raf;
+    const draw=()=>{
+     if(analyser&&buf){try{analyser.getFloatTimeDomainData(buf);
+      for(let i=0;i<buf.length;i+=8){const a=Math.abs(buf[i]);if(a>peak)peak=a}}catch(e){}}
+     if(!v.ended&&!done){raf=requestAnimationFrame(draw);
+      const pct=Math.min(99,Math.round(v.currentTime/dur*100));
+      if(pct>=lastPct+10){lastPct=pct;toast("Preparing portfolio video... "+pct+"% — please keep the app open.")}}};
+    v.onended=()=>{cancelAnimationFrame(raf);try{rec.stop()}catch(e){finish(null)}};
+    rec.start(500);draw();
+    await v.play();
     setTimeout(()=>{if(!done)try{rec.stop()}catch(e){finish(null)}},(dur+20)*1000);
    }catch(e){finish(null)}
   };
