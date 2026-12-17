@@ -1063,17 +1063,14 @@ function playNotifSound(){
  }catch(e){}
 }
 function showMsgNotification(tid,m){
+ /* Background popup aur background sound band (Sahil ka faisla):
+    app saamne khula ho tabhi andar wala banner + ding aayega.
+    App background/band ho to na popup, na awaaz, na system notification. */
+ if(document.hidden)return;
  const other=notifOther(tid);
  const preview=msgPreview(m,chatActions(tid))||"New message";
  playNotifSound();
  try{if(navigator.vibrate)navigator.vibrate(120)}catch(e){}
- /* System notification (permission ho to), khaaskar app background mein ho tab */
- try{
-  if("Notification" in window&&Notification.permission==="granted"&&document.hidden){
-   const n=new Notification(other.name,{body:preview,tag:"skil-"+tid});
-   n.onclick=()=>{window.focus();openChat(tid);n.close()};
-  }
- }catch(e){}
  let el=$("msgNotif");
  if(!el){el=document.createElement("div");el.id="msgNotif";el.className="msg-notif";document.body.appendChild(el)}
  el.classList.toggle("dev-golden-notif",isDeveloperChat(tid));
@@ -1128,14 +1125,8 @@ function checkNewMsgNotifications(tid,msgs){
  if(chatId===tid&&!document.hidden&&$("chatBody"))return;
  showMsgNotification(tid,fresh);
 }
-/* Pehle tap par system notification ki permission maango (login ke baad),
-   taaki app background mein ho to notification bar mein bhi aaye. */
-document.addEventListener("pointerdown",()=>{
- try{
-  if(user&&"Notification" in window&&Notification.permission==="default")
-   Notification.requestPermission().catch(()=>{});
- }catch(e){}
-},{passive:true});
+/* Background notification band hai, isliye system notification ki
+   permission bhi nahi maangi jayegi. */
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function chooseRole(r){role=r;$("roleClient").classList.toggle("sel",r==="client");$("roleEditor").classList.toggle("sel",r==="editor");$("roleContinue").disabled=false}
 function showRolePage(){hideSplash();role="";$("loginPage").classList.add("hidden");$("appPage").classList.add("hidden");$("bottomNav").classList.add("hidden");$("rolePage").classList.remove("hidden");$("roleClient").classList.remove("sel");$("roleEditor").classList.remove("sel");$("roleContinue").disabled=true;window.scrollTo(0,0)}
@@ -2073,14 +2064,14 @@ async function cloudPushMsg(tid,msg,skipEnsure){
  }
 }
 let appEntered=false,currentTab="home";
-/* App band / home screen par ho tab bhi message aur call ka popup:
-   APK ke andar wali background service ko login ki jaankari do,
-   woh naye message/call par phone par notification degi. */
+/* Background popup aur background sound band (Sahil ka faisla):
+   APK ki background service chalu hi nahi hogi. Purane version ki
+   service chal rahi ho to use band kar do, taaki app ke bahar na
+   popup aaye na awaaz. Message/call sirf app ke andar dikhega. */
 function startNativeNotifications(){
  try{
-  if(!window.SkilNative||typeof SkilNative.startNotifications!=="function")return;
-  if(!user||!user.uid||!user.role||!fbAuth||!fbAuth.currentUser)return;
-  SkilNative.startNotifications(user.uid,user.role,fbAuth.currentUser.refreshToken||"",firebaseConfig.apiKey,firebaseConfig.projectId);
+  if(window.SkilNative&&typeof SkilNative.stopNotifications==="function")
+   SkilNative.stopNotifications();
  }catch(e){}
 }
 function enterApp(){
@@ -4246,7 +4237,6 @@ function showCallUI(name,status,incoming){
   <div class="call-head"><h2>${esc(name)}</h2><div class="call-status" id="callStatus">${esc(status)}</div></div>
   <div class="call-btns">
    ${incoming?`<div class="call-ctl"><button class="end" title="Reject" aria-label="Reject" onclick="rejectCall()">${SVG_PHONE}</button><span>Reject</span></div>`
-    +callCtl("callSpk","Speaker",spk?SVG_SPK:SVG_SPK_OFF,spk,"toggleCallSpeaker()")
     +`<div class="call-ctl"><button class="accept" title="Accept" aria-label="Accept" onclick="acceptCall()">${SVG_PHONE}</button><span>Accept</span></div>`
    :callCtl("callMute","Mute",muted?SVG_MIC_OFF:SVG_MIC,muted,"toggleCallMute()")
     +callCtl("callCam","Camera",camOff?SVG_VID_OFF:SVG_VID,camOff,"toggleCallCam()")
@@ -5308,47 +5298,15 @@ function openSettings(){
  <button class="btn danger logout-big" onclick="logout()">Log out</button>`);
 }
 function settingsNotifications(){
- const nativeApp=!!(window.SkilNative&&typeof SkilNative.openNotificationSettings==="function");
- const supported="Notification" in window;
- const perm=supported?Notification.permission:"unsupported";
- const status=nativeApp?"📱 Home-screen popups for messages and calls":!supported?"Not supported in this browser":perm==="granted"?"✅ On for this device":perm==="denied"?"⛔ Blocked in browser settings":"Off — tap Turn on below";
  openSheet(`<div class="sheet-head"><h2>Notifications</h2><button class="sheet-x" aria-label="Back to settings" onclick="openSettings()">✕</button></div>
- <p class="sub">When a new message comes, a banner will appear at the top of your screen with a sound. You can reply from the banner itself. Calls will ring with sound and vibration.</p>
- <div class="settings-account"><b>Status</b><span>${status}</span></div>
- ${nativeApp?`<button class="btn" onclick="try{SkilNative.openNotificationSettings()}catch(e){}">Allow notifications in phone settings</button>
- <div class="info-text"><h3>Message and call popups</h3><ul><li>Tap the button above and keep notifications <b>Allowed</b> for SKIL Edits.</li><li>Then messages and calls will pop up on your home screen even when the app is closed or you are using another app.</li><li>If popups still do not come, open phone Settings → Apps → SKIL Edits → Battery and choose <b>Unrestricted</b>.</li></ul></div>`:""}
- ${supported&&perm==="default"?`<button class="btn" onclick="enableNotifications()">Turn on notifications</button>`:""}
- ${supported&&perm==="denied"?`<div class="info-text"><h3>How to allow notifications</h3><ul><li>Tap the lock / tune icon beside the address bar in Chrome.</li><li>Open Site settings, then Notifications.</li><li>Choose Allow, then come back and tap Send test notification.</li></ul></div>`:""}
- <button class="btn ${supported&&perm==="default"?"ghost":""}" onclick="testNotification()">Send test notification</button>
- <p class="small" style="margin-top:12px">In the installed SKIL Edits app, new messages and calls will pop up on your home screen even when the app is closed. Keep notifications allowed for SKIL Edits in your phone settings.</p>`);
+ <p class="sub">Background popups and background sound are off. When a new message comes while you are using the app, a banner will appear at the top of your screen with a sound, and you can reply from the banner itself. Nothing pops up or rings outside the app.</p>
+ <div class="settings-account"><b>Status</b><span>Inside the app only</span></div>
+ <button class="btn" onclick="testNotification()">Send test notification</button>`);
 }
-async function enableNotifications(){
- if(!("Notification" in window))return toast("Notifications are not supported in this browser.");
- try{
-  const result=await Notification.requestPermission();
-  toast(result==="granted"?"Notifications turned on ✅":"Notifications were not turned on.");
- }catch(e){toast("Could not turn on notifications. Please try again.")}
- settingsNotifications();
-}
-async function testNotification(){
+function testNotification(){
  playNotifSound();
  try{if(navigator.vibrate)navigator.vibrate(120)}catch(e){}
- if(!("Notification" in window))return toast("Test sound played. System notifications are not supported in this browser.");
- if(Notification.permission==="default"){
-  try{await Notification.requestPermission()}catch(e){}
- }
- if(Notification.permission==="granted"){
-  try{
-   const n=new Notification("SKIL Edits",{body:"Notifications are working. New messages will appear like this.",tag:"skil-test"});
-   n.onclick=()=>{window.focus();n.close()};
-   toast("Test notification sent ✅");
-  }catch(e){toast("Test sound played, but the system notification could not be shown.")}
- }else if(Notification.permission==="denied"){
-  toast("Notifications are blocked. Please allow them in Chrome site settings.");
- }else{
-  toast("Notifications were not turned on.");
- }
- settingsNotifications();
+ toast("Test sound played ✅");
 }
 function settingsChangePassword(){
  const fbUser=fbAuth?fbAuth.currentUser:null;
@@ -5445,7 +5403,7 @@ function supportAnswer(q){
  if(/package|service|price|launch/.test(t))return "To launch a package: open Services, then + New package. Choose Basic, Standard, Premium or a custom name, add your Price, write what is included, delivery days and revisions, then tap Create package. Your package will appear in Explore with full details. On the Home page only editor accounts are shown, not packages.";
  if(/payment|pay|qr|scanner|paise|paisa|money/.test(t))return "Payment is direct between client and editor. The editor sends a payment QR code photo in chat, the client scans and pays, then sends the screenshot in chat. If the screenshot is sent in chat, the payment record appears automatically in Settings, then Payment History. If no screenshot is sent, payment confirmation appears in chat 1 minute after the editor sends the edited video in chat. If both client and editor tap Yes, the client is asked to send the payment screenshot and the record is added after the screenshot — it cannot be added or edited by hand. SKIL Edits does not hold your money.";
  if(/client|hire|order|kaam|work/.test(t))return "Clients find editors in Explore and hire a package or tap Contact. Only a client can start a conversation, so editors are not disturbed by spam. Keep your profile complete, launch a package, and stay Online so clients message you.";
- if(/notif/.test(t))return "Open Settings, then Notifications, and tap Turn on notifications, then Send test notification. If it says Blocked, tap the lock / tune icon beside the Chrome address bar, then Site settings, then Notifications, then Allow. In the installed app, messages and calls pop up on the home screen even when the app is closed, as long as notifications are allowed for SKIL Edits in phone settings.";
+ if(/notif/.test(t))return "Open Settings, then Notifications, and tap Turn on notifications, then Send test notification. If it says Blocked, tap the lock / tune icon beside the Chrome address bar, then Site settings, then Notifications, then Allow. Background popups and background sound are off, so messages show inside the app while you are using it.";
  if(/call|ring/.test(t))return "Calls ring only when the other person's app is open and logged in. If they do not answer in 30 seconds, the call ends and a missed call is saved in chat. Allow microphone and camera permission when Chrome asks. Speaker ON makes the sound loud, OFF makes it soft like an earpiece.";
  if(/file|video send|upload|footage|mb|gb|quality/.test(t))return "In chat, tap + then Videos or Files. You can choose many videos at once; they send one by one in original quality, so quality does not break. Files sends the video as a document with its original name and size. Keep the app open while a large video is sending.";
  if(/login|password|otp|sign/.test(t))return "Log in with Google, or with your email and your SKIL Edits password — never your Gmail password. Forgot it? Use Forgot password on the login page and a reset link will come to your email. Once logged in, the same link opens straight inside. If you delete the app or clear all data, you will log in again with email.";
