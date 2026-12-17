@@ -4,6 +4,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>SKIL Edits</title>
+<meta name="description" content="SKIL Edits - video editors and clients meet here.">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SKIL Edits">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
 html,body{touch-action:manipulation;-webkit-text-size-adjust:100%}
@@ -644,9 +653,25 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 #roleContinue:disabled{opacity:.38;box-shadow:none;cursor:default}
 #splashPage{min-height:70vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}#splashPage img{width:96px;height:96px;border-radius:50%;object-fit:cover}#splashPage h1{font-size:28px;letter-spacing:1px}#splashPage p{color:#a3a3a3;font-size:14px}
 .auth-err{display:none;background:#2a0d10;border:1px solid #5b1a20;color:#fb7185;border-radius:13px;padding:12px 14px;font-size:14px;margin-top:14px;line-height:1.45}
+
+/* Install app bar */
+#installBar{position:fixed;left:14px;right:14px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:9990;max-width:532px;margin:0 auto;background:#161616;border:1px solid #f43f4e;border-radius:18px;padding:12px 12px 12px 14px;display:flex;align-items:center;gap:11px;box-shadow:0 14px 44px rgba(0,0,0,.65)}
+#installBar img{width:44px;height:44px;border-radius:12px;object-fit:cover;flex:0 0 auto}
+#installBar .ib-main{flex:1;min-width:0}
+#installBar .ib-main b{display:block;font-size:15px}
+#installBar .ib-main span{display:block;font-size:12px;color:#a3a3a3;margin-top:2px;line-height:1.35}
+#installBtn{flex:0 0 auto;border:0;border-radius:12px;padding:11px 15px;background:linear-gradient(135deg,#ff2e4d,#f43f4e);color:#fff;font-size:14px;font-weight:800;cursor:pointer}
+#installClose{flex:0 0 auto;border:0;background:transparent;color:#a3a3a3;font-size:17px;cursor:pointer;padding:4px 2px}
 </style>
 </head>
 <body>
+
+<div id="installBar" class="hidden">
+<img src="icon.svg" alt="SKIL Edits">
+<div class="ib-main"><b>Install SKIL Edits</b><span>Download the app on your phone. It opens without the browser.</span></div>
+<button id="installBtn" onclick="installApp()">Install</button>
+<button id="installClose" aria-label="Close" onclick="hideInstallBar()">✕</button>
+</div>
 <div class="wrap">
 
 <!-- SPLASH: login yaad hai to seedha andar, login page flash nahi hoga -->
@@ -5011,6 +5036,56 @@ function closeSheet(){$("sheetRoot").innerHTML=""}
    setTimeout(()=>{if(!authResolved){hideSplash();$("loginPage").classList.remove("hidden")}},6000);
   }
  }catch(e){hideSplash();$("loginPage").classList.remove("hidden")}
+})();
+</script>
+
+<script>
+/* ===== Installable app (PWA): phone par download/install ===== */
+(function(){
+  if("serviceWorker" in navigator){
+    window.addEventListener("load",function(){
+      navigator.serviceWorker.register("sw.js").catch(function(){});
+    });
+  }
+  var deferredPrompt=null;
+  function isInstalled(){
+    return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone===true;
+  }
+  window.hideInstallBar=function(){
+    var bar=document.getElementById("installBar");
+    if(bar)bar.classList.add("hidden");
+    try{sessionStorage.setItem("installBarClosed","1")}catch(e){}
+  };
+  function showInstallBar(){
+    if(isInstalled())return;
+    try{if(sessionStorage.getItem("installBarClosed")==="1")return}catch(e){}
+    var bar=document.getElementById("installBar");
+    if(bar)bar.classList.remove("hidden");
+  }
+  window.installApp=function(){
+    if(deferredPrompt){
+      deferredPrompt.prompt();
+      deferredPrompt.userChoice.then(function(choice){
+        if(choice&&choice.outcome==="accepted")hideInstallBar();
+        deferredPrompt=null;
+      }).catch(function(){deferredPrompt=null});
+      return;
+    }
+    var isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent);
+    if(typeof toast==="function"){
+      toast(isIOS
+        ? "Tap the Share button, then choose 'Add to Home Screen'."
+        : "Tap 'Install app' in the Chrome ⋮ menu to download the app on your phone.");
+    }
+  };
+  window.addEventListener("beforeinstallprompt",function(e){
+    e.preventDefault();
+    deferredPrompt=e;
+    showInstallBar();
+  });
+  window.addEventListener("appinstalled",function(){hideInstallBar()});
+  /* Prompt na aaye tab bhi Install wala rasta dikhao (menu se install hoga) */
+  setTimeout(showInstallBar,2500);
 })();
 </script>
 </body>
