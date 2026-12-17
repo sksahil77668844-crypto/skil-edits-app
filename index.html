@@ -113,7 +113,7 @@ nav button.on{color:#f43f4e}
 .chat-head-id{display:flex;align-items:center;gap:11px;flex:1;min-width:0;background:none;border:0;color:inherit;font:inherit;text-align:left;padding:0;cursor:pointer}
 .presence{font-size:12.5px;color:#8a8a8a;line-height:1.5;font-weight:600}
 .presence.online{color:#22c55e}
-.call-log{clear:both;text-align:center;margin:12px 0}
+.call-log{clear:both;text-align:center;margin:12px 0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .call-log span{display:inline-block;background:#1c1c1c;border:1px solid #333;color:#e5e5e5;padding:8px 16px;border-radius:999px;font-size:13px;font-weight:600}
 .call-log span.missed{color:#fb7185;border-color:#4c1d24}
 .call-log .callback-btn{display:block;margin:9px auto 0;background:#f43f4e;color:#fff;border:0;border-radius:999px;padding:9px 22px;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 8px 22px rgba(244,63,94,.35)}
@@ -1018,6 +1018,10 @@ function pushMsg(tid,text,media,opts){
    const total=Math.max(1,Math.ceil(uploadFile.size/CHAT_CHUNK_RAW));
    msg.chunks=total;msg.videoChunks=total;
    chatVideoCache[msg.id]=URL.createObjectURL(uploadFile);
+   /* Apni bheji file bhi app ke andar save kar do, warna chat dobara
+      kholne par woh phir downloading jaisi dikhti thi. */
+   markDownloadedInApp(msg.id);
+   idbPut(msg.id,uploadFile);
   }else{
    const b64=String(media.data).split(",")[1]||"";
    chunks=[];for(let i=0;i<b64.length;i+=600000)chunks.push(b64.slice(i,i+600000));
@@ -1095,7 +1099,7 @@ function idbOpen(){return new Promise((res,rej)=>{try{const r=indexedDB.open("sk
  r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}})}
 async function idbPut(id,blob){try{const db=await idbOpen();
  await new Promise((res,rej)=>{const tx=db.transaction("blobs","readwrite");
-  tx.objectStore("blobs").put(blob,id);tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}catch(e){}}
+  tx.objectStore("blobs").put(blob,id);tx.oncomplete=res;tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error)});return true}catch(e){return false}}
 async function idbGet(id){try{const db=await idbOpen();
  return await new Promise((res,rej)=>{const rq=db.transaction("blobs").objectStore("blobs").get(id);
   rq.onsuccess=()=>res(rq.result||null);rq.onerror=()=>rej(rq.error)})}catch(e){return null}}
@@ -1104,9 +1108,24 @@ function hydrateInAppMedia(tid,m){
  if(!m||!m.id||chatVideoCache[m.id]||idbHydrating[m.id])return;
  idbHydrating[m.id]=true;
  idbGet(m.id).then(blob=>{
-  if(blob&&!chatVideoCache[m.id]){chatVideoCache[m.id]=URL.createObjectURL(blob);
-   if(chatId===tid&&$("chatBody"))paintChat()}
- }).catch(()=>{});
+  delete idbHydrating[m.id];
+  if(blob){markDownloadedInApp(m.id);
+   if(!chatVideoCache[m.id]){chatVideoCache[m.id]=URL.createObjectURL(blob);
+    if(chatId===tid&&$("chatBody"))paintChat()}}
+ }).catch(()=>{delete idbHydrating[m.id]});
+}
+/* Download ho chuki file par click: pehle app ke andar wali copy kholo,
+   dobara download mat karo. Copy na mile (purani file) tabhi chunks se lao. */
+async function openReadyMedia(key){
+ const item=chatMediaRegistry[key];if(!item||!item.msgId)return;
+ if(item.src)return openChatMedia(key);
+ const blob=await idbGet(item.msgId);
+ if(blob){markDownloadedInApp(item.msgId);
+  if(!chatVideoCache[item.msgId])chatVideoCache[item.msgId]=URL.createObjectURL(blob);
+  item.src=chatVideoCache[item.msgId];
+  if(chatId===item.tid&&$("chatBody"))paintChat();
+  return openChatMedia(key)}
+ startInAppDownload(key);
 }
 function dlCircleHTML(downloading,prog){
  if(downloading)return`<span class="dl-circle" aria-label="Downloading"><span class="dl-ring"></span><span class="dl-pct">${prog!==null&&prog!==undefined?prog+"%":""}</span></span>`;
@@ -1122,6 +1141,16 @@ function startInAppDownload(key){
  if(chatId===tid&&$("chatBody"))paintChat();
  (async()=>{
   try{
+   /* Ek baar download ho chuki file app ke andar pehle se hai:
+      use hi kholo, dobara download mat karo. */
+   const saved=await idbGet(id);
+   if(saved&&!state.cancelled){
+    markDownloadedInApp(id);
+    if(!chatVideoCache[id])chatVideoCache[id]=URL.createObjectURL(saved);
+    if(inAppDownloading[id]===state)delete inAppDownloading[id];
+    if(chatId===tid&&$("chatBody"))paintChat();
+    return;
+   }
    while(!state.cancelled){
     const m=(chats[tid]||[]).find(x=>x.id===id&&!isHiddenMsg(x));
     if(!m)break;
@@ -1346,7 +1375,7 @@ function paintChat(){
   if(m.type==="callLog"){
    const missed=!(m.callerId===user.uid)&&m.callState!=="declined";
    const callback=missed?`<button type="button" class="callback-btn" onclick="startCall(${m.callKind==="video"})">Callback</button>`:"";
-   return`<div class="call-log"><span class="${missed?"missed":""}">${esc(callLogText(m))}</span>${callback}</div>`;
+   return`<div class="call-log" data-mk="${esc(mk)}" oncontextmenu="return longPressMsg(event,this)"><span class="${missed?"missed":""}">${esc(callLogText(m))}</span>${callback}</div>`;
   }
   const quote=m.replyTo?`<div class="msg-quote"><b>Reply</b>${esc(m.replyTo.preview||"")}</div>`:"" ;
   const pinIc=acts.pinned[mk]?` <span class="msg-pin-ic">📌</span>`:"" ;
@@ -1361,7 +1390,7 @@ function paintChat(){
    const downloading=!!inAppDownloading[m.id];
    const sizeTxt=(m.size||m.videoSize)?fmtFileSize(m.size||m.videoSize):"";
    const body=src?`<div class="media-wrap" onclick="openChatMedia('${key}')"><video class="msg-video" src="${src}" playsinline preload="metadata" muted></video><span class="play-ic">▶</span></div>`
-    :ready?`<div class="video-pending">${dlCircleHTML(true,prog)}<span class="vp-size">${esc(sizeTxt)}</span></div>`
+    :ready?`<div class="video-pending" onclick="openReadyMedia('${key}')"><span class="dl-circle" aria-label="Play video">▶</span><span class="vp-size">${esc(sizeTxt)}</span></div>`
     :`<div class="video-pending" onclick="startInAppDownload('${key}')">${dlCircleHTML(downloading,downloading?prog:null)}<span class="vp-size">${esc(sizeTxt)}${downloading?" • "+(prog||0)+"%":""}</span></div>`;
    return`<div class="${cls} has-img" ${attrs}>${quote}${body}${m.text?`<div class="msg-cap">${esc(m.text)}${pinIc}</div>`:pinIc}${reactHTML}</div>`}
   if(m.type==="voice"){const src=chatVideoSrc(chatId,m);
@@ -1381,10 +1410,10 @@ function paintChat(){
    const meta=[sizeTxt,ext?ext.toUpperCase():""].filter(Boolean).join(" • ");
    const prog=src?null:chatMediaProgress(chatId,m);
    const downloading=!!inAppDownloading[m.id];
-   const status=src?"Tap to open":downloading?((prog||0)+"%"):"";
-   const inner=`<span class="fic">📄</span><span class="fmain"><span class="fname">${esc(m.name||"File")}</span><small>${esc(meta)}${meta&&status?" • ":""}${esc(status)}</small></span>${src?"":dlCircleHTML(downloading||ready,downloading||ready?prog:null)}`;
+   const status=(src||ready)?"Tap to open":downloading?((prog||0)+"%"):"";
+   const inner=`<span class="fic">📄</span><span class="fmain"><span class="fname">${esc(m.name||"File")}</span><small>${esc(meta)}${meta&&status?" • ":""}${esc(status)}</small></span>${(src||ready)?"":dlCircleHTML(downloading,downloading?prog:null)}`;
    const body=src?`<div class="msg-file" onclick="openChatMedia('${key}')">${inner}</div>`
-    :ready?`<div class="msg-file">${inner}</div>`
+    :ready?`<div class="msg-file" onclick="openReadyMedia('${key}')">${inner}</div>`
     :`<div class="msg-file" onclick="startInAppDownload('${key}')">${inner}</div>`;
    return`<div class="${cls}" ${attrs}>${quote}${body}${m.text?`<div class="msg-cap">${esc(m.text)}${pinIc}</div>`:pinIc}${reactHTML}</div>`}
   if(isChatImage(m.image)){chatMediaRegistry[key]={kind:"image",src:m.image,name:"photo",mime:"",size:0};
@@ -1411,7 +1440,7 @@ function toggleVoice(btn){
 /* ===== Long press menu: reaction / Reply / Save / Pin / Delete ===== */
 let lpTimer=null,lpFired=false;
 function bindLongPress(){
- document.querySelectorAll("#chatBody .msg").forEach(el=>{
+ document.querySelectorAll("#chatBody .msg,#chatBody .call-log").forEach(el=>{
   el.addEventListener("pointerdown",e=>{
    if(e.target.closest(".msg-react"))return;
    lpFired=false;clearTimeout(lpTimer);
@@ -1428,6 +1457,16 @@ function openMsgMenu(mk){
  const m=chatMsgRegistry[mk];if(!m)return;
  closeMsgMenu();menuMsgKey=mk;
  const mine=(m.from===user.uid||m.from==="me");
+ if(m.type==="callLog"){
+  /* Missed/no-answer call par long press: sirf apni taraf se delete.
+     Dusri taraf ka missed-call record uske paas rahega. */
+  const o=document.createElement("div");o.className="msg-menu-bg";
+  o.innerHTML=`<div class="msg-menu-card" id="msgMenuCard">
+   <button onclick="deleteMsgForYou()"><span class="mi">🗑</span>Delete for you</button>
+  </div>`;
+  o.addEventListener("click",e=>{if(e.target===o)closeMsgMenu()});
+  document.body.appendChild(o);return;
+ }
  const acts=chatActions(chatId);
  const isPinned=!!acts.pinned[mk];
  const o=document.createElement("div");o.className="msg-menu-bg";
@@ -1929,7 +1968,57 @@ function refreshCallBtns(){
  updateCallDPs();
 }
 function setCallStatus(t){const e=$("callStatus");if(e)e.textContent=t}
+/* ===== Fixed ringtone (koi change nahi kar sakta, setting hi nahi hai) =====
+   Caller ko ringback (tuut-tuut) aur receiver ko ringtone sunegi.
+   Awaaz app ke andar hi banti hai (WebAudio), koi file nahi chahiye. */
+const CALL_RING_TIMEOUT_MS=30000;/* background timer: screen par nahi dikhta */
+let ringCtx=null,ringTimer=null,ringNodes=[];
+function unlockRingAudio(){
+ try{
+  const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+  if(!ringCtx)ringCtx=new AC();
+  if(ringCtx.state==="suspended")ringCtx.resume().catch(()=>{});
+ }catch(e){}
+}
+/* Browser bina tap ke awaaz rok sakta hai, isliye pehle tap par hi
+   audio unlock kar do taaki baad mein incoming ringtone baj sake. */
+document.addEventListener("pointerdown",unlockRingAudio,{passive:true});
+function ringTone(freq,startAt,dur,vol){
+ const osc=ringCtx.createOscillator(),g=ringCtx.createGain();
+ osc.type="sine";osc.frequency.value=freq;
+ g.gain.setValueAtTime(0.0001,startAt);
+ g.gain.exponentialRampToValueAtTime(vol,startAt+0.03);
+ g.gain.setValueAtTime(vol,startAt+dur-0.05);
+ g.gain.exponentialRampToValueAtTime(0.0001,startAt+dur);
+ osc.connect(g);g.connect(ringCtx.destination);
+ osc.start(startAt);osc.stop(startAt+dur+0.05);
+ ringNodes.push(osc);
+}
+function playRingPattern(kind){
+ if(!ringCtx)return;
+ const t=ringCtx.currentTime+0.05;
+ if(kind==="outgoing"){
+  /* Caller wali ring: tuut... tuut... */
+  ringTone(425,t,1.0,0.07);
+ }else{
+  /* Receiver wali ringtone: chhoti si dhun, har baar wahi */
+  [[659,0],[784,0.22],[1047,0.44],[784,0.72],[659,0.94],[784,1.16]].forEach(([f,o])=>ringTone(f,t+o,0.2,0.09));
+ }
+}
+function startRingtone(kind){
+ stopRingtone();
+ unlockRingAudio();
+ if(!ringCtx)return;
+ playRingPattern(kind);
+ ringTimer=setInterval(()=>playRingPattern(kind),kind==="outgoing"?3000:2200);
+}
+function stopRingtone(){
+ if(ringTimer){clearInterval(ringTimer);ringTimer=null}
+ ringNodes.forEach(n=>{try{n.stop()}catch(e){}});
+ ringNodes=[];
+}
 function cleanupCall(){
+ stopRingtone();
  if(!callState)return;
  clearTimeout(callState.timeout);clearInterval(callState.timerInt);
  clearTimeout(callState.disconnectTimeout);clearInterval(callState.ringInt);
@@ -2089,6 +2178,7 @@ async function toggleCallSpeaker(){
 }
 function markCallConnected(){
  if(!callState||callState.connectedAt)return;
+ stopRingtone();
  clearTimeout(callState.timeout);clearTimeout(callState.disconnectTimeout);
  callState.connectedAt=Date.now();
  callState.timerInt=setInterval(()=>{if(callState)setCallStatus(fmtDur((Date.now()-callState.connectedAt)/1000))},1000);
@@ -2183,7 +2273,10 @@ async function startCall(video){
  delete earlyCandidates[callId];
  addCallTracks(callState.pc,stream);
  showCallUI(callOtherName(tid),video?"Calling (video)...":"Calling...",false);
- callState.timeout=setTimeout(()=>{if(callState&&!callState.connectedAt){toast("No answer. Please try again later.");endCall(true)}},45000);
+ startRingtone("outgoing");
+ /* Background timer (screen par sirf Calling dikhega): saamne wala
+    na uthaye to call apne aap kat jayegi aur missed call pad jayega. */
+ callState.timeout=setTimeout(()=>{if(callState&&!callState.connectedAt&&!callState.answeredAt){toast("No answer. Please try again later.");endCall(true)}},CALL_RING_TIMEOUT_MS);
  try{
   /* Client ne abhi-abhi thread banaya ho to chat doc pehle pakka kar lo,
      warna signal Firestore rules se ruk sakta hai. */
@@ -2199,6 +2292,8 @@ async function startCall(video){
 async function acceptCall(){
  if(!callState||!callState.incomingOffer||callState.accepting)return;
  callState.accepting=true;
+ stopRingtone();clearTimeout(callState.timeout);
+ try{if(navigator.vibrate)navigator.vibrate(0)}catch(e){}
  const offer=callState.incomingOffer;
  let stream;
  try{stream=await getCallStream(callState.video)}
@@ -2258,9 +2353,12 @@ function handleCallSignal(tid,m){
   callState={tid:tid,callId:m.callId,video:!!m.video,pc:null,localStream:null,remoteStream:null,caller:false,startedAt:m.at||Date.now(),incomingOffer:m.sdp,speakerOn:!!m.video,pendingCandidates:earlyCandidates[m.callId]||[],remotePhoto:m.fromPhoto||"",remoteCamOff:true};
   delete earlyCandidates[m.callId];
   showCallUI(callOtherName(tid),m.video?"Incoming video call":"Incoming voice call",true);
+  startRingtone("incoming");
   try{if(navigator.vibrate){navigator.vibrate([400,200,400]);
    callState.ringInt=setInterval(()=>{try{navigator.vibrate([400,200,400])}catch(e){}},2000)}}catch(e){}
-  callState.timeout=setTimeout(()=>{if(callState&&callState.incomingOffer&&!callState.pc)cleanupCall()},45000);
+  /* Na uthao to background timer se ring apne aap band ho jayegi.
+     Missed call ka record caller ki taraf se chat mein padega. */
+  callState.timeout=setTimeout(()=>{if(callState&&callState.incomingOffer&&!callState.pc){finishedCalls.add(callState.callId);cleanupCall()}},CALL_RING_TIMEOUT_MS);
   return;
  }
  /* Candidate offer/answer se pehle aa gaya ho to phenko mat, sambhal kar rakho */
@@ -2284,6 +2382,8 @@ function handleCallSignal(tid,m){
  }
  if(m.signalKind==="answer"&&callState.pc){
   callState.answeredAt=Date.now();
+  stopRingtone();clearTimeout(callState.timeout);
+  setCallStatus("Connecting...");
   if(callState.pc.signalingState==="stable")return;/* duplicate answer */
   if(m.fromPhoto){callState.remotePhoto=m.fromPhoto;const rd=$("remoteDP");if(rd)rd.innerHTML=callDPHTML(m.fromPhoto,callOtherName(tid))}
   callState.pc.setRemoteDescription(new RTCSessionDescription(m.sdp)).then(async()=>{
