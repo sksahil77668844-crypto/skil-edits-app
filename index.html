@@ -615,7 +615,7 @@ function startCloud(){
    const m=d.data();if(m.initiatedByRole!=="client")return;
    chatMeta[d.id]={...chatMeta[d.id],...m};store.set("chatMeta",chatMeta);
    if(!chatUnsubs[d.id])chatUnsubs[d.id]=fbDb.collection("chats").doc(d.id).collection("messages").orderBy("at").onSnapshot(ms=>{
-    chats[d.id]=ms.docs.map(x=>({...x.data(),_id:x.id}));[...(chats[d.id]||[])].sort((a,b)=>((a.at||0)-(b.at||0))||(signalOrder(a)-signalOrder(b))).forEach(m=>handleCallSignal(d.id,m));try{store.set("chats",chats)}catch(e){}
+    chats[d.id]=ms.docs.map(x=>({...x.data(),_id:x.id}));[...(chats[d.id]||[])].sort((a,b)=>((a.at||0)-(b.at||0))||(signalOrder(a)-signalOrder(b))).forEach(m=>handleCallSignal(d.id,m));safePersistChats()
     if(chatId===d.id&&$("chatBody"))paintChat();
     if(!$("tab-messages").classList.contains("hidden"))renderMessages();
    },cloudFail);
@@ -867,7 +867,7 @@ function ensureDemoChat(){
  if(!user)return;
  if(!chatMeta[DEMO_CHAT_ID])chatMeta[DEMO_CHAT_ID]={demo:true,clientId:user.uid,clientName:"Demo Account",clientUsername:"demo",editorId:DEMO_UID,editorName:"Demo Account",editorUsername:"demo",initiatedByRole:"client",initiatedByUid:user.uid,createdAt:Date.now()};
  if(!chats[DEMO_CHAT_ID]||!chats[DEMO_CHAT_ID].length)chats[DEMO_CHAT_ID]=[{cid:"demo-welcome",from:DEMO_UID,fromRole:"demo",text:"Hi! This is a demo account for testing. Send a message, photo, video, file or voice note, and I will reply here.",at:Date.now()}];
- try{store.set("chatMeta",chatMeta);store.set("chats",chats)}catch(e){}
+ try{store.set("chatMeta",chatMeta)}catch(e){}safePersistChats()
 }
 function demoReply(text,media){
  let reply="Demo reply received. Chat is working correctly ✅";
@@ -880,7 +880,7 @@ function demoReply(text,media){
  setTimeout(()=>{
   if(!chats[DEMO_CHAT_ID])chats[DEMO_CHAT_ID]=[];
   chats[DEMO_CHAT_ID].push({cid:"m"+Date.now()+Math.random().toString(36).slice(2,9),from:DEMO_UID,fromRole:"demo",text:reply,at:Date.now()});
-  try{store.set("chats",chats)}catch(e){}
+  safePersistChats()
   if(chatId===DEMO_CHAT_ID&&$("chatBody"))paintChat();
   if(!$("tab-messages").classList.contains("hidden"))renderMessages();
  },900);
@@ -916,36 +916,77 @@ function canAccessThread(tid){
  if(user.role==="editor")return parts[1]===user.uid;
  return false;
 }
-const CHAT_VIDEO_MAX=8*1024*1024;/* 8 MB tak ki video hisso mein online jayegi */
+/* Badi video/file par koi hard size limit nahi hai: file chhote hisso (chunks)
+   mein online jati hai. Ek hissa 450 KB raw = lagbhag 600 KB base64, taaki
+   Firestore ka ek document 1 MB limit ke andar rahe. Asli limit phone ki
+   memory, internet speed aur Firestore storage quota hai, isliye GB wali
+   video ke liye aage Firebase Storage lagega. */
+const CHAT_CHUNK_RAW=450000;
+function bytesToB64(bytes){let bin="";for(let i=0;i<bytes.length;i+=32768)bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+32768));return btoa(bin)}
+function b64ToBytes(b64){const bin=atob(b64);const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return bytes}
+function fmtFileSize(n){n=+n||0;if(n>=1073741824)return (n/1073741824).toFixed(2)+" GB";if(n>=1048576)return (n/1048576).toFixed(1)+" MB";if(n>=1024)return Math.round(n/1024)+" KB";return n+" B"}
+/* Bade media chunks localStorage mein save karne ki koshish mat karo:
+   quota lagbhag 5-10 MB hai aur poori chat ko string banane se app atak sakta hai.
+   Cloud par data safe rehta hai, wahi se wapas aa jata hai. */
+function safePersistChats(){try{let total=0;for(const tid in chats){for(const m of (chats[tid]||[])){if(m&&m.data)total+=String(m.data).length;if(total>3500000)return}}store.set("chats",chats)}catch(e){}}
 const chatVideoCache={};/* apni bheji video turant dikhane ke liye (cloud par nahi jata) */
 function pushMsg(tid,text,media){
  if(!canAccessThread(tid))return false;
  if(!chats[tid])chats[tid]=[];
  const msg={cid:"m"+Date.now()+Math.random().toString(36).slice(2,9),from:user.uid,fromRole:user.role,text:text||"",at:Date.now()};
  if(pendingReply&&pendingReply.tid===tid){msg.replyTo={key:pendingReply.key,from:pendingReply.from,preview:pendingReply.preview};pendingReply=null}
- let chunks=null;
+ let chunks=null,uploadFile=null;
  if(media&&media.kind==="image"){msg.type="image";msg.image=media.data}
  if(media&&media.kind!=="image"){
   msg.type=media.kind;msg.id="m"+Date.now()+Math.random().toString(36).slice(2,9);
   msg.mime=media.mime||"application/octet-stream";msg.name=media.name||media.kind;msg.size=media.size||0;
   msg.duration=media.duration||0;
   msg.videoMime=msg.mime;msg.videoName=msg.name;msg.videoSize=msg.size;
-  const b64=String(media.data).split(",")[1]||"";
-  chunks=[];for(let i=0;i<b64.length;i+=600000)chunks.push(b64.slice(i,i+600000));
-  msg.chunks=chunks.length;msg.videoChunks=chunks.length;
-  /* Voice note chhota hota hai: data message ke saath hi save karo, taaki page
-     band karke dobara kholne par bhi play ho (sirf memory cache par na rahe). */
-  if(media.kind==="voice"&&String(media.data).length<=800000){msg.data=media.data;msg.chunks=0;msg.videoChunks=0;chunks=null}
-  chatVideoCache[msg.id]=media.data;
+  if(media.file){
+   /* Badi video/file: poori file memory mein load kiye bina, slice-slice
+      karke chunks mein bhejo. Isi liye 8 MB wali rukawat hat gayi. */
+   uploadFile=media.file;
+   const total=Math.max(1,Math.ceil(uploadFile.size/CHAT_CHUNK_RAW));
+   msg.chunks=total;msg.videoChunks=total;
+   chatVideoCache[msg.id]=URL.createObjectURL(uploadFile);
+  }else{
+   const b64=String(media.data).split(",")[1]||"";
+   chunks=[];for(let i=0;i<b64.length;i+=600000)chunks.push(b64.slice(i,i+600000));
+   msg.chunks=chunks.length;msg.videoChunks=chunks.length;
+   /* Voice note chhota hota hai: data message ke saath hi save karo, taaki page
+      band karke dobara kholne par bhi play ho (sirf memory cache par na rahe). */
+   if(media.kind==="voice"&&String(media.data).length<=800000){msg.data=media.data;msg.chunks=0;msg.videoChunks=0;chunks=null}
+   chatVideoCache[msg.id]=media.data;
+  }
  }
  chats[tid].push(msg);
  /* Demo chat cloud par nahi jata, isliye uske media chunks phone par hi save
-    karo, warna page dobara khulne par "loading" hi dikhta rahega. */
+    karo, warna page dobara khulne par "loading" hi dikhta rahega.
+    Bahut badi file demo mein sirf is session ke cache se chalegi. */
  if(tid===DEMO_CHAT_ID&&chunks)chunks.forEach((c,i)=>chats[tid].push({from:user.uid,fromRole:user.role,text:"",at:msg.at,type:"chunk",chunkOf:msg.id,index:i,data:c}));
- try{store.set("chats",chats)}catch(e){}
+ if(tid===DEMO_CHAT_ID&&uploadFile&&uploadFile.size<=32*1024*1024){
+  (async()=>{const total=msg.chunks;
+   for(let i=0;i<total;i++){const buf=await uploadFile.slice(i*CHAT_CHUNK_RAW,(i+1)*CHAT_CHUNK_RAW).arrayBuffer();
+    chats[tid].push({from:user.uid,fromRole:user.role,text:"",at:msg.at,type:"chunk",chunkOf:msg.id,index:i,data:bytesToB64(new Uint8Array(buf))})}
+   safePersistChats();if(chatId===tid&&$("chatBody"))paintChat();
+  })().catch(()=>{});
+ }
+ safePersistChats();
  if(tid===DEMO_CHAT_ID){demoReply(text,media);return true}
  (async()=>{
   await cloudPushMsg(tid,msg);
+  if(uploadFile){
+   const total=msg.chunks;let done=0,next=0,lastPct=-1;
+   const label=media.kind==="video"?"video":"file";
+   if(total>4)toast("Sending "+label+" ("+fmtFileSize(uploadFile.size)+")... Please keep the app open.");
+   const worker=async()=>{while(next<total){const i=next++;
+     const buf=await uploadFile.slice(i*CHAT_CHUNK_RAW,(i+1)*CHAT_CHUNK_RAW).arrayBuffer();
+     await cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:msg.at,type:"chunk",chunkOf:msg.id,index:i,data:bytesToB64(new Uint8Array(buf))});
+     done++;const pct=Math.floor(done/total*100);
+     if(total>4&&pct>=lastPct+10&&pct<100){lastPct=pct;toast("Sending "+label+"... "+pct+"% — please keep the app open.")}}};
+   await Promise.all([worker(),worker(),worker(),worker()]);
+   if(total>4)toast((media.kind==="video"?"Video":"File")+" sent ✅");
+  }
   if(chunks)for(let i=0;i<chunks.length;i++)
    await cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:msg.at,type:"chunk",chunkOf:msg.id,index:i,data:chunks[i]});
  })().catch(e=>{cloudFail(e);
@@ -960,8 +1001,15 @@ function chatVideoSrc(tid,m){
   .sort((a,b)=>a.index-b.index);
  const total=m.chunks||m.videoChunks;
  if(!total||parts.length<total)return "";
- const src="data:"+(m.mime||m.videoMime||"application/octet-stream")+";base64,"+parts.map(x=>x.data).join("");
+ /* Badi file ko ek vishaal data-string banane ke bajaye Blob banao,
+    taaki phone ki memory par bojh kam pade. */
+ const src=URL.createObjectURL(new Blob(parts.map(x=>b64ToBytes(x.data)),{type:m.mime||m.videoMime||"application/octet-stream"}));
  chatVideoCache[m.id]=src;return src;
+}
+function chatMediaProgress(tid,m){
+ const total=m.chunks||m.videoChunks;if(!total)return null;
+ const have=(chats[tid]||[]).filter(x=>(x.type==="chunk"||x.type==="videoChunk")&&x.chunkOf===m.id).length;
+ return Math.min(100,Math.floor(have/total*100));
 }
 function isHiddenMsg(m){return m.type==="chunk"||m.type==="videoChunk"||m.type==="callSignal"||m.type==="msgAction"}
 /* Long-press actions (reaction/pin/delete) naye hidden message bankar jate hain,
@@ -1016,7 +1064,7 @@ function sendMsgAction(action,target,extra){
  const a={cid:"a"+Date.now()+Math.random().toString(36).slice(2,9),from:user.uid,fromRole:user.role,text:"",at:Date.now(),type:"msgAction",action:action,target:target,...(extra||{})};
  if(!chats[chatId])chats[chatId]=[];
  chats[chatId].push(a);
- try{store.set("chats",chats)}catch(e){}
+ safePersistChats()
  if(chatId!==DEMO_CHAT_ID)cloudPushMsg(chatId,a).catch(e=>cloudFail(e));
  paintChat();
  if(!$("tab-messages").classList.contains("hidden"))renderMessages();
@@ -1074,8 +1122,9 @@ function openChatUI(title,subtitle,avatar){
  <button class="attach" id="chatAttach" title="Attach" aria-label="Attach" onclick="event.stopPropagation();toggleAttachMenu()">+</button>
  <input type="file" id="chatCamera" accept="image/*" capture="environment" style="display:none" onchange="pickChatFile(this)">
  <input type="file" id="chatPhotos" accept="image/*" style="display:none" onchange="pickChatFile(this)">
- <input type="file" id="chatVideos" accept="video/mp4,video/webm,video/ogg,video/quicktime,.mov" style="display:none" onchange="pickChatFile(this)">
- <input type="file" id="chatFiles" style="display:none" onchange="pickChatFile(this)">
+ <input type="file" id="chatVideos" accept="video/*,.mkv,.avi,.mov,.m4v,.3gp" style="display:none" onchange="pickChatFile(this)">
+ <!-- Files: accept="*/*" se Android seedha file manager (Documents) kholta hai, camera/gallery chooser nahi -->
+ <input type="file" id="chatFiles" accept="*/*" style="display:none" onchange="pickChatFile(this)">
  <input id="chatText" placeholder="Message" onkeydown="if(event.key==='Enter')sendMsg()">
  <button class="mic" id="chatMic" title="Voice message" aria-label="Voice message" onclick="toggleRecord()">${SVG_MIC}</button>
  <button id="chatSend" onclick="sendMsg()">➤</button></div></div>`;
@@ -1125,7 +1174,8 @@ function paintChat(){
   const attrs=`data-mk="${esc(mk)}" oncontextmenu="return longPressMsg(event,this)"`;
   if(m.type==="video"){const src=chatVideoSrc(chatId,m);
    if(src)chatMediaRegistry[key]={kind:"video",src:src,name:m.name||"video",mime:m.mime||m.videoMime||"video/mp4",size:m.size||m.videoSize||0};
-   const body=src?`<div class="media-wrap" onclick="openChatMedia('${key}')"><video class="msg-video" src="${src}" playsinline preload="metadata" muted></video><span class="play-ic">▶</span></div>`:`<div class="video-wait">🎥 Video is loading...</div>`;
+   const prog=src?null:chatMediaProgress(chatId,m);
+   const body=src?`<div class="media-wrap" onclick="openChatMedia('${key}')"><video class="msg-video" src="${src}" playsinline preload="metadata" muted></video><span class="play-ic">▶</span></div>`:`<div class="video-wait">🎥 Video is loading...${prog!==null?" "+prog+"%":""}</div>`;
    return`<div class="${cls} has-img" ${attrs}>${quote}${body}${m.text?`<div class="msg-cap">${esc(m.text)}${pinIc}</div>`:pinIc}${reactHTML}</div>`}
   if(m.type==="voice"){const src=chatVideoSrc(chatId,m);
    const body=src?`<div class="voice-player"><button class="vp-btn" aria-label="Play voice message" onclick="toggleVoice(this)">▶</button><div class="vp-track"><div class="vp-fill"></div></div><span class="vp-time">${fmtDur(m.duration||0)}</span><audio src="${src}" preload="metadata" style="display:none"></audio></div>`:`<div class="video-wait">🎙️ Voice message is loading...</div>`;
@@ -1133,7 +1183,8 @@ function paintChat(){
   if(m.type==="file"){const src=chatVideoSrc(chatId,m);
    if(src)chatMediaRegistry[key]={kind:"file",src:src,name:m.name||"file",mime:m.mime||"application/octet-stream",size:m.size||0};
    const kb=m.size?Math.max(1,Math.round(m.size/1024))+" KB":"" ;
-   const inner=`<span class="fic">📄</span><span>${esc(m.name||"File")}<small>${src?"Tap to open":"Loading..."} ${kb}</small></span>`;
+   const prog=src?null:chatMediaProgress(chatId,m);
+   const inner=`<span class="fic">📄</span><span>${esc(m.name||"File")}<small>${src?"Tap to open":"Loading..."+(prog!==null?" "+prog+"%":"")} ${kb}</small></span>`;
    const body=src?`<div class="msg-file" onclick="openChatMedia('${key}')">${inner}</div>`:`<div class="msg-file">${inner}</div>`;
    return`<div class="${cls}" ${attrs}>${quote}${body}${m.text?`<div class="msg-cap">${esc(m.text)}${pinIc}</div>`:pinIc}${reactHTML}</div>`}
   if(isChatImage(m.image)){chatMediaRegistry[key]={kind:"image",src:m.image,name:"photo",mime:"",size:0};
@@ -1309,13 +1360,17 @@ function mediaFileName(item){
  return "skil-edits-"+name+"-"+Date.now()+"."+ext;
 }
 function downloadChatMedia(key){downloadItem(chatMediaRegistry[key])}
-function downloadItem(item){
+async function downloadItem(item){
  if(!item||!item.src)return toast("This is still loading. Please wait and try again.");
  try{
-  const parts=String(item.src).split(",");const mime=(parts[0].match(/:(.*?);/)||[])[1]||item.mime||"application/octet-stream";
-  const bin=atob(parts.slice(1).join(","));const bytes=new Uint8Array(bin.length);
-  for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
-  const url=URL.createObjectURL(new Blob([bytes],{type:mime}));
+  let url;
+  if(String(item.src).startsWith("blob:")||/^https?:/.test(item.src)){
+   const blob=await (await fetch(item.src)).blob();
+   url=URL.createObjectURL(blob);
+  }else{
+   const parts=String(item.src).split(",");const mime=(parts[0].match(/:(.*?);/)||[])[1]||item.mime||"application/octet-stream";
+   url=URL.createObjectURL(new Blob([b64ToBytes(parts.slice(1).join(","))],{type:mime}));
+  }
   const a=document.createElement("a");a.href=url;a.download=mediaFileName(item);
   document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),4000);
@@ -1340,13 +1395,14 @@ function viewChatImage(img){
  openChatMedia("legacy");
 }
 let pendingChatMedia=null;
-function clearChatPreview(){pendingChatMedia=null;const e=$("chatPreview");if(e)e.innerHTML="";const t=$("chatText");if(t)t.placeholder="Message"}
+function clearChatPreview(){if(pendingChatMedia&&pendingChatMedia.file&&String(pendingChatMedia.data||"").startsWith("blob:"))URL.revokeObjectURL(pendingChatMedia.data);pendingChatMedia=null;const e=$("chatPreview");if(e)e.innerHTML="";const t=$("chatText");if(t)t.placeholder="Message"}
 function showChatPreview(){
  const k=pendingChatMedia.kind;
  const thumb=k==="video"?`<video src="${pendingChatMedia.data}" muted playsinline preload="metadata"></video>`
   :k==="image"?`<img src="${pendingChatMedia.data}" alt="Selected photo">`
   :`<div style="font-size:34px;width:52px;text-align:center">${k==="voice"?"🎙️":"📄"}</div>`;
- const label={video:"Video ready to send",image:"Photo ready to send",voice:"Voice message ready to send",file:(pendingChatMedia.name||"File")+" ready to send"}[k]||"Ready to send";
+ const sizeTxt=pendingChatMedia.size?" ("+fmtFileSize(pendingChatMedia.size)+")":"";
+ const label={video:"Video ready to send"+sizeTxt,image:"Photo ready to send",voice:"Voice message ready to send",file:(pendingChatMedia.name||"File")+" ready to send"+sizeTxt}[k]||"Ready to send";
  $("chatPreview").innerHTML=`<div class="chat-preview">${thumb}
  <div class="cp-text">${label}<span>Tap send to send it.</span></div>
  <button title="Remove" aria-label="Remove" onclick="clearChatPreview()">✕</button></div>`;
@@ -1372,8 +1428,8 @@ async function compressChatImage(file){
 async function pickChatFile(inp){
  const f=inp.files&&inp.files[0];inp.value="";if(!f)return;
  const isImg=/^image\//.test(f.type||"");
- const isVid=/^video\/(mp4|webm|ogg|quicktime)$/.test(f.type||"")||/\.mov$/i.test(f.name||"");
- if(!isImg&&f.size>CHAT_VIDEO_MAX)return toast(isVid?"This video is too large. Please choose a video under 8 MB.":"This file is too large. Please choose a file under 8 MB.");
+ const isVid=/^video\//.test(f.type||"")||/\.(mp4|mov|mkv|webm|avi|m4v|3gp)$/i.test(f.name||"");
+ /* Koi size limit nahi: badi video/file chunks mein jayegi. */
  const btn=$("chatAttach");if(btn)btn.disabled=true;
  toast(isVid?"Please wait, preparing video...":isImg?"Please wait, preparing photo...":"Please wait, preparing file...");
  try{
@@ -1382,10 +1438,11 @@ async function pickChatFile(inp){
    if(!data)return toast("This photo is too large. Please try a smaller photo.");
    pendingChatMedia={kind:"image",data:data};
   }else{
-   const data=await new Promise((res,rej)=>{const r=new FileReader();
-    r.onload=()=>res(r.result);r.onerror=()=>rej(new Error("read"));r.readAsDataURL(f)});
-   pendingChatMedia=isVid?{kind:"video",data:data,mime:f.type||"video/quicktime",name:f.name,size:f.size}
-    :{kind:"file",data:data,mime:f.type||"application/octet-stream",name:f.name,size:f.size};
+   /* Poori file memory mein mat padho: File object rakho, bhejte waqt
+      slice-slice karke chunks jayenge. Preview ke liye object URL kaafi hai. */
+   pendingChatMedia={kind:isVid?"video":"file",file:f,data:URL.createObjectURL(f),
+    mime:f.type||(isVid?"video/mp4":"application/octet-stream"),name:f.name,size:f.size};
+   if(f.size>50*1024*1024)toast("Large "+(isVid?"video":"file")+" selected ("+fmtFileSize(f.size)+"). Sending will take time — please keep the app open.");
   }
   showChatPreview();
  }catch(e){toast("Could not read this. Please try another one.")}
@@ -1436,7 +1493,6 @@ async function toggleRecord(){
   const dur=(Date.now()-st.start)/1000;
   if(dur<1)return toast("Voice message was too short. Please record again.");
   const blob=new Blob(st.chunks,{type:st.recorder.mimeType||mime||"audio/webm"});
-  if(blob.size>CHAT_VIDEO_MAX)return toast("This voice message is too large. Please record a shorter one.");
   const r=new FileReader();
   r.onload=()=>{const media={kind:"voice",data:r.result,mime:blob.type||"audio/webm",name:"voice-message",size:blob.size,duration:Math.round(dur)};
    if(!pushMsg(chatId,"",media))return toast("Only clients can start a conversation.");
