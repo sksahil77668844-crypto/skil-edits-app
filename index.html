@@ -109,6 +109,27 @@ textarea{min-height:86px;resize:vertical}
 .settings-item .sm{flex:1;min-width:0}.settings-item b{display:block;font-size:15.5px}.settings-item small{display:block;color:#8a8a8a;font-size:12.5px;margin-top:2px;line-height:1.4}
 .settings-item .chev{color:#737373;font-size:22px;flex:0 0 auto}
 .settings-item.danger{color:#fb7185}.settings-item.danger .si{background:#2a0d10}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.sheet-head h2{margin-bottom:0}
+.sheet-x{width:42px;height:42px;flex:0 0 42px;border-radius:50%;border:1px solid #333;background:#1c1c1c;color:#fff;font-size:19px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.sheet-x:active{transform:scale(.95)}
+.btn.logout-big{padding:17px;font-size:17px;margin-top:18px}
+.info-text h3{font-size:16px;margin:20px 0 7px;color:#fff}
+.info-text p,.info-text li{color:#c9c9c9;line-height:1.65;font-size:14.5px}
+.info-text ul{margin:6px 0 6px 19px}
+.info-text .upd{color:#8a8a8a;font-size:12.5px;margin-top:4px}
+.ed-pkgs{margin-top:14px}
+.ed-pkgs .pkg{background:#101010;margin-bottom:10px}
+.pkg .price small{display:block;font-size:12px;letter-spacing:1.2px;color:#a3a3a3;font-weight:800;margin-bottom:2px}
+.support-msgs{display:flex;flex-direction:column;gap:9px;margin:14px 0;max-height:46vh;overflow-y:auto;padding-right:2px}
+.support-msg{max-width:86%;padding:11px 13px;border-radius:16px;line-height:1.5;font-size:14px;white-space:pre-line}
+.support-msg.bot{background:#1f1f1f;border:1px solid #2e2e2e;align-self:flex-start;border-bottom-left-radius:6px}
+.support-msg.me{background:linear-gradient(135deg,#ff2e4d,#f43f4e);align-self:flex-end;border-bottom-right-radius:6px}
+.support-quick{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.support-quick button{border:1px solid #333;background:#1c1c1c;color:#e5e5e5;border-radius:999px;padding:9px 13px;font-size:13px;font-weight:600;cursor:pointer}
+.support-row{display:flex;gap:9px;align-items:flex-end;margin-top:12px}
+.support-row textarea{min-height:48px;flex:1}
+.support-row .btn{width:auto;margin-top:0;padding:14px 18px;flex:0 0 auto}
 .settings-note{color:#8a8a8a;font-size:12.5px;line-height:1.55;text-align:center;margin:4px 8px 2px}
 .pay-total{background:#1a1a1a;border:1px solid #2e2e2e;border-radius:18px;padding:16px;margin:14px 0}
 .pay-total small{display:block;color:#a3a3a3;font-size:12.5px;font-weight:700;letter-spacing:.6px}
@@ -1068,13 +1089,13 @@ function renderHome(){
    </div>`).join(""):`
    <div class="empty"><div class="ic"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg></div><h3>No pending requests</h3><p>New hiring requests from clients will<br>appear here.</p></div>`);
  }else{
-  $("homeSub").textContent="Find editors and view their packages here.";
+  $("homeSub").textContent="Meet editors here. Their packages are in Explore.";
   $("homeStats").innerHTML=`
    <div class="stat"><div class="k">MY<br>REQUESTS</div><div class="v">${requests.length}</div></div>
    <div class="stat"><div class="k">ACTIVE ORDERS</div><div class="v">${active}</div></div>
    <div class="stat"><div class="k">COMPLETED</div><div class="v">${done}</div></div>
    <div class="stat"><div class="k">EDITORS</div><div class="v red">${discoverEditors().length}</div></div>`;
-  const eds=discoverEditors();$("homeBody").innerHTML="<h2>Editors</h2>"+(eds.length?eds.map(editorCardHTML).join(""):'<div class="empty"><div class="ic">▦</div><h3>No editors yet</h3><p>Editors will appear here once they join.</p></div>');
+  const eds=discoverEditors();$("homeBody").innerHTML="<h2>Editors</h2>"+(eds.length?eds.map(e=>editorCardHTML(e,{home:true})).join(""):'<div class="empty"><div class="ic">▦</div><h3>No editors yet</h3><p>Editors will appear here once they join.</p></div>');
  }
 }
 function setReq(i,s){requests[i].status=s;store.set("requests",requests);cloudUpdateOrder(requests[i],s);renderHome();toast("Status: "+s)}
@@ -1087,11 +1108,16 @@ function isEditorOnline(e){
  /* Purane version wala editor: chat heartbeat se bhi Online maan lo */
  return Object.values(chatMeta).some(m=>m&&m.editorId===e.id&&Date.now()-(m.editorSeenAt||0)<50000);
 }
-function editorCardHTML(e){
+function editorCardHTML(e,opts){
+ opts=opts||{};
  const fav=favs.includes(e.id);
  const online=isEditorOnline(e);
  const own=!!(user&&e.id===user.uid);
  const canContact=!!(user&&user.role==="client"&&!own);/* Message sirf client shuru kar sakta hai */
+ const pkgs=e.packages||[];
+ /* Home par sirf editor ka account dikhega, package/price nahi.
+    Package poori detail ke saath sirf Explore/Discover mein dikhega. */
+ const pkgBlock=opts.home?"":(pkgs.length?`<div class="ed-pkgs">${pkgs.map((pk,i)=>pkgHTML(pk,canContact?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire this package — ₹${pk.price}</button>`:"")).join("")}</div>`:"");
  return`<div class="ed-card">
  <div class="ed-top">${avatarHTML(e)}
  <div><div class="ed-name">${esc(e.name)}</div>
@@ -1100,12 +1126,13 @@ function editorCardHTML(e){
  ${e.rating?`<div class="ed-rate">★ ${e.rating} <span>(${e.reviews})</span></div>`:""}</div>
  ${own?"":`<button class="heart ${fav?"on":""}" onclick="toggleFav('${e.id}')">${fav?"♥":"♡"}</button>`}</div>
  ${e.about?`<p class="ed-about">${esc(e.about)}</p>`:""}
- <div class="ed-price-row"><div class="ed-price">From <b>${startPrice(e)?"₹"+startPrice(e):"—"}</b></div>
+ <div class="ed-price-row"><div></div>
  <span class="avail ${online?"":"off"}">● ${online?"Online":"Offline"}</span></div>
+ ${pkgBlock}
  <div class="row2"><button class="btn ghost" onclick="viewEditor('${e.id}')">👁 View Profile</button>
  ${canContact?`<button class="btn" onclick="openChat('${e.id}')">💬 Contact</button>`:own?`<button class="btn" onclick="showTab('services')">My packages</button>`:""}</div></div>`;
 }
-function toggleFav(id){favs=favs.includes(id)?favs.filter(x=>x!==id):[...favs,id];store.set("favs",favs);renderDiscover()}
+function toggleFav(id){favs=favs.includes(id)?favs.filter(x=>x!==id):[...favs,id];store.set("favs",favs);if(!$("tab-discover").classList.contains("hidden"))renderDiscover();if(!$("tab-home").classList.contains("hidden"))renderHome()}
 function renderCats(){$("catChips").innerHTML=CATS.map(c=>`<button class="chip ${c===cat?"sel":""}" onclick="cat='${c}';renderCats();renderDiscover()">${c}</button>`).join("")}
 function toggleAvailOnly(){availOnly=!availOnly;$("availOnly").classList.toggle("on",availOnly);renderDiscover()}
 function renderDiscover(){
@@ -1133,13 +1160,13 @@ function viewEditor(id){
  ${e.rating?`<div class="ed-rate" style="margin-top:8px">★ ${e.rating} <span>(${e.reviews} reviews)</span></div>`:""}
  <p class="p-bio">${esc(e.about||"No bio yet")}</p>
  ${skills.length||software.length?`<div class="skill-chips">${skills.map(s=>`<span class="chip">${esc(s)}</span>`).join("")}${software.map(s=>`<span class="chip red">${esc(s)}</span>`).join("")}</div>`:""}
- <p class="sub">${startPrice(e)?`Starting price: <b style="color:#fff">₹${startPrice(e)}</b> &nbsp;•&nbsp; `:""}${isEditorOnline(e)?"🟢 Online":"⚫ Offline"}</p></div>
+ <p class="sub">${startPrice(e)?`Price: <b style="color:#fff">₹${startPrice(e)}</b> &nbsp;•&nbsp; `:""}${isEditorOnline(e)?"🟢 Online":"⚫ Offline"}</p></div>
  ${user&&user.role==="client"&&e.id!==user.uid?`<button class="btn" onclick="closeSheet();openChat('${e.id}')">💬 Contact</button>`:user&&e.id===user.uid?`<button class="btn" onclick="closeSheet();showTab('services')">Manage my packages</button>`:'<p class="sub" style="text-align:center">Only clients can start a conversation with an editor.</p>'}
  ${pkgs.length?`<h2 style="margin:26px 0 14px">Packages</h2>${pkgs.map((p,i)=>pkgHTML(p,user&&user.role==="client"&&e.id!==user.uid?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire this package — ₹${p.price}</button>`:"")).join("")}`:""}
  <button class="btn ghost" onclick="closeSheet()">Close</button>`);
 }
 function pkgHTML(p,actions){
- return`<div class="pkg"><h3>${esc(p.name)}</h3><div class="price">₹${p.price}</div>
+ return`<div class="pkg"><h3>${esc(p.name)}</h3><div class="price"><small>PRICE</small>₹${p.price}</div>
  <p>${esc(p.included)}</p>
  <div class="meta">🕐 ${p.days}-day delivery<br>↻ ${p.revisions} revision</div>${actions||""}</div>`;
 }
@@ -2806,7 +2833,7 @@ function notificationStatusText(){
  return "Tap to turn on";
 }
 
-/* ===== Payment History (Settings, editor only) =====
+/* ===== Payment History (Settings, client + editor dono) =====
    Editor khud payment jodta hai: client naam, amount, date aur
    client ke bheje screenshot ka proof. Amount/naam/date cloud par
    sync hota hai (dusre phone par bhi dikhega); screenshot proof
@@ -2838,29 +2865,32 @@ function todayInputValue(){
  const t=new Date(),pad=n=>String(n).padStart(2,"0");
  return t.getFullYear()+"-"+pad(t.getMonth()+1)+"-"+pad(t.getDate());
 }
+function payIsClient(){return !!(user&&user.role==="client")}
 function openPaymentHistory(){
+ const isClient=payIsClient();
  const list=[...getPaymentHistory()].sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))||(b.createdAt||0)-(a.createdAt||0));
  const total=list.reduce((sum,x)=>sum+(+x.amount||0),0);
  openSheet(`<h2>Payment History</h2>
- <p class="sub">Payments you received from clients, with screenshot proof.</p>
- <div class="pay-total"><small>TOTAL RECEIVED</small><b>${fmtAmount(total)}</b></div>
- ${list.length?list.map(x=>`<div class="pay-item">${x.proof?`<img class="pay-proof" src="${esc(x.proof)}" alt="Payment screenshot" onclick="viewPaymentProof('${esc(x.id)}')">`:`<div class="pay-no-proof">🧾</div>`}<div class="pay-main"><b>${esc(x.clientName)}</b><small>${fmtPayDate(x.date)}${x.proof?" • Screenshot proof":""}</small></div><div class="pay-amt">${fmtAmount(x.amount)}</div><button class="pay-del" aria-label="Delete payment" onclick="deletePayment('${esc(x.id)}')">🗑️</button></div>`).join(""):`<div class="empty"><div class="ic">💰</div><h3>No payments yet</h3><p>When a client pays you, add the payment here with the screenshot proof.</p></div>`}
+ <p class="sub">${isClient?"Payments you made to editors, with screenshot proof.":"Payments you received from clients, with screenshot proof."}</p>
+ <div class="pay-total"><small>${isClient?"TOTAL PAID":"TOTAL RECEIVED"}</small><b>${fmtAmount(total)}</b></div>
+ ${list.length?list.map(x=>`<div class="pay-item">${x.proof?`<img class="pay-proof" src="${esc(x.proof)}" alt="Payment screenshot" onclick="viewPaymentProof('${esc(x.id)}')">`:`<div class="pay-no-proof">🧾</div>`}<div class="pay-main"><b>${esc(x.clientName)}</b><small>${fmtPayDate(x.date)}${x.proof?" • Screenshot proof":""}</small></div><div class="pay-amt">${fmtAmount(x.amount)}</div><button class="pay-del" aria-label="Delete payment" onclick="deletePayment('${esc(x.id)}')">🗑️</button></div>`).join(""):`<div class="empty"><div class="ic">💰</div><h3>No payments yet</h3><p>${isClient?"When you pay an editor, add the payment here with the screenshot proof.":"When a client pays you, add the payment here with the screenshot proof."}</p></div>`}
  <button class="btn" onclick="openAddPayment()">+ Add payment</button>
  <button class="btn ghost" onclick="openSettings()">Back to Settings</button>`);
 }
 function openAddPayment(){
  payProofData="";
- const names=[...new Set(Object.values(chatMeta||{}).map(m=>m&&m.clientName).filter(Boolean))];
+ const isClient=payIsClient();
+ const names=[...new Set(Object.values(chatMeta||{}).map(m=>m&&(isClient?m.editorName:m.clientName)).filter(Boolean))];
  openSheet(`<h2>Add payment</h2>
- <p class="sub">Add a payment you received from a client.</p>
- <label>Client name</label><input id="payClient" list="payClientNames" placeholder="Enter client name" autocomplete="off">
+ <p class="sub">${isClient?"Add a payment you made to an editor.":"Add a payment you received from a client."}</p>
+ <label>${isClient?"Editor name":"Client name"}</label><input id="payClient" list="payClientNames" placeholder="${isClient?"Enter editor name":"Enter client name"}" autocomplete="off">
  <datalist id="payClientNames">${names.map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
- <label>Amount received (₹)</label><input id="payAmount" type="number" min="0" step="any" inputmode="decimal" placeholder="Enter amount">
+ <label>${isClient?"Amount paid (₹)":"Amount received (₹)"}</label><input id="payAmount" type="number" min="0" step="any" inputmode="decimal" placeholder="Enter amount">
  <label>Date</label><input id="payDate" type="date" value="${todayInputValue()}">
  <label>Screenshot proof</label>
  <div style="border:1px solid #2e2e2e;border-radius:14px;padding:12px;background:#1a1a1a"><input type="file" id="payProof" accept="image/*" onchange="pickPayProof(this)" style="width:100%;color:#ccc;font-size:16px"></div>
  <div class="pay-preview" id="payPreview"></div>
- <p class="small" style="margin-top:9px">The screenshot proof is saved on this device. Client name, amount and date sync to your account.</p>
+ <p class="small" style="margin-top:9px">The screenshot proof is saved on this device. Name, amount and date sync to your account.</p>
  <button class="btn" onclick="savePayment()">Save payment</button>
  <button class="btn ghost" onclick="openPaymentHistory()">Back to Payment History</button>`);
 }
@@ -2881,8 +2911,8 @@ function savePayment(){
  const clientName=$("payClient").value.trim();
  const amount=+$("payAmount").value;
  const date=$("payDate").value||todayInputValue();
- if(!clientName){$("payClient").focus();return toast("Please enter the client name.")}
- if(!amount||amount<=0){$("payAmount").focus();return toast("Please enter the amount received.")}
+ if(!clientName){$("payClient").focus();return toast(payIsClient()?"Please enter the editor name.":"Please enter the client name.")}
+ if(!amount||amount<=0){$("payAmount").focus();return toast(payIsClient()?"Please enter the amount paid.":"Please enter the amount received.")}
  const rec={id:"pay"+Date.now()+Math.floor(Math.random()*100000),clientName:clientName,amount:amount,date:date,proof:payProofData||"",createdAt:Date.now()};
  if(!savePaymentHistory([rec,...getPaymentHistory()]))return;
  payProofData="";
@@ -2907,13 +2937,14 @@ function openSettings(){
  const name=(profile&&profile.fullName)||(user&&user.name)||"SKIL Edits";
  const email=(user&&user.email)||"";
  const roleText=user&&user.role==="editor"?"Video Editor":"Client";
- openSheet(`<h2>Settings</h2>
+ openSheet(`<div class="sheet-head"><h2>Settings</h2><button class="sheet-x" aria-label="Close settings" onclick="closeSheet()">✕</button></div>
  <div class="settings-account"><b>${esc(name)}</b>${email?`<span>${esc(email)}</span>`:""}<span>${esc(roleText)} account</span></div>
  <div class="settings-list">
  <button class="settings-item" onclick="openEditProfile()"><span class="si">✎</span><span class="sm"><b>Edit profile</b><small>Name, username, bio${user&&user.role==="editor"?", skills and software":""}</small></span><span class="chev">›</span></button>
  <button class="settings-item" onclick="settingsNotifications()"><span class="si">🔔</span><span class="sm"><b>Notifications</b><small>${esc(notificationStatusText())}</small></span><span class="chev">›</span></button>
  <button class="settings-item" onclick="settingsChangePassword()"><span class="si">🔑</span><span class="sm"><b>Change password</b><small>Send a secure password reset link to your email</small></span><span class="chev">›</span></button>
- ${user&&user.role==="editor"?`<button class="settings-item" onclick="openPaymentHistory()"><span class="si">💰</span><span class="sm"><b>Payment History</b><small>Client payments and screenshot proof</small></span><span class="chev">›</span></button>`:""}
+ <button class="settings-item" onclick="openPaymentHistory()"><span class="si">💰</span><span class="sm"><b>Payment History</b><small>${user&&user.role==="client"?"Payments you made and screenshot proof":"Client payments and screenshot proof"}</small></span><span class="chev">›</span></button>
+ <button class="settings-item" onclick="openSupport()"><span class="si">🆘</span><span class="sm"><b>Support</b><small>Help, answers and send a complaint</small></span><span class="chev">›</span></button>
  </div>
  <div class="settings-list">
  <button class="settings-item" onclick="openPrivacyPolicy()"><span class="si">🛡️</span><span class="sm"><b>Privacy Policy</b><small>How your account data is used</small></span><span class="chev">›</span></button>
@@ -2923,20 +2954,50 @@ function openSettings(){
  <div class="settings-list">
  <button class="settings-item" onclick="downloadMyData()"><span class="si">⬇️</span><span class="sm"><b>Download my data</b><small>Save a copy of your account and app data</small></span><span class="chev">›</span></button>
  <button class="settings-item danger" id="deleteAccountBtn" onclick="deleteMyAccount()"><span class="si">🗑️</span><span class="sm"><b>Delete my account</b><small>Permanently delete your account</small></span><span class="chev">›</span></button>
- <button class="settings-item danger" onclick="logout()"><span class="si">↪️</span><span class="sm"><b>Log out</b><small>Sign out from this device</small></span><span class="chev">›</span></button>
  </div>
  <p class="settings-note">Your data, your choice. You can download or delete your account data from here at any time.</p>
- <button class="btn ghost" onclick="closeSheet()">Close</button>`);
+ <button class="btn danger logout-big" onclick="logout()">Log out</button>`);
 }
-async function settingsNotifications(){
+function settingsNotifications(){
+ const supported="Notification" in window;
+ const perm=supported?Notification.permission:"unsupported";
+ const status=!supported?"Not supported in this browser":perm==="granted"?"✅ On for this device":perm==="denied"?"⛔ Blocked in browser settings":"Off — tap Turn on below";
+ openSheet(`<h2>Notifications</h2>
+ <p class="sub">When a new message comes, a banner will appear at the top of your screen with a sound. You can reply from the banner itself. Calls will ring with sound and vibration.</p>
+ <div class="settings-account"><b>Status</b><span>${status}</span></div>
+ ${supported&&perm==="default"?`<button class="btn" onclick="enableNotifications()">Turn on notifications</button>`:""}
+ ${supported&&perm==="denied"?`<div class="info-text"><h3>How to allow notifications</h3><ul><li>Tap the lock / tune icon beside the address bar in Chrome.</li><li>Open Site settings, then Notifications.</li><li>Choose Allow, then come back and tap Send test notification.</li></ul></div>`:""}
+ <button class="btn ${supported&&perm==="default"?"ghost":""}" onclick="testNotification()">Send test notification</button>
+ <p class="small" style="margin-top:12px">Notifications work while the app is open or running in the background. If the app is fully closed, notifications cannot arrive yet.</p>
+ <button class="btn ghost" onclick="openSettings()">Back to Settings</button>`);
+}
+async function enableNotifications(){
  if(!("Notification" in window))return toast("Notifications are not supported in this browser.");
- if(Notification.permission==="granted")return toast("Notifications are already on ✅");
- if(Notification.permission==="denied")return toast("Notifications are blocked. Please allow them in your browser settings.");
  try{
   const result=await Notification.requestPermission();
   toast(result==="granted"?"Notifications turned on ✅":"Notifications were not turned on.");
-  openSettings();
  }catch(e){toast("Could not turn on notifications. Please try again.")}
+ settingsNotifications();
+}
+async function testNotification(){
+ playNotifSound();
+ try{if(navigator.vibrate)navigator.vibrate(120)}catch(e){}
+ if(!("Notification" in window))return toast("Test sound played. System notifications are not supported in this browser.");
+ if(Notification.permission==="default"){
+  try{await Notification.requestPermission()}catch(e){}
+ }
+ if(Notification.permission==="granted"){
+  try{
+   const n=new Notification("SKIL Edits",{body:"Notifications are working. New messages will appear like this.",tag:"skil-test"});
+   n.onclick=()=>{window.focus();n.close()};
+   toast("Test notification sent ✅");
+  }catch(e){toast("Test sound played, but the system notification could not be shown.")}
+ }else if(Notification.permission==="denied"){
+  toast("Notifications are blocked. Please allow them in Chrome site settings.");
+ }else{
+  toast("Notifications were not turned on.");
+ }
+ settingsNotifications();
 }
 async function settingsChangePassword(){
  const fbUser=fbAuth?fbAuth.currentUser:null;
@@ -2950,24 +3011,115 @@ async function settingsChangePassword(){
   toast("Password reset link sent. Please check your email ✅");
  }catch(e){toast("Could not send the reset link. Please try again.")}
 }
-function openPrivacyPolicy(){
- openSheet(`<h2>Privacy Policy</h2>
- <p class="sub" style="margin-top:12px">SKIL Edits collects and uses your name, email and the details you add to run your account and the marketplace. This can include your profile, packages, orders, messages and portfolio details.</p>
- <p class="sub" style="margin-top:12px">Your client account is not shown in the editor directory. Editors with a launched package can be shown to clients so clients can contact and hire them.</p>
- <p class="sub" style="margin-top:12px">You can download your data or delete your account from Settings at any time.</p>
+function infoSheet(title,body){
+ openSheet(`<div class="sheet-head"><h2>${title}</h2><button class="sheet-x" aria-label="Close" onclick="closeSheet()">✕</button></div>
+ <div class="info-text">${body}</div>
  <button class="btn ghost" onclick="openSettings()">Back to Settings</button>`);
+}
+function openPrivacyPolicy(){
+ infoSheet("Privacy Policy",`
+ <p class="upd">Last updated: 17 December 2026</p>
+ <h3>What we collect</h3>
+ <p>SKIL Edits collects your name, email and the details you add yourself — profile photo, username, bio, skills, software, packages, orders, messages, call history inside chats, favourites, portfolio details and payment history records you save.</p>
+ <h3>Why we use it</h3>
+ <ul><li>To run your account and keep you logged in.</li><li>To show editors with a launched package to clients in Explore, so clients can contact and hire them.</li><li>To deliver messages, files, voice notes and calls between a client and an editor.</li><li>To show Online / Offline and typing or recording status inside the app.</li></ul>
+ <h3>Who can see what</h3>
+ <p>Client accounts are never shown in the editor directory, and editors cannot message a client first. A conversation starts only when a client messages or hires an editor. Messages and files in a chat are visible only to the two people in that chat.</p>
+ <h3>Payments</h3>
+ <p>SKIL Edits does not take payment inside the app. An editor can share a payment QR code in chat and the client pays directly. Payment History is your own record, saved by you with screenshot proof.</p>
+ <h3>Your choices</h3>
+ <p>You can download your data or delete your account from Settings at any time. Deleting your account removes your profile and account data. You may withdraw consent by deleting your account.</p>
+ <h3>Questions</h3>
+ <p>For any privacy question or problem, open Settings, then Support, inside the app.</p>`);
 }
 function openTerms(){
- openSheet(`<h2>Terms</h2>
- <p class="sub" style="margin-top:12px">You must be 18 years of age or older to use SKIL Edits.</p>
- <p class="sub" style="margin-top:12px">Use the app respectfully, share only work and files you have the right to share, and keep your account password private. Do not use your Gmail password as your SKIL Edits password.</p>
- <p class="sub" style="margin-top:12px">Editors and clients should confirm the work, price, delivery time and payment clearly in chat before starting a project.</p>
- <button class="btn ghost" onclick="openSettings()">Back to Settings</button>`);
+ infoSheet("Terms",`
+ <p class="upd">Last updated: 17 December 2026</p>
+ <h3>Using SKIL Edits</h3>
+ <p>You must be 18 years of age or older to use SKIL Edits. Keep your account password private, and never use your Gmail password as your SKIL Edits password.</p>
+ <h3>Editors and clients</h3>
+ <ul><li>Editors should launch only packages they can really deliver, with clear price, included work, delivery days and revisions.</li><li>Clients should share only footage and files they have the right to share.</li><li>Before starting a project, confirm the work, price, delivery time, revisions and payment clearly in chat.</li></ul>
+ <h3>Payments</h3>
+ <p>Payment is made directly between client and editor, for example by scanning the editor's QR code shared in chat. SKIL Edits does not hold your money. Keep your payment screenshot proof and save it in Payment History.</p>
+ <h3>Respectful use</h3>
+ <p>Do not spam, abuse, threaten or send illegal, stolen or harmful content. Accounts that misuse the app may be removed.</p>
+ <h3>Your work</h3>
+ <p>Your videos and files remain yours. By uploading portfolio work you allow SKIL Edits to show it on your profile inside the app.</p>
+ <h3>Help</h3>
+ <p>If something goes wrong, open Settings, then Support, and tell us what happened.</p>`);
 }
 function openAboutApp(){
- openSheet(`<h2>About SKIL Edits</h2>
- <p class="sub" style="margin-top:12px">SKIL Edits is where editors meet opportunities. Editors can create a profile and packages, and clients can discover editors, message them, call them and hire them directly.</p>
+ infoSheet("About SKIL Edits",`
+ <p class="upd">Where Editors Meet Opportunities</p>
+ <h3>What is SKIL Edits?</h3>
+ <p>SKIL Edits is a marketplace made for video editors and the clients who need them. Editors create a profile and launch packages. Clients discover editors in Explore, see the full package — price, what is included, delivery days and revisions — and hire directly.</p>
+ <h3>What you can do</h3>
+ <ul><li>Chat with text, voice notes, photos, videos and files — even large raw footage, in original quality.</li><li>Make voice and video calls inside the app.</li><li>React, reply, pin, edit and save messages.</li><li>Pay by scanning the editor's QR code in chat, and keep screenshot proof in Payment History.</li><li>See Online / Offline, typing and recording status.</li></ul>
+ <h3>How it works</h3>
+ <ul><li>Editor: create your profile, launch a package from Services, and wait for clients.</li><li>Client: open Explore, choose an editor and package, tap Hire or Contact, and start the chat.</li></ul>
+ <h3>Made for editors</h3>
+ <p>SKIL Edits was built so a new editor does not have to wait and wonder where clients will come from — and so a client can find the right editor without searching everywhere.</p>`);
+}
+/* ===== Support: jawab dene wala bot + complaint ===== */
+let supportMsgs=[];
+function supportAnswer(q){
+ const t=String(q||"").toLowerCase();
+ if(/package|service|price|launch/.test(t))return "To launch a package: open Services, then + New package. Choose Basic, Standard, Premium or a custom name, add your Price, write what is included, delivery days and revisions, then tap Create package. Your package will appear in Explore with full details. On the Home page only editor accounts are shown, not packages.";
+ if(/payment|pay|qr|scanner|paise|paisa|money/.test(t))return "Payment is direct between client and editor. The editor sends a payment QR code photo in chat, the client scans and pays, then sends the screenshot. Save the record in Settings, then Payment History, with the screenshot proof. SKIL Edits does not hold your money.";
+ if(/client|hire|order|kaam|work/.test(t))return "Clients find editors in Explore and hire a package or tap Contact. Only a client can start a conversation, so editors are not disturbed by spam. Keep your profile complete, launch a package, and stay Online so clients message you.";
+ if(/notif/.test(t))return "Open Settings, then Notifications, and tap Turn on notifications, then Send test notification. If it says Blocked, tap the lock / tune icon beside the Chrome address bar, then Site settings, then Notifications, then Allow. Notifications work while the app is open or in the background; if the app is fully closed they cannot arrive yet.";
+ if(/call|ring/.test(t))return "Calls ring only when the other person's app is open and logged in. If they do not answer in 30 seconds, the call ends and a missed call is saved in chat. Allow microphone and camera permission when Chrome asks. Speaker ON makes the sound loud, OFF makes it soft like an earpiece.";
+ if(/file|video send|upload|footage|mb|gb|quality/.test(t))return "In chat, tap + then Videos or Files. You can choose many videos at once; they send one by one in original quality, so quality does not break. Files sends the video as a document with its original name and size. Keep the app open while a large video is sending.";
+ if(/login|password|otp|sign/.test(t))return "Log in with Google, or with your email and your SKIL Edits password — never your Gmail password. Forgot it? Use Forgot password on the login page and a reset link will come to your email. Once logged in, the same link opens straight inside. If you delete the app or clear all data, you will log in again with email.";
+ if(/delete|remove account/.test(t))return "Open Settings, then Delete my account. This permanently deletes your account and profile. You can first use Settings, then Download my data, to save a copy.";
+ if(/online|offline|busy/.test(t))return "Online means the person has the app open right now. If the app stays closed for about a minute, it shows Offline. Clients can still message an Offline editor; the editor will see it when they return.";
+ if(/download|save|gallery/.test(t))return "Tap a received photo, video or file once to download it inside the app — a circle will spin with percentage. After that, tap it to open inside the app. To save it to your gallery, open it and tap the down-arrow at the top.";
+ return "I could not find an exact answer for that. Try asking about package, payment, clients, notifications, calls, sending files, login or deleting your account. If it is still a problem, write it below in Send a complaint and we will keep it saved with your account.";
+}
+function paintSupport(){
+ const box=$("supportMsgs");if(!box)return;
+ box.innerHTML=supportMsgs.map(m=>`<div class="support-msg ${m.me?"me":"bot"}">${esc(m.text)}</div>`).join("");
+ box.scrollTop=box.scrollHeight;
+}
+function askSupport(q){
+ const text=String(q||"").trim();if(!text)return;
+ supportMsgs.push({me:true,text:text});
+ supportMsgs.push({me:false,text:supportAnswer(text)});
+ paintSupport();
+ const inp=$("supportInput");if(inp)inp.value="";
+}
+function openSupport(){
+ if(!supportMsgs.length)supportMsgs=[{me:false,text:"Hi, I am SKIL Support. Ask me anything about packages, payment, clients, notifications, calls or sending files — or tap a question below."}];
+ openSheet(`<div class="sheet-head"><h2>Support</h2><button class="sheet-x" aria-label="Close support" onclick="closeSheet()">✕</button></div>
+ <p class="sub">Get help instantly, or send a complaint.</p>
+ <div class="support-msgs" id="supportMsgs"></div>
+ <div class="support-quick">
+ ${["How do I launch a package?","How does payment work?","How will I get clients?","Notifications are not coming","Call is not connecting","How do I send large videos?"].map(q=>`<button onclick="askSupport('${q}')">${q}</button>`).join("")}
+ </div>
+ <div class="support-row"><textarea id="supportInput" placeholder="Type your question..."></textarea><button class="btn" onclick="askSupport(document.getElementById('supportInput').value)">Send</button></div>
+ <h3 style="margin:24px 0 6px;font-size:16px">Send a complaint</h3>
+ <p class="sub">Tell us what went wrong. It will be saved with your account.</p>
+ <textarea id="supportComplaint" placeholder="Write your problem here..." style="margin-top:10px"></textarea>
+ <button class="btn ghost" onclick="sendSupportComplaint()">Send complaint</button>
  <button class="btn ghost" onclick="openSettings()">Back to Settings</button>`);
+ paintSupport();
+}
+async function sendSupportComplaint(){
+ const el=$("supportComplaint");
+ const text=el?el.value.trim():"";
+ if(!text){if(el)el.focus();return toast("Please write your problem first.")}
+ const rec={text:text,at:Date.now(),role:user?user.role:"",name:(profile&&profile.fullName)||(user&&user.name)||"",email:(user&&user.email)||""};
+ try{
+  const key="supportRequests_"+(user?user.uid:"guest");
+  const list=store.get(key,[]);list.push(rec);store.set(key,list);
+ }catch(e){}
+ try{
+  if(fbDb&&user)await fbDb.collection("users").doc(user.uid).set({supportRequests:firebase.firestore.FieldValue.arrayUnion(rec)},{merge:true});
+ }catch(e){}
+ if(el)el.value="";
+ supportMsgs.push({me:false,text:"Thank you. Your complaint has been saved with your account. We will look into it."});
+ paintSupport();
+ toast("Complaint sent");
 }
 function openSheet(html){$("sheetRoot").innerHTML=`<div class="sheet-bg" onclick="if(event.target===this)closeSheet()"><div class="sheet">${html}</div></div>`}
 function closeSheet(){$("sheetRoot").innerHTML=""}
