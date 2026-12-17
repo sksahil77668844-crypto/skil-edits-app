@@ -270,7 +270,7 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 .media-viewer .mv-file .fic{font-size:72px;display:block;margin-bottom:14px}
 .media-viewer .mv-file small{display:block;color:#a3a3a3;margin-top:6px}
 .media-viewer p{color:#c9c9c9;font-size:13px;margin-top:14px;text-align:center}
-.msg-notif{position:fixed;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translate(-50%,-140%);width:min(520px,calc(100vw - 24px));background:rgba(28,28,30,.97);color:#fff;border:1px solid rgba(255,255,255,.16);border-radius:20px;box-shadow:0 18px 48px rgba(0,0,0,.6);z-index:300;display:flex;gap:12px;align-items:center;padding:13px 15px;cursor:pointer;transition:transform .35s cubic-bezier(.2,.9,.25,1);font-family:inherit;text-align:left}
+.msg-notif{position:fixed;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translate(-50%,-140%);width:min(520px,calc(100vw - 24px));background:rgba(28,28,30,.97);color:#fff;border:1px solid rgba(255,255,255,.16);border-radius:20px;box-shadow:0 18px 48px rgba(0,0,0,.6);z-index:300;padding:13px 15px;transition:transform .35s cubic-bezier(.2,.9,.25,1);font-family:inherit;text-align:left}
 .msg-notif.show{transform:translate(-50%,0)}
 .msg-notif .mn-av{width:44px;height:44px;flex:0 0 44px;border-radius:50%;background:#f43f4e;display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:800;overflow:hidden}
 .msg-notif .mn-av img{width:100%;height:100%;object-fit:cover}
@@ -279,6 +279,14 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 .msg-notif .mn-name{font-weight:800;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .msg-notif .mn-app{margin-left:auto;color:#a3a3a3;font-size:11px;font-weight:700;white-space:nowrap}
 .msg-notif .mn-text{color:#d4d4d4;font-size:13.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg-notif .mn-row{display:flex;gap:12px;align-items:center;cursor:pointer}
+.msg-notif .mn-actions{display:flex;gap:9px;margin-top:11px}
+.msg-notif .mn-reply-btn{flex:1;background:#2c2c2e;border:1px solid rgba(255,255,255,.14);color:#fff;border-radius:12px;padding:10px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit}
+.msg-notif .mn-close{flex:0 0 auto;width:42px;background:#2c2c2e;border:1px solid rgba(255,255,255,.14);color:#d4d4d4;border-radius:12px;font-size:15px;cursor:pointer;font-family:inherit}
+.msg-notif .mn-reply-row{display:none;gap:9px;margin-top:11px}
+.msg-notif .mn-reply-row.open{display:flex}
+.msg-notif .mn-reply-row input{flex:1;min-width:0;background:#141414;border:1px solid #3a3a3a;border-radius:12px;color:#fff;padding:10px 13px;outline:none}
+.msg-notif .mn-send{flex:0 0 auto;background:linear-gradient(135deg,#ff2e4d,#f43f4e);border:0;color:#fff;border-radius:12px;padding:10px 18px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit}
 #toast{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);background:#fff;color:#000;padding:13px 22px;border-radius:999px;font-weight:700;z-index:120;display:none;max-width:90vw;text-align:center}
 .req{background:#161616;border:1px solid #262626;border-radius:16px;padding:14px;margin-bottom:10px}
 .req b{font-size:15px}.req p{color:#a3a3a3;margin-top:4px;line-height:1.45;font-size:14px}
@@ -487,8 +495,8 @@ function playNotifSound(){
  try{
   unlockRingAudio();if(!ringCtx)return;
   const t=ringCtx.currentTime+0.03;
-  /* Chhoti si do-note wali ding, har message par wahi */
-  [[880,0],[1318,0.14]].forEach(([f,o])=>ringTone(f,t+o,0.22,0.08));
+  /* Do-note wali ding, har message par wahi — loud, taaki pata chale */
+  [[880,0],[1318,0.15],[1760,0.3]].forEach(([f,o])=>ringTone(f,t+o,0.26,0.34));
  }catch(e){}
 }
 function showMsgNotification(tid,m){
@@ -504,12 +512,38 @@ function showMsgNotification(tid,m){
   }
  }catch(e){}
  let el=$("msgNotif");
- if(!el){el=document.createElement("button");el.id="msgNotif";el.className="msg-notif";document.body.appendChild(el)}
- el.innerHTML=`<span class="mn-av">${other.photo?`<img src="${esc(other.photo)}" alt="">`:esc(String(other.name).trim()[0]||"S")}</span><span class="mn-main"><span class="mn-top"><span class="mn-name">${esc(other.name)}</span><span class="mn-app">SKIL EDITS • now</span></span><span class="mn-text">${esc(preview)}</span></span>`;
- el.onclick=()=>{el.classList.remove("show");openChat(tid)};
+ if(!el){el=document.createElement("div");el.id="msgNotif";el.className="msg-notif";document.body.appendChild(el)}
+ /* Popup par Reply option: homepage par baithe-baithe, bina message
+    box mein gaye, wahi se reply chala jayega. Naam/message par tap
+    karne se chat khulegi, Reply dabane se likhne wala box khulega. */
+ el.innerHTML=`<div class="mn-row" id="mnOpen"><span class="mn-av">${other.photo?`<img src="${esc(other.photo)}" alt="">`:esc(String(other.name).trim()[0]||"S")}</span><span class="mn-main"><span class="mn-top"><span class="mn-name">${esc(other.name)}</span><span class="mn-app">SKIL EDITS • now</span></span><span class="mn-text">${esc(preview)}</span></span></div><div class="mn-actions" id="mnActions"><button class="mn-reply-btn" id="mnReplyBtn">Reply</button><button class="mn-close" id="mnClose" aria-label="Close">✕</button></div><div class="mn-reply-row" id="mnReplyRow"><input id="mnReplyText" placeholder="Reply..." autocomplete="off"><button class="mn-send" id="mnSend">Send</button></div>`;
+ const hideNotif=()=>{clearTimeout(notifTimer);el.classList.remove("show")};
+ $("mnOpen").onclick=()=>{hideNotif();openChat(tid)};
+ $("mnClose").onclick=hideNotif;
+ $("mnReplyBtn").onclick=()=>{
+  /* Reply likhte waqt popup apne aap band nahi hoga */
+  clearTimeout(notifTimer);
+  $("mnActions").style.display="none";
+  $("mnReplyRow").classList.add("open");
+  const inp=$("mnReplyText");if(inp)inp.focus();
+ };
+ const sendQuickReply=()=>{
+  const inp=$("mnReplyText");const text=inp?inp.value.trim():"";
+  if(!text)return;
+  const savedReply=pendingReply;pendingReply=null;
+  const ok=pushMsg(tid,text,null);
+  pendingReply=savedReply;
+  if(!ok)return toast("Only clients can start a conversation.");
+  hideNotif();toast("Reply sent ✅");
+  if(chatId===tid)paintChat();
+  const tab=$("tab-messages");
+  if(tab&&!tab.classList.contains("hidden"))renderMessages();
+ };
+ $("mnSend").onclick=sendQuickReply;
+ $("mnReplyText").addEventListener("keydown",e=>{if(e.key==="Enter")sendQuickReply()});
  requestAnimationFrame(()=>el.classList.add("show"));
  clearTimeout(notifTimer);
- notifTimer=setTimeout(()=>{if(el)el.classList.remove("show")},4500);
+ notifTimer=setTimeout(()=>{if(el)el.classList.remove("show")},9000);
 }
 /* Snapshot mein aaye naye message pehchano: pehli baar sirf list banao,
    uske baad dusri taraf ka naya message = notification. Apna message,
@@ -2157,6 +2191,9 @@ function refreshCallBtns(){
  updateCallDPs();
 }
 function setCallStatus(t){const e=$("callStatus");if(e)e.textContent=t}
+/* Call karte waqt screen par: saamne wala online ho (ring ja rahi ho)
+   to "Ringing...", offline ho to "Offline" likha aayega. */
+function outgoingCallStatus(tid){return isOtherOnline(tid)?"Ringing...":"Offline"}
 /* ===== Fixed ringtone (koi change nahi kar sakta, setting hi nahi hai) =====
    Caller ko ringback (tuut-tuut) aur receiver ko ringtone sunegi.
    Awaaz app ke andar hi banti hai (WebAudio), koi file nahi chahiye. */
@@ -2190,8 +2227,8 @@ function playRingPattern(kind){
   /* Caller wali ring: tuut... tuut... */
   ringTone(425,t,1.0,0.07);
  }else{
-  /* Receiver wali ringtone: chhoti si dhun, har baar wahi */
-  [[659,0],[784,0.22],[1047,0.44],[784,0.72],[659,0.94],[784,1.16]].forEach(([f,o])=>ringTone(f,t+o,0.2,0.09));
+  /* Receiver wali ringtone: chhoti si dhun, har baar wahi — loud */
+  [[659,0],[784,0.22],[1047,0.44],[784,0.72],[659,0.94],[784,1.16]].forEach(([f,o])=>ringTone(f,t+o,0.2,0.4));
  }
 }
 function startRingtone(kind){
@@ -2217,7 +2254,7 @@ function stopCallVibration(){
 function cleanupCall(){
  stopRingtone();stopCallVibration();
  if(!callState)return;
- clearTimeout(callState.timeout);clearInterval(callState.timerInt);
+ clearTimeout(callState.timeout);clearInterval(callState.timerInt);clearInterval(callState.ringStatusInt);
  clearTimeout(callState.disconnectTimeout);clearInterval(callState.ringInt);
  try{if(navigator.vibrate)navigator.vibrate(0)}catch(e){}
  if(callState.pc){try{callState.pc.close()}catch(e){}}
@@ -2469,9 +2506,12 @@ async function startCall(video){
  callState={tid:tid,callId:callId,video:!!video,pc:newPeerConnection(),localStream:stream,remoteStream:null,caller:true,startedAt:Date.now(),speakerOn:!!video,pendingCandidates:earlyCandidates[callId]||[]};
  delete earlyCandidates[callId];
  addCallTracks(callState.pc,stream);
- showCallUI(callOtherName(tid),video?"Calling (video)...":"Calling...",false);
+ showCallUI(callOtherName(tid),outgoingCallStatus(tid),false);
  startRingtone("outgoing");
- /* Background timer (screen par sirf Calling dikhega): saamne wala
+ /* Ringing/Offline taaza rakho: saamne wala beech mein online aa jaye
+    to Offline apne aap Ringing ho jayega, call uthte hi ye ruk jayega. */
+ callState.ringStatusInt=setInterval(()=>{if(callState&&callState.caller&&!callState.connectedAt&&!callState.answeredAt)setCallStatus(outgoingCallStatus(tid))},1000);
+ /* Background timer (screen par timer nahi dikhega): saamne wala
     na uthaye to call apne aap kat jayegi aur missed call pad jayega. */
  callState.timeout=setTimeout(()=>{if(callState&&!callState.connectedAt&&!callState.answeredAt){toast("No answer. Please try again later.");endCall(true)}},CALL_RING_TIMEOUT_MS);
  try{
