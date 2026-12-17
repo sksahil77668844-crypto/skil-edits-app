@@ -191,7 +191,7 @@ textarea{min-height:86px;resize:vertical}
 .pay-avatar{width:52px;height:52px;flex:0 0 52px;border-radius:50%;background:linear-gradient(135deg,#ff2e4d,#7f1d2d);display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:900;color:#fff}
 .pay-status{display:inline-block;margin-top:5px;color:#34d399;font-size:11.5px;font-weight:800}
 .sheet-bg.full{align-items:stretch;background:#0a0a0a}
-.sheet.full{height:100dvh;max-height:none;border-radius:0;border-top:0;padding-top:calc(18px + env(safe-area-inset-top))}
+.sheet.full{height:100dvh;max-height:none;width:100%;max-width:none;border-radius:0;border-top:0;padding-top:calc(18px + env(safe-area-inset-top))}
 .payment-confirm{border-color:#14532d;background:linear-gradient(180deg,#10231a,#161616)}
 .payment-confirm .pc-q{font-size:16.5px;font-weight:900;color:#fff;line-height:1.4;margin-top:7px}
 .payment-confirm .pc-status{color:#fbbf24;font-weight:700}
@@ -1740,7 +1740,7 @@ function findEditor(id){return allEditors().find(e=>e.id===id)}
 function viewEditor(id){
  const e=findEditor(id);if(!e)return;
  const skills=e.skills||[],software=e.software||[],pkgs=e.packages||[];
- openSheet(`<div style="text-align:center">${e.photo?`<img class="p-photo" src="${e.photo}">`:`<div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">${esc((e.name||"E")[0])}</div>`}
+ openSheet(`<div class="sheet-head"><h2>Profile</h2><button class="sheet-x" aria-label="Close profile" onclick="closeSheet()">✕</button></div><div style="text-align:center;margin-top:18px">${e.photo?`<img class="p-photo" src="${e.photo}">`:`<div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">${esc((e.name||"E")[0])}</div>`}
  <div class="p-name" style="margin-top:16px">${esc(e.name)}</div>
  <div><span class="p-pill">VIDEO EDITOR</span></div>
  ${cleanUsername(e.username)?`<div class="p-user">@${esc(cleanUsername(e.username))}</div>`:""}
@@ -1751,7 +1751,7 @@ function viewEditor(id){
  <p class="sub">${startPrice(e)?`Price: <b style="color:#fff">₹${startPrice(e)}</b> &nbsp;•&nbsp; `:""}${isEditorOnline(e)?"🟢 Online":"⚫ Offline"}</p></div>
  ${user&&user.role==="client"&&e.id!==user.uid?`<button class="btn" onclick="closeSheet();openChat('${e.id}')">💬 Contact</button>`:user&&e.id===user.uid?`<button class="btn" onclick="closeSheet();showTab('services')">Manage my packages</button>`:'<p class="sub" style="text-align:center">Only clients can start a conversation with an editor.</p>'}
  ${pkgs.length?`<h2 style="margin:26px 0 14px">Packages</h2>${pkgs.map((p,i)=>pkgHTML(p,user&&user.role==="client"&&e.id!==user.uid?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire this package — ₹${p.price}</button>`:"")).join("")}`:""}
- <button class="btn ghost" onclick="closeSheet()">Close</button>`);
+ <button class="btn ghost" onclick="closeSheet()">Close</button>`,true);
 }
 function pkgHTML(p,actions){
  return`<div class="pkg"><h3>${esc(p.name)}</h3><div class="price"><small>PRICE</small>₹${p.price}</div>
@@ -2441,25 +2441,25 @@ function openChatProfile(){
  const presenceLine=`<p class="sub" style="color:${on?"#22c55e":"#8a8a8a"};font-weight:700">● ${on?"Online":"Offline"}</p>`;
  if(user&&user.role==="editor"){
   const name=m.clientName||"Client";
-  openSheet(`<div style="text-align:center">${m.clientPhoto?`<img class="p-photo" src="${m.clientPhoto}">`:`<div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">${esc(String(name).trim()[0]||"C")}</div>`}
+  openSheet(`<div class="sheet-head"><h2>Profile</h2><button class="sheet-x" aria-label="Close profile" onclick="closeSheet()">✕</button></div><div style="text-align:center;margin-top:18px">${m.clientPhoto?`<img class="p-photo" src="${m.clientPhoto}">`:`<div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">${esc(String(name).trim()[0]||"C")}</div>`}
   <div class="p-name" style="margin-top:16px">${esc(name)}</div>
   <div><span class="p-pill">CLIENT</span></div>
   ${cleanUsername(m.clientUsername)?`<div class="p-user">@${esc(cleanUsername(m.clientUsername))}</div>`:""}
   ${presenceLine}
   <p class="p-bio">${esc(m.clientBio||"No bio yet")}</p></div>
-  <button class="btn ghost" onclick="closeSheet()">Close</button>`);
+  <button class="btn ghost" onclick="closeSheet()">Close</button>`,true);
   return;
  }
  const e=findEditor(m.editorId);
  if(e){viewEditor(e.id);return}
  const name=m.editorName||"Video Editor";
- openSheet(`<div style="text-align:center">${m.editorPhoto?`<img class="p-photo" src="${m.editorPhoto}">`:`<div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">${esc(String(name).trim()[0]||"E")}</div>`}
+ openSheet(`<div class="sheet-head"><h2>Profile</h2><button class="sheet-x" aria-label="Close profile" onclick="closeSheet()">✕</button></div><div style="text-align:center;margin-top:18px">${m.editorPhoto?`<img class="p-photo" src="${m.editorPhoto}">`:`<div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">${esc(String(name).trim()[0]||"E")}</div>`}
  <div class="p-name" style="margin-top:16px">${esc(name)}</div>
  <div><span class="p-pill">VIDEO EDITOR</span></div>
  ${cleanUsername(m.editorUsername)?`<div class="p-user">@${esc(cleanUsername(m.editorUsername))}</div>`:""}
  ${presenceLine}
  <p class="p-bio">No bio yet</p></div>
- <button class="btn ghost" onclick="closeSheet()">Close</button>`);
+ <button class="btn ghost" onclick="closeSheet()">Close</button>`,true);
 }
 function toggleAttachMenu(){const m=$("attachMenu");if(m)m.classList.toggle("hidden")}
 function closeAttachMenu(){const m=$("attachMenu");if(m)m.classList.add("hidden")}
