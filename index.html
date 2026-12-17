@@ -1935,13 +1935,23 @@ async function cloudPushMsg(tid,msg,skipEnsure){
  /* Doc pehle se cloud par hai to seedha message bhejo — beech wala
     extra round-trip hi message late kar raha tha. */
  if(!skipEnsure&&!cloudChatDocs.has(tid))await cloudEnsureThread(tid);
+ const send=async()=>{
+  const ref=await fbDb.collection("chats").doc(tid).collection("messages").add(msg);
+  /* Chat doc par lastMsgAt: APK ki background notification service
+     isi se jaanti hai kis chat mein naya message/call aaya, taaki
+     app band ho tab bhi popup aaye. Chunk par nahi likhte. */
+  if(msg.type!=="chunk"&&msg.type!=="videoChunk"&&msg.type!=="msgAction"){
+   fbDb.collection("chats").doc(tid).set({lastMsgAt:msg.at||Date.now()},{merge:true}).catch(()=>{});
+  }
+  return ref;
+ };
  try{
-  return await fbDb.collection("chats").doc(tid).collection("messages").add(msg);
+  return await send();
  }catch(e){
   await new Promise(r=>setTimeout(r,900));
   cloudChatDocs.delete(tid);
   if(!skipEnsure)await cloudEnsureThread(tid);
-  return fbDb.collection("chats").doc(tid).collection("messages").add(msg);
+  return send();
  }
 }
 let appEntered=false,currentTab="home";
@@ -5039,12 +5049,15 @@ function openSettings(){
  <button class="btn danger logout-big" onclick="logout()">Log out</button>`);
 }
 function settingsNotifications(){
+ const nativeApp=!!(window.SkilNative&&typeof SkilNative.openNotificationSettings==="function");
  const supported="Notification" in window;
  const perm=supported?Notification.permission:"unsupported";
- const status=!supported?"Not supported in this browser":perm==="granted"?"✅ On for this device":perm==="denied"?"⛔ Blocked in browser settings":"Off — tap Turn on below";
+ const status=nativeApp?"📱 Home-screen popups for messages and calls":!supported?"Not supported in this browser":perm==="granted"?"✅ On for this device":perm==="denied"?"⛔ Blocked in browser settings":"Off — tap Turn on below";
  openSheet(`<div class="sheet-head"><h2>Notifications</h2><button class="sheet-x" aria-label="Back to settings" onclick="openSettings()">✕</button></div>
  <p class="sub">When a new message comes, a banner will appear at the top of your screen with a sound. You can reply from the banner itself. Calls will ring with sound and vibration.</p>
  <div class="settings-account"><b>Status</b><span>${status}</span></div>
+ ${nativeApp?`<button class="btn" onclick="try{SkilNative.openNotificationSettings()}catch(e){}">Allow notifications in phone settings</button>
+ <div class="info-text"><h3>Message and call popups</h3><ul><li>Tap the button above and keep notifications <b>Allowed</b> for SKIL Edits.</li><li>Then messages and calls will pop up on your home screen even when the app is closed or you are using another app.</li><li>If popups still do not come, open phone Settings → Apps → SKIL Edits → Battery and choose <b>Unrestricted</b>.</li></ul></div>`:""}
  ${supported&&perm==="default"?`<button class="btn" onclick="enableNotifications()">Turn on notifications</button>`:""}
  ${supported&&perm==="denied"?`<div class="info-text"><h3>How to allow notifications</h3><ul><li>Tap the lock / tune icon beside the address bar in Chrome.</li><li>Open Site settings, then Notifications.</li><li>Choose Allow, then come back and tap Send test notification.</li></ul></div>`:""}
  <button class="btn ${supported&&perm==="default"?"ghost":""}" onclick="testNotification()">Send test notification</button>
