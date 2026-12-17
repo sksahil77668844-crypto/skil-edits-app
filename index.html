@@ -684,12 +684,44 @@ function loadMyPrivateData(){
  favs=(Array.isArray(ownFavs)?ownFavs:[]).filter(id=>id!=="me");
  const ownWorks=store.get("works_"+user.uid,null);
  works=Array.isArray(ownWorks)?ownWorks:[];
+ const ownDeleted=store.get("deletedWorks_"+user.uid,null);
+ deletedWorkIds=new Set(Array.isArray(ownDeleted)?ownDeleted:[]);
+ works=works.filter(w=>w&&w.id&&!deletedWorkIds.has(w.id));
  saveMyRequests();
  store.set("favs_"+user.uid,favs);store.set("favs",favs);
- store.set("works_"+user.uid,works);store.set("works",works);
+ /* Portfolio sirf account wale box mein: global "works" par kabhi
+    overwrite mat karo, warna dusra account/reopen purana portfolio
+    khaali kar sakta hai. */
+ try{store.set("works_"+user.uid,works)}catch(e){}
 }
 function saveMyFavs(){if(user&&user.uid)store.set("favs_"+user.uid,favs);store.set("favs",favs)}
-function saveMyWorks(){if(user&&user.uid)store.set("works_"+user.uid,works);store.set("works",works)}
+/* Portfolio permanent: ek baar add hua kaam profile change ya app
+   band karke dobara kholne par nahi hatega. Sirf Delete dabane par
+   hatega (deletedWorkIds mein yaad rahega, taaki cloud merge use
+   wapas na laaye). localStorage bhar jaye to bhi title/chunks wala
+   record bachakar rakho - mediaData hata kar dobara save karo. */
+let deletedWorkIds=new Set();
+let worksCloudLoadedFor="";
+function saveMyWorks(){
+ if(!user||!user.uid)return;
+ try{store.set("works_"+user.uid,works)}
+ catch(e){
+  try{store.set("works_"+user.uid,works.map(w=>{const c={...w};delete c.mediaData;return c}))}catch(e2){}
+ }
+ try{store.set("deletedWorks_"+user.uid,[...deletedWorkIds].slice(-200))}catch(e){}
+}
+function mergeWorksFromCloud(cloudWorks,cloudDeleted){
+ if(Array.isArray(cloudDeleted))cloudDeleted.forEach(id=>deletedWorkIds.add(id));
+ const byId=new Map();
+ (Array.isArray(cloudWorks)?cloudWorks:[]).forEach(w=>{if(w&&w.id&&!deletedWorkIds.has(w.id))byId.set(w.id,w)});
+ /* Local wala version jeetega (naya add/upload yahi hai), cloud ke
+    baaki kaam uske peeche jud jayenge - koi kaam gayab nahi hoga. */
+ const merged=[];
+ (works||[]).forEach(w=>{if(w&&w.id&&!deletedWorkIds.has(w.id)){merged.push({...byId.get(w.id),...w});byId.delete(w.id)}});
+ byId.forEach(w=>merged.push(w));
+ works=merged;
+ saveMyWorks();
+}
 loadMyPrivateData();
 /* ===== Messages list: Pin / Delete (sirf apni taraf) =====
    Pin ki hui chat sabse upar rahegi. Delete karne par woh chat aur
@@ -1061,18 +1093,26 @@ async function playPortfolioVideo(editorId,workId,total,mime){
   toast("Video could not load. Please try again.");
  }
 }
-function publicEditorDoc(){
- return{role:"editor",uid:user.uid,name:profile.fullName||user.name||"Editor",username:profile.username||"",
+function publicEditorDoc(includePortfolio){
+ const doc={role:"editor",uid:user.uid,name:profile.fullName||user.name||"Editor",username:profile.username||"",
  photo:profile.photo||"",cat:profile.spec||"",about:profile.bio||"",price:profile.price||"",
  available:!!profile.available,skills:profile.skills||[],software:profile.software||[],
- exp:profile.exp||"",packages:packages||[],portfolio:publicPortfolio(),seenAt:Date.now(),updatedAt:Date.now()};
+ exp:profile.exp||"",packages:packages||[],seenAt:Date.now(),updatedAt:Date.now()};
+ /* Cloud portfolio load hone se pehle portfolio field bhejo hi mat:
+    profile change par khaali list cloud wale portfolio ko mita
+    nahi sakegi. Load ke baad merged list hi jayegi, aur Delete
+    ke baad khaali list jaana sahi hai. */
+ if(includePortfolio)doc.portfolio=publicPortfolio();
+ return doc;
 }
 async function syncOwnToCloud(){
  if(!fbDb||!user||!profile)return;
  try{
-  const own={role:user.role||"",profile:profile,packages:user.role==="editor"?packages:[],works:user.role==="editor"?works:[],updatedAt:Date.now()};
+  const worksReady=worksCloudLoadedFor===user.uid;
+  const own={role:user.role||"",profile:profile,packages:user.role==="editor"?packages:[],updatedAt:Date.now()};
+  if(user.role==="editor"&&worksReady){own.works=works;own.deletedWorkIds=[...deletedWorkIds].slice(-200)}
   await fbDb.collection("users").doc(user.uid).set(own,{merge:true});
-  if(user.role==="editor")await fbDb.collection("editors").doc(user.uid).set(publicEditorDoc());
+  if(user.role==="editor")await fbDb.collection("editors").doc(user.uid).set(publicEditorDoc(worksReady),{merge:true});
   else if(user.role==="client")await fbDb.collection("editors").doc(user.uid).delete().catch(()=>{});
   cloudReady=true;cloudNote("");
  }catch(e){cloudFail(e)}
@@ -1088,13 +1128,27 @@ function startCloud(){
   if(!$("tab-home").classList.contains("hidden"))renderHome();
  },cloudFail));
  /* Apna private profile cloud se wapas (dusra phone login) */
- fbDb.collection("users").doc(user.uid).get().then(doc=>{
-  if(doc.exists){const x=doc.data();
+ Promise.all([
+  fbDb.collection("users").doc(user.uid).get(),
+  user.role==="editor"?fbDb.collection("editors").doc(user.uid).get().catch(()=>null):Promise.resolve(null)
+ ]).then(([doc,edDoc])=>{
+  const x=doc.exists?doc.data():null;
+  if(x){
    if(x.profile&&(!profile||!profile.bio&&!profile.username)){profile={...profile,...x.profile};store.set("profile_"+user.uid,profile);store.set("profile",profile)}
    if(x.role&&!user.role){user.role=x.role;store.set("role_"+user.uid,x.role);store.set("user",user)}
-   if(Array.isArray(x.works)&&x.works.length&&!works.length){works=x.works;saveMyWorks()}mergeChatListPrefsFromCloud(x);
+   mergeChatListPrefsFromCloud(x);
   }else{
    mergeChatListPrefsFromCloud(null);
+  }
+  if(user.role==="editor"){
+   /* Portfolio permanent merge: private users doc aur public
+      editors doc dono se kaam uthao, local ke saath jodo. Sirf
+      Delete kiya hua kaam hi bahar rahega. */
+   const cloudWorks=[...(x&&Array.isArray(x.works)?x.works:[]),
+    ...(edDoc&&edDoc.exists&&Array.isArray(edDoc.data().portfolio)?edDoc.data().portfolio:[])];
+   mergeWorksFromCloud(cloudWorks,x&&x.deletedWorkIds);
+   worksCloudLoadedFor=user.uid;
+   if(!$("tab-profile").classList.contains("hidden"))renderProfile();
   }
   syncOwnToCloud();
  }).catch(cloudFail);
@@ -3917,7 +3971,7 @@ function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Plea
  const id="w"+Date.now();const f=pendingWorkFile;
  const w={id:id,title:t,fileName:f?f.name:"",mediaType:f?f.type:""};
  if(f)sessionMedia[id]={url:URL.createObjectURL(f),type:f.type};
- works.unshift(w);pendingWorkFile=null;closeSheet();renderProfile();toast("Portfolio work added ✅");
+ works.unshift(w);saveMyWorks();pendingWorkFile=null;closeSheet();renderProfile();toast("Portfolio work added ✅");
  const done=()=>{try{saveMyWorks()}catch(e){}renderProfile();syncOwnToCloud()};
  if(!f){done();return}
  if(f.type.startsWith("image/")){
@@ -3936,6 +3990,7 @@ function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Plea
 async function uploadPortfolioVideo(w,f){
  if(!fbDb||!user||!user.uid)return false;
  const RAW=450000,total=Math.max(1,Math.ceil(f.size/RAW));
+ w.chunks=total;saveMyWorks();
  try{
   for(let i=0;i<total;i++){
    const buf=await f.slice(i*RAW,(i+1)*RAW).arrayBuffer();
@@ -3943,10 +3998,10 @@ async function uploadPortfolioVideo(w,f){
     .set({workId:w.id,index:i,total:total,uid:user.uid,data:bytesToB64(new Uint8Array(buf))});
    toast("Uploading portfolio video... "+Math.round((i+1)/total*100)+"%");
   }
-  w.chunks=total;return true;
+  return true;
  }catch(e){console.warn("Portfolio upload:",e&&e.code||e);return false}
 }
-function delWork(i){const w=works[i];if(w&&sessionMedia[w.id]){URL.revokeObjectURL(sessionMedia[w.id].url);delete sessionMedia[w.id]}works.splice(i,1);saveMyWorks();renderProfile();syncOwnToCloud();
+function delWork(i){const w=works[i];if(w&&w.id)deletedWorkIds.add(w.id);if(w&&sessionMedia[w.id]){URL.revokeObjectURL(sessionMedia[w.id].url);delete sessionMedia[w.id]}works.splice(i,1);saveMyWorks();renderProfile();syncOwnToCloud();
  if(w&&w.chunks&&fbDb&&user&&user.uid)for(let k=0;k<w.chunks;k++)fbDb.collection("editors").doc(user.uid).collection("portfolioChunks").doc(w.id+"_"+k).delete().catch(()=>{});}
 let pickSkills=new Set(),pickSoftware=new Set();
 let editProfileFromSettings=false;
