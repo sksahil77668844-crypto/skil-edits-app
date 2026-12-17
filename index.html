@@ -699,7 +699,7 @@ function publicEditorDoc(){
  return{role:"editor",uid:user.uid,name:profile.fullName||user.name||"Editor",username:profile.username||"",
  photo:profile.photo||"",cat:profile.spec||"",about:profile.bio||"",price:profile.price||"",
  available:!!profile.available,skills:profile.skills||[],software:profile.software||[],
- exp:profile.exp||"",packages:packages||[],updatedAt:Date.now()};
+ exp:profile.exp||"",packages:packages||[],seenAt:Date.now(),updatedAt:Date.now()};
 }
 async function syncOwnToCloud(){
  if(!fbDb||!user||!profile)return;
@@ -855,8 +855,15 @@ function updateChatPresence(){
 }
 /* Signal purana padte hi indicator hat jaye, chahe naya snapshot na aaye.
    Messages list mein bhi typing/recording dikhe aur samay par hate. */
-let activityListSig="";
+let activityListSig="",editorPresenceSig="";
 setInterval(()=>{
+ const homeTab=$("tab-home"),discTab=$("tab-discover");
+ if((homeTab&&!homeTab.classList.contains("hidden"))||(discTab&&!discTab.classList.contains("hidden"))){
+  const psig=allEditors().map(e=>e.id+":"+(isEditorOnline(e)?1:0)).join(",");
+  if(psig!==editorPresenceSig){editorPresenceSig=psig;
+   if(homeTab&&!homeTab.classList.contains("hidden"))renderHome();
+   if(discTab&&!discTab.classList.contains("hidden"))renderDiscover();}
+ }
  if(chatId){updateChatPresence();renderActivityBubble()}
  const tab=$("tab-messages");
  if(tab&&!tab.classList.contains("hidden")){
@@ -867,6 +874,10 @@ setInterval(()=>{
 function heartbeatPresence(){
  if(!fbDb||!user||!user.role)return;
  const field=mySeenField(),now=Date.now();
+ /* Editor card par Online/Offline: editor apne public doc mein
+    seenAt heartbeat likhta hai, client wahi padh kar card par
+    Online (50 second ke andar) ya Offline dikhata hai. */
+ if(user.role==="editor")fbDb.collection("editors").doc(user.uid).update({seenAt:now}).catch(()=>{});
  Object.keys(chatMeta).forEach(tid=>{
   if(!canAccessThread(tid))return;
   /* Nayi khaali chat (abhi message nahi gaya) cloud par mat banao:
@@ -964,7 +975,8 @@ function allEditors(){
  [...sharedEditors,...localEditors()].forEach(e=>{
   if(!e||e.role!=="editor")return;/* Sirf editor accounts/packages; client kabhi nahi */
   const id=e.id||e.uid;if(!id)return;
-  map.set(id,{...e,id:id,uid:id,cat:e.cat||"",skills:e.skills||[],software:e.software||[],packages:e.packages||[]});
+  const prev=map.get(id);
+  map.set(id,{...e,id:id,uid:id,cat:e.cat||"",skills:e.skills||[],software:e.software||[],packages:e.packages||[],seenAt:Math.max(e.seenAt||0,(prev&&prev.seenAt)||0)});
  });
  return[...map.values()];
 }
@@ -1006,8 +1018,16 @@ function renderHome(){
 function setReq(i,s){requests[i].status=s;store.set("requests",requests);cloudUpdateOrder(requests[i],s);renderHome();toast("Status: "+s)}
 function cleanUsername(u){u=String(u||"").trim().replace(/^@/,"");if(!/^[A-Za-z0-9._]{1,30}$/.test(u))return "";return u}
 function startPrice(e){const ps=(e.packages||[]).map(p=>+p.price).filter(x=>x>0);return +e.price||(ps.length?Math.min(...ps):0)}
+function isEditorOnline(e){
+ if(!e)return false;
+ if(user&&e.id===user.uid)return true;/* apna card: app khula hai matlab Online */
+ if(Date.now()-(e.seenAt||0)<50000)return true;
+ /* Purane version wala editor: chat heartbeat se bhi Online maan lo */
+ return Object.values(chatMeta).some(m=>m&&m.editorId===e.id&&Date.now()-(m.editorSeenAt||0)<50000);
+}
 function editorCardHTML(e){
  const fav=favs.includes(e.id);
+ const online=isEditorOnline(e);
  const own=!!(user&&e.id===user.uid);
  const canContact=!!(user&&user.role==="client"&&!own);/* Message sirf client shuru kar sakta hai */
  return`<div class="ed-card">
@@ -1019,7 +1039,7 @@ function editorCardHTML(e){
  ${own?"":`<button class="heart ${fav?"on":""}" onclick="toggleFav('${e.id}')">${fav?"♥":"♡"}</button>`}</div>
  ${e.about?`<p class="ed-about">${esc(e.about)}</p>`:""}
  <div class="ed-price-row"><div class="ed-price">From <b>${startPrice(e)?"₹"+startPrice(e):"—"}</b></div>
- <span class="avail ${e.available?"":"off"}">● ${e.available?"Available":"Busy"}</span></div>
+ <span class="avail ${online?"":"off"}">● ${online?"Online":"Offline"}</span></div>
  <div class="row2"><button class="btn ghost" onclick="viewEditor('${e.id}')">👁 View Profile</button>
  ${canContact?`<button class="btn" onclick="openChat('${e.id}')">💬 Contact</button>`:own?`<button class="btn" onclick="showTab('services')">My packages</button>`:""}</div></div>`;
 }
@@ -1051,7 +1071,7 @@ function viewEditor(id){
  ${e.rating?`<div class="ed-rate" style="margin-top:8px">★ ${e.rating} <span>(${e.reviews} reviews)</span></div>`:""}
  <p class="p-bio">${esc(e.about||"No bio yet")}</p>
  ${skills.length||software.length?`<div class="skill-chips">${skills.map(s=>`<span class="chip">${esc(s)}</span>`).join("")}${software.map(s=>`<span class="chip red">${esc(s)}</span>`).join("")}</div>`:""}
- <p class="sub">${startPrice(e)?`Starting price: <b style="color:#fff">₹${startPrice(e)}</b> &nbsp;•&nbsp; `:""}${e.available?"🟢 Available":"Busy"}</p></div>
+ <p class="sub">${startPrice(e)?`Starting price: <b style="color:#fff">₹${startPrice(e)}</b> &nbsp;•&nbsp; `:""}${isEditorOnline(e)?"🟢 Online":"⚫ Offline"}</p></div>
  ${user&&user.role==="client"&&e.id!==user.uid?`<button class="btn" onclick="closeSheet();openChat('${e.id}')">💬 Contact</button>`:user&&e.id===user.uid?`<button class="btn" onclick="closeSheet();showTab('services')">Manage my packages</button>`:'<p class="sub" style="text-align:center">Only clients can start a conversation with an editor.</p>'}
  ${pkgs.length?`<h2 style="margin:26px 0 14px">Packages</h2>${pkgs.map((p,i)=>pkgHTML(p,user&&user.role==="client"&&e.id!==user.uid?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire this package — ₹${p.price}</button>`:"")).join("")}`:""}
  <button class="btn ghost" onclick="closeSheet()">Close</button>`);
