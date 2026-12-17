@@ -314,6 +314,8 @@ textarea{min-height:86px;resize:vertical}
 .pkg .price small{display:block;font-size:12px;letter-spacing:1.2px;color:#a3a3a3;font-weight:800;margin-bottom:2px}
 .support-msgs{display:flex;flex-direction:column;gap:9px;margin:14px 0;max-height:46vh;overflow-y:auto;padding-right:2px}
 .sheet.full{display:flex;flex-direction:column}
+/* Full sheet mein card sikud kar aadha na kate: har hissa apni poori height lega, sheet scroll hogi */
+.sheet.full>*{flex:0 0 auto}
 .sheet.full .support-msgs{flex:1;max-height:none;min-height:180px}
 .sheet.full .support-row{margin-top:auto;padding-top:12px}
 .sheet.full .support-row textarea{min-height:76px}
@@ -1142,7 +1144,7 @@ const PORTFOLIO_BUDGET=620000;
 function publicPortfolio(){
  let used=0;const out=[];
  for(const w of (works||[])){
-  const item={id:w.id,title:w.title||"",mediaType:w.mediaType||"",chunks:w.chunks||0,size:w.size||0};
+  const item={id:w.id,title:w.title||"",mediaType:w.mediaType||"",chunks:(w.uploaded===false?0:(w.chunks||0)),uploaded:w.uploaded!==false,size:w.size||0};
   if(!w.chunks&&w.mediaData&&used+w.mediaData.length<=PORTFOLIO_BUDGET){item.mediaData=w.mediaData;used+=w.mediaData.length}
   out.push(item);
  }
@@ -1157,7 +1159,7 @@ function portfolioHTML(list,own,editorId){
   let media="";
   if(src&&type.startsWith("video"))media=`<div class="port-media"><video src="${src}" controls playsinline preload="metadata"></video></div>`;
   else if(src)media=`<div class="port-media"><img src="${src}" alt=""></div>`;
-  else if(w.chunks)media=`<div class="port-media" id="portMedia_${esc(w.id)}"><button class="port-play" aria-label="Play portfolio video" onclick="playPortfolioVideo('${esc(editorId||"")}','${esc(w.id)}',${w.chunks},'${esc(type||"video/mp4")}')"><span>▶</span></button></div>`;
+  else if(w.chunks&&w.uploaded!==false)media=`<div class="port-media" id="portMedia_${esc(w.id)}"><button class="port-play" aria-label="Play portfolio video" onclick="playPortfolioVideo('${esc(editorId||"")}','${esc(w.id)}',${w.chunks},'${esc(type||"video/mp4")}')"><span>▶</span></button></div>`;
   else media=`<div class="port-media"><div class="port-loading" style="position:static;background:transparent;color:#9a9a9a;font-size:13px;padding:16px;text-align:center">Video preview is not available yet.</div></div>`;
   return `<div class="port-card">${media}<div class="port-title">${esc(w.title)}</div></div>`;
  }).join("");
@@ -1183,7 +1185,7 @@ async function playPortfolioVideo(editorId,workId,total,mime){
   box.innerHTML=`<video src="${url}" controls playsinline autoplay></video>`;
  }catch(e){
   console.warn("Portfolio video:",e&&e.code||e);
-  box.innerHTML=`<button class="port-play" aria-label="Play portfolio video" onclick="playPortfolioVideo('${esc(editorId)}','${esc(workId)}',${total},'${esc(mime||"video/mp4")}')"><span>▶</span></button>`;
+  box.innerHTML=`<div class="port-loading" style="flex-direction:column;gap:10px;padding:16px;text-align:center"><span style="font-size:13.5px;line-height:1.5">This video could not load yet.<br>Please try again in a little while.</span><button class="btn" style="width:auto;margin:0;padding:10px 20px;font-size:13.5px" onclick="playPortfolioVideo('${esc(editorId)}','${esc(workId)}',${total},'${esc(mime||"video/mp4")}')">Try again</button></div>`;
   toast("Video could not load. Please try again.");
  }
 }
@@ -4085,7 +4087,7 @@ function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Plea
 async function uploadPortfolioVideo(w,f){
  if(!fbDb||!user||!user.uid)return false;
  const RAW=450000,total=Math.max(1,Math.ceil(f.size/RAW));
- w.chunks=total;saveMyWorks();
+ w.chunks=total;w.uploaded=false;saveMyWorks();
  try{
   for(let i=0;i<total;i++){
    const buf=await f.slice(i*RAW,(i+1)*RAW).arrayBuffer();
@@ -4093,8 +4095,13 @@ async function uploadPortfolioVideo(w,f){
     .set({workId:w.id,index:i,total:total,uid:user.uid,data:bytesToB64(new Uint8Array(buf))});
    toast("Uploading portfolio video... "+Math.round((i+1)/total*100)+"%");
   }
+  /* Pehla chunk wapas padh kar pakka karo ki video sach mein save hui,
+     tabhi client ko play button dikhega. */
+  const chk=await fbDb.collection("editors").doc(user.uid).collection("portfolioChunks").doc(w.id+"_0").get();
+  if(!chk.exists)throw new Error("upload-not-saved");
+  w.uploaded=true;saveMyWorks();
   return true;
- }catch(e){console.warn("Portfolio upload:",e&&e.code||e);return false}
+ }catch(e){console.warn("Portfolio upload:",e&&e.code||e);w.uploaded=false;saveMyWorks();return false}
 }
 function delWork(i){const w=works[i];if(w&&w.id)deletedWorkIds.add(w.id);if(w&&sessionMedia[w.id]){URL.revokeObjectURL(sessionMedia[w.id].url);delete sessionMedia[w.id]}works.splice(i,1);saveMyWorks();renderProfile();syncOwnToCloud();
  if(w&&w.chunks&&fbDb&&user&&user.uid)for(let k=0;k<w.chunks;k++)fbDb.collection("editors").doc(user.uid).collection("portfolioChunks").doc(w.id+"_"+k).delete().catch(()=>{});}
