@@ -816,6 +816,7 @@ function mergeWorksFromCloud(cloudWorks,cloudDeleted){
  (works||[]).forEach(w=>{if(w&&w.id&&!deletedWorkIds.has(w.id)){merged.push({...byId.get(w.id),...w});byId.delete(w.id)}});
  byId.forEach(w=>merged.push(w));
  works=merged;
+ healWorks(works);
  saveMyWorks();
 }
 loadMyPrivateData();
@@ -1140,12 +1141,17 @@ function stopCloud(){clearInterval(presenceInt);cloudUnsubs.forEach(u=>{try{u()}
    chhoti video editors doc ke andar embed hogi (doc ki 1 MB seema ke
    andar budget rakh kar). Badi video ke liye Storage chalu hona
    chahiye; tab tak client ko title dikhega, preview nahi. */
-const PORTFOLIO_BUDGET=620000;
+const PORTFOLIO_BUDGET=800000;
+function healWorks(list){(list||[]).forEach(w=>{if(w&&w.mediaData&&w.uploaded===false){w.chunks=0;w.uploaded=true}})}
 function publicPortfolio(){
  let used=0;const out=[];
  for(const w of (works||[])){
-  const item={id:w.id,title:w.title||"",mediaType:w.mediaType||"",chunks:(w.uploaded===false?0:(w.chunks||0)),uploaded:w.uploaded!==false,size:w.size||0};
-  if(!w.chunks&&w.mediaData&&used+w.mediaData.length<=PORTFOLIO_BUDGET){item.mediaData=w.mediaData;used+=w.mediaData.length}
+  const item={id:w.id,title:w.title||"",mediaType:w.mediaType||"",chunks:0,uploaded:false,size:w.size||0};
+  /* mediaData wala kaam hamesha embed hoga - purani entries jinka chunk
+     upload fail hua tha lekin mediaData phone par hai, woh bhi ab
+     khud theek hokar client ko dikhengi, dobara add nahi karna padega. */
+  if(w.mediaData&&used+w.mediaData.length<=PORTFOLIO_BUDGET){item.mediaData=w.mediaData;used+=w.mediaData.length;item.uploaded=true}
+  else if(w.chunks&&w.uploaded!==false){item.chunks=w.chunks;item.uploaded=true}
   out.push(item);
  }
  return out;
@@ -1160,7 +1166,7 @@ function portfolioHTML(list,own,editorId){
   if(src&&type.startsWith("video"))media=`<div class="port-media"><video src="${src}" controls playsinline preload="metadata"></video></div>`;
   else if(src)media=`<div class="port-media"><img src="${src}" alt=""></div>`;
   else if(w.chunks&&w.uploaded!==false)media=`<div class="port-media" id="portMedia_${esc(w.id)}"><button class="port-play" aria-label="Play portfolio video" onclick="playPortfolioVideo('${esc(editorId||"")}','${esc(w.id)}',${w.chunks},'${esc(type||"video/mp4")}')"><span>▶</span></button></div>`;
-  else media=`<div class="port-media"><div class="port-loading" style="position:static;background:transparent;color:#9a9a9a;font-size:13px;padding:16px;text-align:center">Video preview is not available yet.</div></div>`;
+  else media=`<div class="port-media"><div class="port-loading" style="position:static;background:transparent;color:#9a9a9a;font-size:13px;padding:16px;text-align:center">${own?"This video did not save last time. Delete it and add it once more — now it will save permanently.":"Video preview is not available yet."}</div></div>`;
   return `<div class="port-card">${media}<div class="port-title">${esc(w.title)}</div></div>`;
  }).join("");
 }
@@ -1203,15 +1209,29 @@ function publicEditorDoc(includePortfolio){
 }
 async function syncOwnToCloud(){
  if(!fbDb||!user||!profile)return;
+ const worksReady=worksCloudLoadedFor===user.uid;
+ healWorks(works);
+ /* Public editors doc pehle sync karo: portfolio wahi se client ko
+    dikhta hai. Private users doc fail ho jaye (bada mediaData) to bhi
+    portfolio sync rukna nahi chahiye - yahi bar-bar fail ki ek wajah thi. */
+ let ok=false,lastErr=null;
  try{
-  const worksReady=worksCloudLoadedFor===user.uid;
-  const own={role:user.role||"",profile:profile,packages:user.role==="editor"?packages:[],updatedAt:Date.now()};
-  if(user.role==="editor"&&worksReady){own.works=works;own.deletedWorkIds=[...deletedWorkIds].slice(-200)}
-  await fbDb.collection("users").doc(user.uid).set(own,{merge:true});
   if(user.role==="editor")await fbDb.collection("editors").doc(user.uid).set(publicEditorDoc(worksReady),{merge:true});
   else if(user.role==="client")await fbDb.collection("editors").doc(user.uid).delete().catch(()=>{});
-  cloudReady=true;cloudNote("");
- }catch(e){cloudFail(e)}
+  ok=true;
+ }catch(e){lastErr=e}
+ try{
+  const own={role:user.role||"",profile:profile,packages:user.role==="editor"?packages:[],updatedAt:Date.now()};
+  if(user.role==="editor"&&worksReady){
+   /* mediaData private doc mein mat bhejo: doc 1 MB se bada hokar
+      poora sync fail kar deta tha. Video public doc mein rehti hai. */
+   own.works=(works||[]).map(w=>{const c={...w};delete c.mediaData;return c});
+   own.deletedWorkIds=[...deletedWorkIds].slice(-200);
+  }
+  await fbDb.collection("users").doc(user.uid).set(own,{merge:true});
+  ok=true;
+ }catch(e){lastErr=e}
+ if(ok){cloudReady=true;cloudNote("")}else if(lastErr)cloudFail(lastErr);
 }
 function startCloud(){
  stopCloud();
@@ -4077,12 +4097,75 @@ function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Plea
   /* Portfolio video chunks mein Firestore jayegi, taaki client
      play dabakar wahi video dekh sake. File naam bankar nahi rahegi. */
   w.size=f.size;
-  uploadPortfolioVideo(w,f).then(ok=>{
-   if(ok){done();toast("Portfolio video added ✅ Everyone can play it now.");}
-   else if(f.size<=450000){const r=new FileReader();r.onload=()=>{w.mediaData=r.result;done()};r.onerror=done;r.readAsDataURL(f);}
-   else{done();toast("Portfolio added, but the video could not upload. Please add it again.");}
+  uploadPortfolioVideo(w,f).then(async ok=>{
+   if(ok){done();toast("Portfolio video added ✅ Everyone can play it now.");return}
+   /* Chunk upload fail ho (Firestore rules mein portfolioChunks
+      publish na ho to har baar permission-denied hota hai) to video
+      ko yahi browser mein compress karke public profile doc mein
+      embed kar do. Ye rasta maujooda rules se chalta hai, isliye
+      ek baar add karne par video permanent save ho jati hai -
+      bar-bar add nahi karna padega. */
+   toast("Saving portfolio video permanently... please keep the app open.");
+   let blob=null;
+   try{blob=f.size<=430000?f:await compressPortfolioVideo(f)}catch(e){blob=null}
+   if(blob&&blob.size<=470000){
+    const r=new FileReader();
+    r.onload=()=>{w.mediaData=r.result;w.mediaType=blob.type||f.type;w.chunks=0;w.uploaded=true;w.size=blob.size;done();toast("Portfolio video added ✅ Everyone can play it now.")};
+    r.onerror=()=>{done();toast("Video could not save. Please try a shorter video.")};
+    r.readAsDataURL(blob);
+   }else{done();toast("Video could not save. Please try a shorter video.")}
   });
  }else{done()}
+}
+/* Portfolio video ko chhota karke embed karne layak banao.
+   Canvas par video chalakar MediaRecorder se dobara record karte
+   hain, bitrate duration ke hisaab se taaki size ~400 KB ke andar
+   rahe. Quality preview layak rehti hai, file permanent save hoti hai. */
+async function compressPortfolioVideo(f){
+ if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)return null;
+ let blob=await compressPortfolioOnce(f,400000);
+ if(blob&&blob.size>470000)blob=await compressPortfolioOnce(f,240000);
+ return blob;
+}
+function compressPortfolioOnce(f,target){
+ return new Promise(resolve=>{
+  const url=URL.createObjectURL(f);
+  const v=document.createElement("video");
+  v.src=url;v.playsInline=true;v.preload="auto";v.volume=0;
+  let done=false,lastPct=-1;
+  const finish=b=>{if(done)return;done=true;try{v.pause()}catch(e){}URL.revokeObjectURL(url);resolve(b)};
+  v.onerror=()=>finish(null);
+  v.onloadedmetadata=async()=>{
+   try{
+    const dur=isFinite(v.duration)&&v.duration>0?v.duration:30;
+    const scale=Math.min(1,640/Math.max(v.videoWidth||640,v.videoHeight||640));
+    const c=document.createElement("canvas");
+    c.width=Math.max(2,Math.round((v.videoWidth||640)*scale/2)*2);
+    c.height=Math.max(2,Math.round((v.videoHeight||640)*scale/2)*2);
+    const ctx=c.getContext("2d");
+    const stream=c.captureStream(24);
+    try{
+     const AC=window.AudioContext||window.webkitAudioContext;
+     if(AC){const ac=new AC();const sn=ac.createMediaElementSource(v);const dest=ac.createMediaStreamDestination();const g=ac.createGain();g.gain.value=0;sn.connect(dest);sn.connect(g);g.connect(ac.destination);dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));await ac.resume()}
+    }catch(e){}
+    const bps=Math.max(80000,Math.min(850000,Math.floor(target*8/Math.max(dur,1))-32000));
+    const mime=["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm","video/mp4"].find(m=>{try{return MediaRecorder.isTypeSupported(m)}catch(e){return false}});
+    const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:bps,audioBitsPerSecond:32000}:{videoBitsPerSecond:bps});
+    const parts=[];
+    rec.ondataavailable=e=>{if(e.data&&e.data.size)parts.push(e.data)};
+    rec.onerror=()=>finish(null);
+    rec.onstop=()=>{const b=new Blob(parts,{type:(mime||"video/webm").split(";")[0]});finish(b.size?b:null)};
+    let raf;
+    const draw=()=>{try{ctx.drawImage(v,0,0,c.width,c.height)}catch(e){}
+     if(!v.ended&&!done){raf=requestAnimationFrame(draw);
+      const pct=Math.min(99,Math.round(v.currentTime/dur*100));
+      if(pct>=lastPct+10){lastPct=pct;toast("Preparing portfolio video... "+pct+"% — please keep the app open.")}}};
+    v.onended=()=>{cancelAnimationFrame(raf);try{rec.stop()}catch(e){finish(null)}};
+    rec.start(500);draw();await v.play();
+    setTimeout(()=>{if(!done)try{rec.stop()}catch(e){finish(null)}},(dur+20)*1000);
+   }catch(e){finish(null)}
+  };
+ });
 }
 async function uploadPortfolioVideo(w,f){
  if(!fbDb||!user||!user.uid)return false;
