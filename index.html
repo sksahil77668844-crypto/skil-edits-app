@@ -535,7 +535,6 @@ let sharedEditors=[];/* Firestore se aane wale editor profiles yahan bhare jayen
 let requests=store.get("requests",[]);
 let favs=store.get("favs",[]);
 let works=store.get("works",[]);
-let payProofData="";
 ["s1","s2","s3","s4","me","demo-check"].forEach(id=>delete chats[id]);delete chatMeta["demo-check"];favs=favs.filter(id=>id!=="me");store.set("chats",chats);store.set("chatMeta",chatMeta);store.set("favs",favs);
 /* ===== Messages list: Pin / Delete (sirf apni taraf) =====
    Pin ki hui chat sabse upar rahegi. Delete karne par woh chat aur
@@ -862,8 +861,6 @@ async function syncOwnToCloud(){
  if(!fbDb||!user||!profile)return;
  try{
   const own={role:user.role||"",profile:profile,packages:user.role==="editor"?packages:[],updatedAt:Date.now()};
-  const ph=store.get("paymentHistory_"+user.uid,null);
-  if(Array.isArray(ph)){own.paymentHistory=ph.map(x=>({id:x.id,clientName:x.clientName,amount:x.amount,date:x.date,createdAt:x.createdAt||0}));own.paymentHistoryUpdatedAt=store.get("paymentHistoryUpdatedAt_"+user.uid,0)}
   await fbDb.collection("users").doc(user.uid).set(own,{merge:true});
   if(user.role==="editor")await fbDb.collection("editors").doc(user.uid).set(publicEditorDoc());
   else if(user.role==="client")await fbDb.collection("editors").doc(user.uid).delete().catch(()=>{});
@@ -885,11 +882,6 @@ function startCloud(){
   if(doc.exists){const x=doc.data();
    if(x.profile&&(!profile||!profile.bio&&!profile.username)){profile={...profile,...x.profile};store.set("profile_"+user.uid,profile);store.set("profile",profile)}
    if(x.role&&!user.role){user.role=x.role;store.set("role_"+user.uid,x.role);store.set("user",user)}
-   if(Array.isArray(x.paymentHistory)&&(x.paymentHistoryUpdatedAt||0)>store.get("paymentHistoryUpdatedAt_"+user.uid,0)){
-    const localProof={};getPaymentHistory().forEach(r=>{if(r.proof)localProof[r.id]=r.proof});
-    store.set("paymentHistory_"+user.uid,x.paymentHistory.map(r=>({...r,proof:localProof[r.id]||""})));
-    store.set("paymentHistoryUpdatedAt_"+user.uid,x.paymentHistoryUpdatedAt||0);
-   }
    mergeChatListPrefsFromCloud(x);
   }else{
    mergeChatListPrefsFromCloud(null);
@@ -1184,7 +1176,7 @@ function renderHome(){
   const eds=discoverEditors();$("homeBody").innerHTML="<h2>Editors</h2>"+(eds.length?eds.map(e=>editorCardHTML(e,{home:true})).join(""):'<div class="empty"><div class="ic">▦</div><h3>No editors yet</h3><p>Editors will appear here once they join.</p></div>');
  }
 }
-function setReq(i,s){requests[i].status=s;store.set("requests",requests);cloudUpdateOrder(requests[i],s);renderHome();toast("Status: "+s)}
+function setReq(i,s){requests[i].status=s;requests[i].updatedAt=Date.now();store.set("requests",requests);cloudUpdateOrder(requests[i],s);renderHome();toast("Status: "+s)}
 function cleanUsername(u){u=String(u||"").trim().replace(/^@/,"");if(!/^[A-Za-z0-9._]{1,30}$/.test(u))return "";return u}
 function startPrice(e){const ps=(e.packages||[]).map(p=>+p.price).filter(x=>x>0);return +e.price||(ps.length?Math.min(...ps):0)}
 function isEditorOnline(e){
@@ -3064,10 +3056,12 @@ function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Plea
  works.unshift(w);try{store.set("works",works)}catch(e){}pendingWorkFile=null;closeSheet();renderProfile();toast("Portfolio work added ✅")}
 function delWork(i){const w=works[i];if(w&&sessionMedia[w.id]){URL.revokeObjectURL(sessionMedia[w.id].url);delete sessionMedia[w.id]}works.splice(i,1);store.set("works",works);renderProfile()}
 let pickSkills=new Set(),pickSoftware=new Set();
-function openEditProfile(){
+let editProfileFromSettings=false;
+function openEditProfile(fromSettings){
+ editProfileFromSettings=!!fromSettings;
  pickSkills=new Set(profile.skills);pickSoftware=new Set(profile.software);
  const specs=["Instagram Reels","YouTube Video Editing","Wedding Edit","Car Reveal","Shop Edit","Birthday Edit","Motion Graphics"];
- openSheet(`<h2>Edit profile</h2>
+ openSheet(`<div class="sheet-head"><h2>Edit profile</h2><button class="sheet-x" aria-label="Close edit profile" onclick="${editProfileFromSettings?"openSettings()":"closeSheet()"}">✕</button></div>
  <label>Full name</label><input id="pfName" placeholder="Enter your name" value="${esc(profile.fullName)}">
  <label>Username</label><input id="pfUser" placeholder="Enter your username" value="${esc(profile.username)}">
  <label>Bio</label><textarea id="pfBio" placeholder="Tell clients what you do best...">${esc(profile.bio)}</textarea>
@@ -3078,7 +3072,7 @@ function openEditProfile(){
  <label>Skills</label><div class="pick-chips" id="skillPick"></div>
  <label>Software expertise</label><div class="pick-chips" id="softPick"></div>`:""}
  <button class="btn" onclick="saveProfile()">Save profile</button>
- <button class="btn ghost" onclick="closeSheet()">Cancel</button>`);
+ <button class="btn ghost" onclick="${editProfileFromSettings?"openSettings()":"closeSheet()"}">Cancel</button>`);
  paintPicks();
 }
 function paintPicks(){if(!$("skillPick"))return;
@@ -3090,7 +3084,7 @@ function saveProfile(){
  profile={...profile,fullName:$("pfName").value.trim(),username:$("pfUser").value.trim(),bio:$("pfBio").value.trim()};
  if(user.role==="editor")profile={...profile,spec:$("pfSpec").value,exp:$("pfExp").value.trim(),
  price:$("pfPrice").value?+$("pfPrice").value:"",skills:[...pickSkills],software:[...pickSoftware]};
- store.set("profile",profile);if(user&&user.uid)store.set("profile_"+user.uid,profile);closeSheet();renderProfile();syncOwnToCloud();toast("Profile saved successfully ✅");
+ store.set("profile",profile);if(user&&user.uid)store.set("profile_"+user.uid,profile);if(editProfileFromSettings)openSettings();else closeSheet();renderProfile();syncOwnToCloud();toast("Profile saved successfully ✅");
 }
 function notificationStatusText(){
  if(!("Notification" in window))return "Not supported in this browser";
@@ -3100,26 +3094,31 @@ function notificationStatusText(){
 }
 
 /* ===== Payment History (Settings, client + editor dono) =====
-   Editor khud payment jodta hai: client naam, amount, date aur
-   client ke bheje screenshot ka proof. Amount/naam/date cloud par
-   sync hota hai (dusre phone par bhi dikhega); screenshot proof
-   is device par save rehta hai, warna bade screenshot se cloud
-   doc ki limit bhar kar poora sync ruk sakta hai. */
+   Ye history khud edit nahi hoti: koi Add / Edit / Delete nahi hai.
+   Record apne aap banta hai jab order Completed hota hai — editor ko
+   dikhta hai kis client ne kitne diye, client ko dikhta hai kis editor
+   ko kitne diye, package aur date ke saath. Orders cloud par dono
+   taraf sync hote hain, isliye dusre phone par bhi wahi history dikhti
+   hai. Sach: app ke andar payment gateway nahi hai, payment QR se
+   bahar hota hai, isliye payment hote hi app ko pata nahi chal sakta;
+   order complete hote hi record yahan apne aap aa jata hai. */
 function getPaymentHistory(){
  if(!user||!user.uid)return[];
- const v=store.get("paymentHistory_"+user.uid,[]);
- return Array.isArray(v)?v:[];
-}
-function savePaymentHistory(list){
- if(!user||!user.uid)return false;
- try{store.set("paymentHistory_"+user.uid,list)}
- catch(e){
-  try{store.set("paymentHistory_"+user.uid,list.map(x=>({...x,proof:""})));toast("Payment saved. The screenshot could not be saved on this device.")}
-  catch(e2){toast("Could not save. Please free some space and try again.");return false}
- }
- store.set("paymentHistoryUpdatedAt_"+user.uid,Date.now());
- syncOwnToCloud();
- return true;
+ const isClient=payIsClient();
+ const seen=new Set(),out=[];
+ [...(requests||[])].filter(r=>String(r.status||"").toLowerCase()==="completed")
+  .sort((a,b)=>((b.updatedAt||b.at||0)-(a.updatedAt||a.at||0)))
+  .forEach(r=>{
+   const key=r.id||[r.clientId,r.editorId,r.pkg,r.price,r.at].join("|");
+   if(seen.has(key))return;seen.add(key);
+   const ts=r.updatedAt||r.at||0;
+   const d=ts?new Date(ts):null,pad=n=>String(n).padStart(2,"0");
+   out.push({id:String(key),clientName:isClient?(r.to||"Editor"):(r.from||"Client"),
+    amount:+r.price||0,pkg:r.pkg||"",
+    date:d?d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()):"",
+    createdAt:ts});
+  });
+ return out;
 }
 function fmtAmount(n){return "₹"+Number(n||0).toLocaleString("en-IN",{maximumFractionDigits:2})}
 function fmtPayDate(d){
@@ -3127,77 +3126,15 @@ function fmtPayDate(d){
  if(!m)return esc(d||"");
  return new Date(+m[1],+m[2]-1,+m[3]).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"});
 }
-function todayInputValue(){
- const t=new Date(),pad=n=>String(n).padStart(2,"0");
- return t.getFullYear()+"-"+pad(t.getMonth()+1)+"-"+pad(t.getDate());
-}
 function payIsClient(){return !!(user&&user.role==="client")}
 function openPaymentHistory(){
  const isClient=payIsClient();
- const list=[...getPaymentHistory()].sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))||(b.createdAt||0)-(a.createdAt||0));
+ const list=getPaymentHistory();
  const total=list.reduce((sum,x)=>sum+(+x.amount||0),0);
- openSheet(`<h2>Payment History</h2>
- <p class="sub">${isClient?"Payments you made to editors, with screenshot proof.":"Payments you received from clients, with screenshot proof."}</p>
+ openSheet(`<div class="sheet-head"><h2>Payment History</h2><button class="sheet-x" aria-label="Back to settings" onclick="openSettings()">✕</button></div>
+ <p class="sub">${isClient?"Payments you made to editors.":"Payments you received from clients."} Records are added automatically when an order is completed — they cannot be added or edited by hand.</p>
  <div class="pay-total"><small>${isClient?"TOTAL PAID":"TOTAL RECEIVED"}</small><b>${fmtAmount(total)}</b></div>
- ${list.length?list.map(x=>`<div class="pay-item">${x.proof?`<img class="pay-proof" src="${esc(x.proof)}" alt="Payment screenshot" onclick="viewPaymentProof('${esc(x.id)}')">`:`<div class="pay-no-proof">🧾</div>`}<div class="pay-main"><b>${esc(x.clientName)}</b><small>${fmtPayDate(x.date)}${x.proof?" • Screenshot proof":""}</small></div><div class="pay-amt">${fmtAmount(x.amount)}</div><button class="pay-del" aria-label="Delete payment" onclick="deletePayment('${esc(x.id)}')">🗑️</button></div>`).join(""):`<div class="empty"><div class="ic">💰</div><h3>No payments yet</h3><p>${isClient?"When you pay an editor, add the payment here with the screenshot proof.":"When a client pays you, add the payment here with the screenshot proof."}</p></div>`}
- <button class="btn" onclick="openAddPayment()">+ Add payment</button>
- <button class="btn ghost" onclick="openSettings()">Back to Settings</button>`);
-}
-function openAddPayment(){
- payProofData="";
- const isClient=payIsClient();
- const names=[...new Set(Object.values(chatMeta||{}).map(m=>m&&(isClient?m.editorName:m.clientName)).filter(Boolean))];
- openSheet(`<h2>Add payment</h2>
- <p class="sub">${isClient?"Add a payment you made to an editor.":"Add a payment you received from a client."}</p>
- <label>${isClient?"Editor name":"Client name"}</label><input id="payClient" list="payClientNames" placeholder="${isClient?"Enter editor name":"Enter client name"}" autocomplete="off">
- <datalist id="payClientNames">${names.map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
- <label>${isClient?"Amount paid (₹)":"Amount received (₹)"}</label><input id="payAmount" type="number" min="0" step="any" inputmode="decimal" placeholder="Enter amount">
- <label>Date</label><input id="payDate" type="date" value="${todayInputValue()}">
- <label>Screenshot proof</label>
- <div style="border:1px solid #2e2e2e;border-radius:14px;padding:12px;background:#1a1a1a"><input type="file" id="payProof" accept="image/*" onchange="pickPayProof(this)" style="width:100%;color:#ccc;font-size:16px"></div>
- <div class="pay-preview" id="payPreview"></div>
- <p class="small" style="margin-top:9px">The screenshot proof is saved on this device. Name, amount and date sync to your account.</p>
- <button class="btn" onclick="savePayment()">Save payment</button>
- <button class="btn ghost" onclick="openPaymentHistory()">Back to Payment History</button>`);
-}
-function pickPayProof(inp){
- const f=inp.files&&inp.files[0];if(!f)return;
- if(!String(f.type||"").startsWith("image/"))return toast("Please choose a screenshot image.");
- const r=new FileReader();
- r.onload=()=>{const img=new Image();img.onload=()=>{
-  const c=document.createElement("canvas");const m=Math.min(1,900/Math.max(img.width,img.height));
-  c.width=Math.max(1,Math.round(img.width*m));c.height=Math.max(1,Math.round(img.height*m));
-  c.getContext("2d").drawImage(img,0,0,c.width,c.height);
-  payProofData=c.toDataURL("image/jpeg",.82);
-  const pv=$("payPreview");if(pv)pv.innerHTML=`<img src="${payProofData}" alt="Payment screenshot preview">`;
- };img.onerror=()=>toast("Could not read this image. Please try another screenshot.");img.src=r.result};
- r.readAsDataURL(f);
-}
-function savePayment(){
- const clientName=$("payClient").value.trim();
- const amount=+$("payAmount").value;
- const date=$("payDate").value||todayInputValue();
- if(!clientName){$("payClient").focus();return toast(payIsClient()?"Please enter the editor name.":"Please enter the client name.")}
- if(!amount||amount<=0){$("payAmount").focus();return toast(payIsClient()?"Please enter the amount paid.":"Please enter the amount received.")}
- const rec={id:"pay"+Date.now()+Math.floor(Math.random()*100000),clientName:clientName,amount:amount,date:date,proof:payProofData||"",createdAt:Date.now()};
- if(!savePaymentHistory([rec,...getPaymentHistory()]))return;
- payProofData="";
- toast("Payment saved ✅");
- openPaymentHistory();
-}
-function viewPaymentProof(id){
- const x=getPaymentHistory().find(r=>r.id===id);
- if(!x||!x.proof)return openPaymentHistory();
- openSheet(`<h2>Payment proof</h2>
- <p class="sub">${esc(x.clientName)} • ${fmtAmount(x.amount)} • ${fmtPayDate(x.date)}</p>
- <img class="pay-proof-full" src="${esc(x.proof)}" alt="Payment screenshot">
- <button class="btn ghost" onclick="openPaymentHistory()">Back to Payment History</button>`);
-}
-function deletePayment(id){
- const x=getPaymentHistory().find(r=>r.id===id);
- if(!x)return;
- if(!confirm("Delete this payment record? "+x.clientName+" • "+fmtAmount(x.amount)))return;
- if(savePaymentHistory(getPaymentHistory().filter(r=>r.id!==id))){toast("Payment record deleted.");openPaymentHistory()}
+ ${list.length?list.map(x=>`<div class="pay-item"><div class="pay-no-proof">🧾</div><div class="pay-main"><b>${esc(x.clientName)}</b><small>${fmtPayDate(x.date)}${x.pkg?" • "+esc(x.pkg):""} • Completed order</small></div><div class="pay-amt">${fmtAmount(x.amount)}</div></div>`).join(""):`<div class="empty"><div class="ic">💰</div><h3>No payments yet</h3><p>${isClient?"When your order with an editor is completed, the payment record will appear here automatically.":"When a client's order is completed, the payment record will appear here automatically."}</p></div>`}`);
 }
 function openSettings(){
  const name=(profile&&profile.fullName)||(user&&user.name)||"SKIL Edits";
@@ -3206,10 +3143,10 @@ function openSettings(){
  openSheet(`<div class="sheet-head"><h2>Settings</h2><button class="sheet-x" aria-label="Close settings" onclick="closeSheet()">✕</button></div>
  <div class="settings-account"><b>${esc(name)}</b>${email?`<span>${esc(email)}</span>`:""}<span>${esc(roleText)} account</span></div>
  <div class="settings-list">
- <button class="settings-item" onclick="openEditProfile()"><span class="si">✎</span><span class="sm"><b>Edit profile</b><small>Name, username, bio${user&&user.role==="editor"?", skills and software":""}</small></span><span class="chev">›</span></button>
+ <button class="settings-item" onclick="openEditProfile(true)"><span class="si">✎</span><span class="sm"><b>Edit profile</b><small>Name, username, bio${user&&user.role==="editor"?", skills and software":""}</small></span><span class="chev">›</span></button>
  <button class="settings-item" onclick="settingsNotifications()"><span class="si">🔔</span><span class="sm"><b>Notifications</b><small>${esc(notificationStatusText())}</small></span><span class="chev">›</span></button>
  <button class="settings-item" onclick="settingsChangePassword()"><span class="si">🔑</span><span class="sm"><b>Change password</b><small>Send a secure password reset link to your email</small></span><span class="chev">›</span></button>
- <button class="settings-item" onclick="openPaymentHistory()"><span class="si">💰</span><span class="sm"><b>Payment History</b><small>${user&&user.role==="client"?"Payments you made and screenshot proof":"Client payments and screenshot proof"}</small></span><span class="chev">›</span></button>
+ <button class="settings-item" onclick="openPaymentHistory()"><span class="si">💰</span><span class="sm"><b>Payment History</b><small>${user&&user.role==="client"?"Payments you made to editors":"Payments received from clients"}</small></span><span class="chev">›</span></button>
  <button class="settings-item" onclick="openSupport()"><span class="si">🆘</span><span class="sm"><b>Support</b><small>Help, answers and send a complaint</small></span><span class="chev">›</span></button>
  </div>
  <div class="settings-list">
@@ -3228,14 +3165,13 @@ function settingsNotifications(){
  const supported="Notification" in window;
  const perm=supported?Notification.permission:"unsupported";
  const status=!supported?"Not supported in this browser":perm==="granted"?"✅ On for this device":perm==="denied"?"⛔ Blocked in browser settings":"Off — tap Turn on below";
- openSheet(`<h2>Notifications</h2>
+ openSheet(`<div class="sheet-head"><h2>Notifications</h2><button class="sheet-x" aria-label="Back to settings" onclick="openSettings()">✕</button></div>
  <p class="sub">When a new message comes, a banner will appear at the top of your screen with a sound. You can reply from the banner itself. Calls will ring with sound and vibration.</p>
  <div class="settings-account"><b>Status</b><span>${status}</span></div>
  ${supported&&perm==="default"?`<button class="btn" onclick="enableNotifications()">Turn on notifications</button>`:""}
  ${supported&&perm==="denied"?`<div class="info-text"><h3>How to allow notifications</h3><ul><li>Tap the lock / tune icon beside the address bar in Chrome.</li><li>Open Site settings, then Notifications.</li><li>Choose Allow, then come back and tap Send test notification.</li></ul></div>`:""}
  <button class="btn ${supported&&perm==="default"?"ghost":""}" onclick="testNotification()">Send test notification</button>
- <p class="small" style="margin-top:12px">Notifications work while the app is open or running in the background. If the app is fully closed, notifications cannot arrive yet.</p>
- <button class="btn ghost" onclick="openSettings()">Back to Settings</button>`);
+ <p class="small" style="margin-top:12px">Notifications work while the app is open or running in the background. If the app is fully closed, notifications cannot arrive yet.</p>`);
 }
 async function enableNotifications(){
  if(!("Notification" in window))return toast("Notifications are not supported in this browser.");
@@ -3278,21 +3214,20 @@ async function settingsChangePassword(){
  }catch(e){toast("Could not send the reset link. Please try again.")}
 }
 function infoSheet(title,body){
- openSheet(`<div class="sheet-head"><h2>${title}</h2><button class="sheet-x" aria-label="Close" onclick="closeSheet()">✕</button></div>
- <div class="info-text">${body}</div>
- <button class="btn ghost" onclick="openSettings()">Back to Settings</button>`);
+ openSheet(`<div class="sheet-head"><h2>${title}</h2><button class="sheet-x" aria-label="Back to settings" onclick="openSettings()">✕</button></div>
+ <div class="info-text">${body}</div>`);
 }
 function openPrivacyPolicy(){
  infoSheet("Privacy Policy",`
  <p class="upd">Last updated: 17 December 2026</p>
  <h3>What we collect</h3>
- <p>SKIL Edits collects your name, email and the details you add yourself — profile photo, username, bio, skills, software, packages, orders, messages, call history inside chats, favourites, portfolio details and payment history records you save.</p>
+ <p>SKIL Edits collects your name, email and the details you add yourself — profile photo, username, bio, skills, software, packages, orders, messages, call history inside chats, favourites, portfolio details and payment history records of completed orders.</p>
  <h3>Why we use it</h3>
  <ul><li>To run your account and keep you logged in.</li><li>To show editors with a launched package to clients in Explore, so clients can contact and hire them.</li><li>To deliver messages, files, voice notes and calls between a client and an editor.</li><li>To show Online / Offline and typing or recording status inside the app.</li></ul>
  <h3>Who can see what</h3>
  <p>Client accounts are never shown in the editor directory, and editors cannot message a client first. A conversation starts only when a client messages or hires an editor. Messages and files in a chat are visible only to the two people in that chat.</p>
  <h3>Payments</h3>
- <p>SKIL Edits does not take payment inside the app. An editor can share a payment QR code in chat and the client pays directly. Payment History is your own record, saved by you with screenshot proof.</p>
+ <p>SKIL Edits does not take payment inside the app. An editor can share a payment QR code in chat and the client pays directly. Payment History records are added automatically when an order is completed; they cannot be added or edited by hand.</p>
  <h3>Your choices</h3>
  <p>You can download your data or delete your account from Settings at any time. Deleting your account removes your profile and account data. You may withdraw consent by deleting your account.</p>
  <h3>Questions</h3>
@@ -3306,7 +3241,7 @@ function openTerms(){
  <h3>Editors and clients</h3>
  <ul><li>Editors should launch only packages they can really deliver, with clear price, included work, delivery days and revisions.</li><li>Clients should share only footage and files they have the right to share.</li><li>Before starting a project, confirm the work, price, delivery time, revisions and payment clearly in chat.</li></ul>
  <h3>Payments</h3>
- <p>Payment is made directly between client and editor, for example by scanning the editor's QR code shared in chat. SKIL Edits does not hold your money. Keep your payment screenshot proof and save it in Payment History.</p>
+ <p>Payment is made directly between client and editor, for example by scanning the editor's QR code shared in chat. SKIL Edits does not hold your money. Keep your payment screenshot proof in chat. When the order is completed, its payment record appears automatically in Payment History.</p>
  <h3>Respectful use</h3>
  <p>Do not spam, abuse, threaten or send illegal, stolen or harmful content. Accounts that misuse the app may be removed.</p>
  <h3>Your work</h3>
@@ -3320,7 +3255,7 @@ function openAboutApp(){
  <h3>What is SKIL Edits?</h3>
  <p>SKIL Edits is a marketplace made for video editors and the clients who need them. Editors create a profile and launch packages. Clients discover editors in Explore, see the full package — price, what is included, delivery days and revisions — and hire directly.</p>
  <h3>What you can do</h3>
- <ul><li>Chat with text, voice notes, photos, videos and files — even large raw footage, in original quality.</li><li>Make voice and video calls inside the app.</li><li>React, reply, pin, edit and save messages.</li><li>Pay by scanning the editor's QR code in chat, and keep screenshot proof in Payment History.</li><li>See Online / Offline, typing and recording status.</li></ul>
+ <ul><li>Chat with text, voice notes, photos, videos and files — even large raw footage, in original quality.</li><li>Make voice and video calls inside the app.</li><li>React, reply, pin, edit and save messages.</li><li>Pay by scanning the editor's QR code in chat; completed orders appear automatically in Payment History.</li><li>See Online / Offline, typing and recording status.</li></ul>
  <h3>How it works</h3>
  <ul><li>Editor: create your profile, launch a package from Services, and wait for clients.</li><li>Client: open Explore, choose an editor and package, tap Hire or Contact, and start the chat.</li></ul>
  <h3>Made for editors</h3>
@@ -3331,7 +3266,7 @@ let supportMsgs=[];
 function supportAnswer(q){
  const t=String(q||"").toLowerCase();
  if(/package|service|price|launch/.test(t))return "To launch a package: open Services, then + New package. Choose Basic, Standard, Premium or a custom name, add your Price, write what is included, delivery days and revisions, then tap Create package. Your package will appear in Explore with full details. On the Home page only editor accounts are shown, not packages.";
- if(/payment|pay|qr|scanner|paise|paisa|money/.test(t))return "Payment is direct between client and editor. The editor sends a payment QR code photo in chat, the client scans and pays, then sends the screenshot. Save the record in Settings, then Payment History, with the screenshot proof. SKIL Edits does not hold your money.";
+ if(/payment|pay|qr|scanner|paise|paisa|money/.test(t))return "Payment is direct between client and editor. The editor sends a payment QR code photo in chat, the client scans and pays, then sends the screenshot in chat. When the order is completed, the payment record appears automatically in Settings, then Payment History — it cannot be added or edited by hand. SKIL Edits does not hold your money.";
  if(/client|hire|order|kaam|work/.test(t))return "Clients find editors in Explore and hire a package or tap Contact. Only a client can start a conversation, so editors are not disturbed by spam. Keep your profile complete, launch a package, and stay Online so clients message you.";
  if(/notif/.test(t))return "Open Settings, then Notifications, and tap Turn on notifications, then Send test notification. If it says Blocked, tap the lock / tune icon beside the Chrome address bar, then Site settings, then Notifications, then Allow. Notifications work while the app is open or in the background; if the app is fully closed they cannot arrive yet.";
  if(/call|ring/.test(t))return "Calls ring only when the other person's app is open and logged in. If they do not answer in 30 seconds, the call ends and a missed call is saved in chat. Allow microphone and camera permission when Chrome asks. Speaker ON makes the sound loud, OFF makes it soft like an earpiece.";
@@ -3340,7 +3275,7 @@ function supportAnswer(q){
  if(/delete|remove account/.test(t))return "Open Settings, then Delete my account. This permanently deletes your account and profile. You can first use Settings, then Download my data, to save a copy.";
  if(/online|offline|busy/.test(t))return "Online means the person has the app open right now. If the app stays closed for about a minute, it shows Offline. Clients can still message an Offline editor; the editor will see it when they return.";
  if(/download|save|gallery/.test(t))return "Tap a received photo, video or file once to download it inside the app — a circle will spin with percentage. After that, tap it to open inside the app. To save it to your gallery, open it and tap the down-arrow at the top.";
- return "I could not find an exact answer for that. Try asking about package, payment, clients, notifications, calls, sending files, login or deleting your account. If it is still a problem, write it below in Send a complaint and we will keep it saved with your account.";
+ return "I could not find an exact answer for that. Your problem has been saved with your account. You can also ask about package, payment, clients, notifications, calls, sending files, login or deleting your account.";
 }
 function paintSupport(){
  const box=$("supportMsgs");if(!box)return;
@@ -3355,25 +3290,24 @@ function askSupport(q){
  const inp=$("supportInput");if(inp)inp.value="";
 }
 function openSupport(){
- if(!supportMsgs.length)supportMsgs=[{me:false,text:"Hi, I am SKIL Support. Ask me anything about packages, payment, clients, notifications, calls or sending files — or tap a question below."}];
- openSheet(`<div class="sheet-head"><h2>Support</h2><button class="sheet-x" aria-label="Close support" onclick="closeSheet()">✕</button></div>
- <p class="sub">Get help instantly, or send a complaint.</p>
+ if(!supportMsgs.length)supportMsgs=[{me:false,text:"Hi, I am SKIL Support. Tap a problem below, or type your problem in the box and tap Send."}];
+ openSheet(`<div class="sheet-head"><h2>Support</h2><button class="sheet-x" aria-label="Back to settings" onclick="openSettings()">✕</button></div>
+ <p class="sub">Get help instantly, or send us your problem.</p>
  <div class="support-msgs" id="supportMsgs"></div>
  <div class="support-quick">
- ${["How do I launch a package?","How does payment work?","How will I get clients?","Notifications are not coming","Call is not connecting","How do I send large videos?"].map(q=>`<button onclick="askSupport('${q}')">${q}</button>`).join("")}
+ ${["Notifications are not coming","How does payment work?","Call is not connecting","How do I send large videos?"].map(q=>`<button onclick="askSupport('${q}')">${q}</button>`).join("")}
  </div>
- <div class="support-row"><textarea id="supportInput" placeholder="Type your question..."></textarea><button class="btn" onclick="askSupport(document.getElementById('supportInput').value)">Send</button></div>
- <h3 style="margin:24px 0 6px;font-size:16px">Send a complaint</h3>
- <p class="sub">Tell us what went wrong. It will be saved with your account.</p>
- <textarea id="supportComplaint" placeholder="Write your problem here..." style="margin-top:10px"></textarea>
- <button class="btn ghost" onclick="sendSupportComplaint()">Send complaint</button>
- <button class="btn ghost" onclick="openSettings()">Back to Settings</button>`);
+ <div class="support-row"><textarea id="supportInput" placeholder="Type your problem..."></textarea><button class="btn" onclick="sendSupportProblem()">Send</button></div>`);
  paintSupport();
 }
-async function sendSupportComplaint(){
- const el=$("supportComplaint");
+async function sendSupportProblem(){
+ const el=$("supportInput");
  const text=el?el.value.trim():"";
- if(!text){if(el)el.focus();return toast("Please write your problem first.")}
+ if(!text){if(el)el.focus();return toast("Please type your problem first.")}
+ supportMsgs.push({me:true,text:text});
+ supportMsgs.push({me:false,text:supportAnswer(text)});
+ if(el)el.value="";
+ paintSupport();
  const rec={text:text,at:Date.now(),role:user?user.role:"",name:(profile&&profile.fullName)||(user&&user.name)||"",email:(user&&user.email)||""};
  try{
   const key="supportRequests_"+(user?user.uid:"guest");
@@ -3382,10 +3316,7 @@ async function sendSupportComplaint(){
  try{
   if(fbDb&&user)await fbDb.collection("users").doc(user.uid).set({supportRequests:firebase.firestore.FieldValue.arrayUnion(rec)},{merge:true});
  }catch(e){}
- if(el)el.value="";
- supportMsgs.push({me:false,text:"Thank you. Your complaint has been saved with your account. We will look into it."});
- paintSupport();
- toast("Complaint sent");
+ toast("Problem sent");
 }
 function openSheet(html){$("sheetRoot").innerHTML=`<div class="sheet-bg" onclick="if(event.target===this)closeSheet()"><div class="sheet">${html}</div></div>`}
 function closeSheet(){$("sheetRoot").innerHTML=""}
