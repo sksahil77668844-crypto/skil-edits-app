@@ -116,6 +116,8 @@ nav button.on{color:#f43f4e}
 .call-log{clear:both;text-align:center;margin:12px 0}
 .call-log span{display:inline-block;background:#1c1c1c;border:1px solid #333;color:#e5e5e5;padding:8px 16px;border-radius:999px;font-size:13px;font-weight:600}
 .call-log span.missed{color:#fb7185;border-color:#4c1d24}
+.call-log .callback-btn{display:block;margin:9px auto 0;background:#f43f4e;color:#fff;border:0;border-radius:999px;padding:9px 22px;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 8px 22px rgba(244,63,94,.35)}
+.call-log .callback-btn:active{transform:scale(.97)}
 .chat-body{flex:1;overflow-y:auto;max-width:560px;width:100%;margin:0 auto;padding:15px 14px}
 .msg{max-width:78%;padding:10px 13px;border-radius:16px;margin-bottom:9px;line-height:1.45;font-size:14px;clear:both}
 .msg.me{background:#f43f4e;float:right;border-bottom-right-radius:6px}
@@ -214,21 +216,24 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 .video-pending{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;min-width:min(260px,68vw);min-height:150px;background:rgba(0,0,0,.38);border-radius:14px;padding:18px 14px;cursor:pointer;color:#fff}
 .video-pending .vp-size{font-size:13px;font-weight:700;color:#e5e5e5}
 .video-pending .vp-name{font-size:13px;color:#d8d8d8;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.call-wrap{position:fixed;inset:0;background:#0a0a0a;z-index:140;display:flex;flex-direction:column;align-items:center;padding:34px 18px calc(30px + env(safe-area-inset-bottom))}
-.call-wrap h2{font-size:25px;margin-top:14px;text-align:center}
-.call-status{color:#a3a3a3;margin-top:7px;font-size:15px;text-align:center}
-.call-videos{position:relative;flex:1;width:100%;max-width:520px;margin:20px 0;display:flex;align-items:center;justify-content:center}
-.call-videos video.remote{width:100%;height:100%;max-height:62vh;object-fit:cover;border-radius:20px;background:#161616}
-.call-videos video.local{position:absolute;right:12px;bottom:12px;width:104px;height:140px;object-fit:cover;border-radius:14px;background:#222;border:2px solid #333}
-.call-remote-dp{position:absolute;inset:0;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;background:#161616;border-radius:20px}
-.call-remote-dp img{width:128px;height:128px;border-radius:50%;object-fit:cover;border:3px solid #333}
-.call-remote-dp .avatar{width:128px;height:128px;font-size:52px}
-.call-remote-dp span{color:#a3a3a3;font-size:14px;font-weight:600}
-.call-local-dp{position:absolute;right:12px;bottom:12px;width:104px;height:140px;border-radius:14px;background:#1c1c1c;border:2px solid #333;display:flex;align-items:center;justify-content:center}
+/* Call screen poori full-screen: saamne wale ka video/DP poori screen par,
+   naam/status upar, controls neeche — half-screen box nahi. */
+.call-wrap{position:fixed;inset:0;width:100vw;height:100dvh;background:#000;z-index:140;overflow:hidden}
+.call-head{position:absolute;top:0;left:0;right:0;z-index:5;text-align:center;padding:calc(22px + env(safe-area-inset-top)) 18px 34px;background:linear-gradient(to bottom,rgba(0,0,0,.72),rgba(0,0,0,0));pointer-events:none}
+.call-wrap h2{font-size:27px;margin:0;text-align:center;color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.call-status{color:#e5e5e5;margin-top:7px;font-size:15px;text-align:center;text-shadow:0 2px 12px rgba(0,0,0,.85)}
+.call-videos{position:absolute;inset:0;width:100%;height:100%}
+.call-videos video.remote{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+.call-videos video.local{position:absolute;right:14px;bottom:calc(132px + env(safe-area-inset-bottom));width:104px;height:142px;object-fit:cover;border-radius:16px;background:#222;border:2px solid rgba(255,255,255,.55);box-shadow:0 12px 34px rgba(0,0,0,.55);z-index:4}
+.call-remote-dp,.call-voice-bg{position:absolute;inset:0;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 38%,#262626 0,#101010 58%,#000 100%);padding-bottom:90px}
+.call-remote-dp img,.call-voice-bg img{width:148px;height:148px;border-radius:50%;object-fit:cover;border:3px solid rgba(255,255,255,.35);box-shadow:0 18px 50px rgba(0,0,0,.6)}
+.call-remote-dp .avatar,.call-voice-bg .avatar{width:148px;height:148px;font-size:60px}
+.call-remote-dp span{color:#d4d4d4;font-size:16px;font-weight:700;text-shadow:0 2px 12px rgba(0,0,0,.8)}
+.call-local-dp{position:absolute;right:14px;bottom:calc(132px + env(safe-area-inset-bottom));width:104px;height:142px;border-radius:16px;background:rgba(20,20,20,.92);border:2px solid rgba(255,255,255,.45);display:flex;align-items:center;justify-content:center;box-shadow:0 12px 34px rgba(0,0,0,.55);z-index:4}
 .call-local-dp img{width:62px;height:62px;border-radius:50%;object-fit:cover}
 .call-local-dp .avatar{width:62px;height:62px;font-size:26px}
 .rec-wave{flex:1;min-width:60px;height:38px;display:block}
-.call-btns{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;max-width:100%;align-items:flex-start;background:rgba(31,31,31,.94);border:1px solid #2e2e2e;border-radius:30px;padding:16px 22px 12px;box-shadow:0 14px 40px rgba(0,0,0,.55)}
+.call-btns{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(22px + env(safe-area-inset-bottom));z-index:6;display:flex;gap:14px;flex-wrap:nowrap;justify-content:center;width:max-content;max-width:calc(100vw - 20px);align-items:flex-start;background:rgba(18,18,18,.78);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.16);border-radius:32px;padding:15px 20px 11px;box-shadow:0 16px 44px rgba(0,0,0,.6)}
 .call-ctl{display:flex;flex-direction:column;align-items:center;gap:7px}
 .call-ctl span{font-size:11px;color:#c9c9c9;font-weight:600}
 .call-btns button{width:56px;height:56px;border-radius:50%;border:0;cursor:pointer;background:#3a3a3a;color:#fff;display:flex;align-items:center;justify-content:center;transition:background .15s,color .15s}
@@ -236,7 +241,7 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 .call-btns button.on{background:#fff;color:#111}
 .call-btns button.end{background:#e11d48;color:#fff}.call-btns button.accept{background:#16a34a;color:#fff}
 .call-btns button.end svg{transform:rotate(135deg)}
-.call-spacer{flex:1;display:flex;align-items:center;justify-content:center}
+@media(max-width:430px){.call-btns{gap:9px;padding:13px 14px 10px}.call-btns button{width:52px;height:52px}.call-ctl span{font-size:10px}.call-videos video.local,.call-local-dp{width:92px;height:126px}}
 .img-viewer{position:fixed;inset:0;background:rgba(0,0,0,.94);z-index:130;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px;cursor:pointer}
 .img-viewer img{max-width:100%;max-height:82vh;border-radius:14px;background:#fff}
 .img-viewer p{color:#c9c9c9;font-size:13px;margin-top:14px;text-align:center}
@@ -446,7 +451,7 @@ let sharedEditors=[];/* Firestore se aane wale editor profiles yahan bhare jayen
 let requests=store.get("requests",[]);
 let favs=store.get("favs",[]);
 let works=store.get("works",[]);
-["s1","s2","s3","s4","me"].forEach(id=>delete chats[id]);favs=favs.filter(id=>id!=="me");store.set("chats",chats);store.set("favs",favs);
+["s1","s2","s3","s4","me","demo-check"].forEach(id=>delete chats[id]);delete chatMeta["demo-check"];favs=favs.filter(id=>id!=="me");store.set("chats",chats);store.set("chatMeta",chatMeta);store.set("favs",favs);
 function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";setTimeout(()=>e.style.display="none",2600)}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function chooseRole(r){role=r;$("roleClient").classList.toggle("sel",r==="client");$("roleEditor").classList.toggle("sel",r==="editor");$("roleContinue").disabled=false}
@@ -685,7 +690,6 @@ let presenceInt=null;
 const cloudChatDocs=new Set();/* cloud par maujood chat docs */
 function mySeenField(){return user&&user.role==="editor"?"editorSeenAt":"clientSeenAt"}
 function otherSeenAt(tid){
- if(tid===DEMO_CHAT_ID)return Date.now();
  const m=chatMeta[tid]||{};
  return (user&&user.role==="editor"?m.clientSeenAt:m.editorSeenAt)||0;
 }
@@ -700,7 +704,7 @@ function heartbeatPresence(){
  if(!fbDb||!user||!user.role)return;
  const field=mySeenField(),now=Date.now();
  Object.keys(chatMeta).forEach(tid=>{
-  if(tid===DEMO_CHAT_ID||!canAccessThread(tid))return;
+  if(!canAccessThread(tid))return;
   /* Nayi khaali chat (abhi message nahi gaya) cloud par mat banao:
      pehla message jaane ke baad hi presence likho. */
   if(!cloudChatDocs.has(tid)&&!(chats[tid]&&chats[tid].length))return;
@@ -947,32 +951,6 @@ function editorIdLine(m){
  const un=m.editorUsername?("@"+String(m.editorUsername).replace(/^@/,"")+" • "):"";
  return un+"ID: "+m.editorId;
 }
-/* Demo chat sirf app check karne ke liye hai. Ye asli account nahi hai,
-   Discover mein nahi aata aur iska data cloud par nahi jata. */
-const DEMO_CHAT_ID="demo-check";
-const DEMO_UID="demo-account";
-function ensureDemoChat(){
- if(!user)return;
- if(!chatMeta[DEMO_CHAT_ID])chatMeta[DEMO_CHAT_ID]={demo:true,clientId:user.uid,clientName:"Demo Account",clientUsername:"demo",editorId:DEMO_UID,editorName:"Demo Account",editorUsername:"demo",initiatedByRole:"client",initiatedByUid:user.uid,createdAt:Date.now()};
- if(!chats[DEMO_CHAT_ID]||!chats[DEMO_CHAT_ID].length)chats[DEMO_CHAT_ID]=[{cid:"demo-welcome",from:DEMO_UID,fromRole:"demo",text:"Hi! This is a demo account for testing. Send a message, photo, video, file or voice note, and I will reply here.",at:Date.now()}];
- try{store.set("chatMeta",chatMeta)}catch(e){}safePersistChats()
-}
-function demoReply(text,media){
- let reply="Demo reply received. Chat is working correctly ✅";
- if(media&&media.kind==="image")reply="Demo reply: Photo received successfully ✅";
- else if(media&&media.kind==="video")reply="Demo reply: Video received successfully ✅";
- else if(media&&media.kind==="voice")reply="Demo reply: Voice message received successfully ✅";
- else if(media&&media.kind==="file")reply="Demo reply: File received successfully ✅";
- else if(/\b(hi|hello|hey)\b/i.test(text||""))reply="Hello! This is the demo account. Everything you send here is only for testing.";
- else if(/price|package|cost/i.test(text||""))reply="This is only a demo account, so there is no real package or price here.";
- setTimeout(()=>{
-  if(!chats[DEMO_CHAT_ID])chats[DEMO_CHAT_ID]=[];
-  chats[DEMO_CHAT_ID].push({cid:"m"+Date.now()+Math.random().toString(36).slice(2,9),from:DEMO_UID,fromRole:"demo",text:reply,at:Date.now()});
-  safePersistChats()
-  if(chatId===DEMO_CHAT_ID&&$("chatBody"))paintChat();
-  if(!$("tab-messages").classList.contains("hidden"))renderMessages();
- },900);
-}
 /* Conversation sirf client shuru kar sakta hai; editor ko tabhi dikhegi jab client ne message/hire kiya ho. */
 function ensureClientThread(e){
  if(!user||user.role!=="client"||!e||e.role!=="editor"||e.id===user.uid)return null;
@@ -986,7 +964,6 @@ function ensureClientThread(e){
  return tid;
 }
 function canAccessThread(tid){
- if(tid===DEMO_CHAT_ID)return !!user;
  if(!user||!tid)return false;
  const m=chatMeta[tid];
  if(m&&m.initiatedByRole==="client"){
@@ -1052,19 +1029,7 @@ function pushMsg(tid,text,media,opts){
   }
  }
  chats[tid].push(msg);
- /* Demo chat cloud par nahi jata, isliye uske media chunks phone par hi save
-    karo, warna page dobara khulne par "loading" hi dikhta rahega.
-    Bahut badi file demo mein sirf is session ke cache se chalegi. */
- if(tid===DEMO_CHAT_ID&&chunks)chunks.forEach((c,i)=>chats[tid].push({from:user.uid,fromRole:user.role,text:"",at:msg.at,type:"chunk",chunkOf:msg.id,index:i,data:c}));
- if(tid===DEMO_CHAT_ID&&uploadFile&&uploadFile.size<=32*1024*1024){
-  (async()=>{const total=msg.chunks;
-   for(let i=0;i<total;i++){const buf=await uploadFile.slice(i*CHAT_CHUNK_RAW,(i+1)*CHAT_CHUNK_RAW).arrayBuffer();
-    chats[tid].push({from:user.uid,fromRole:user.role,text:"",at:msg.at,type:"chunk",chunkOf:msg.id,index:i,data:bytesToB64(new Uint8Array(buf))})}
-   safePersistChats();if(chatId===tid&&$("chatBody"))paintChat();
-  })().catch(()=>{});
- }
  safePersistChats();
- if(tid===DEMO_CHAT_ID){if(!opts||opts.demoReply!==false)demoReply(text,media);return true}
  const uploadJob=async()=>{
   await cloudPushMsg(tid,msg);
   if(uploadFile){
@@ -1123,7 +1088,6 @@ function markDownloadedInApp(id){
 function mediaInAppReady(tid,m){
  if(!m||!m.id)return true;
  if(m.from===user.uid||m.from==="me")return true;/* apni bheji file pehle se phone par hai */
- if(tid===DEMO_CHAT_ID)return true;
  return downloadedInApp.has(m.id);
 }
 function idbOpen(){return new Promise((res,rej)=>{try{const r=indexedDB.open("skil-edits-media",1);
@@ -1247,23 +1211,21 @@ function sendMsgAction(action,target,extra){
  if(!chats[chatId])chats[chatId]=[];
  chats[chatId].push(a);
  safePersistChats()
- if(chatId!==DEMO_CHAT_ID)cloudPushMsg(chatId,a).catch(e=>cloudFail(e));
+ cloudPushMsg(chatId,a).catch(e=>cloudFail(e));
  paintChat();
  if(!$("tab-messages").classList.contains("hidden"))renderMessages();
 }
 function renderMessages(){
- ensureDemoChat();
  const ids=Object.keys(chatMeta).filter(id=>canAccessThread(id)&&chats[id]&&chats[id].length)
-  .sort((a,b)=>(a===DEMO_CHAT_ID?-1:b===DEMO_CHAT_ID?1:(chats[b][chats[b].length-1].at||0)-(chats[a][chats[a].length-1].at||0)));
+  .sort((a,b)=>(chats[b][chats[b].length-1].at||0)-(chats[a][chats[a].length-1].at||0));
  $("convCount").textContent=ids.length+" conversations";
  $("convList").innerHTML=ids.length?ids.map(id=>{
   const m=chatMeta[id],vis=visibleMsgs(id),last=vis[vis.length-1]||{text:"",at:0};
   const lastText=last.type==="callLog"?callLogText(last):editedText(chatActions(id),last);
-  const isDemo=id===DEMO_CHAT_ID;
   const isEd=user.role==="editor";
-  const otherName=isDemo?"Demo Account":(isEd?m.clientName:m.editorName);
-  const idLine=isDemo?"Demo • For testing only":(isEd?clientIdLine(m):editorIdLine(m));
-  const av=isDemo?`<div class="avatar">D</div>`:isEd?`<div class="avatar">${esc(String(otherName||"C").trim()[0]||"C")}</div>`:avatarHTML(findEditor(m.editorId)||{name:otherName});
+  const otherName=isEd?m.clientName:m.editorName;
+  const idLine=isEd?clientIdLine(m):editorIdLine(m);
+  const av=isEd?`<div class="avatar">${esc(String(otherName||"C").trim()[0]||"C")}</div>`:avatarHTML(findEditor(m.editorId)||{name:otherName});
   const d=new Date(last.at).toLocaleDateString("en-IN",{day:"numeric",month:"short"});
   return`<div class="conv" onclick="openChat('${id}')">${av}
   <div style="min-width:0"><div class="conv-name">${esc(otherName)}</div><div class="small">${esc(idLine)}</div><div class="conv-last">${esc(lastText||(last.type==="video"?"🎥 Video":last.type==="voice"?"🎙️ Voice message":last.type==="file"?"📄 "+(last.name||"File"):last.image?"📷 Photo":""))}</div></div>
@@ -1320,14 +1282,6 @@ function openChatUI(title,subtitle,avatar){
 /* Chat header par naam/photo dabane se saamne wale ki profile khulti hai. */
 function openChatProfile(){
  if(!chatId)return;
- if(chatId===DEMO_CHAT_ID){
-  openSheet(`<div style="text-align:center"><div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">D</div>
-  <div class="p-name" style="margin-top:16px">Demo Account</div>
-  <div><span class="p-pill">DEMO</span></div>
-  <p class="p-bio">Demo • For testing only</p></div>
-  <button class="btn ghost" onclick="closeSheet()">Close</button>`);
-  return;
- }
  const m=chatMeta[chatId]||{};
  const on=isOtherOnline(chatId);
  const presenceLine=`<p class="sub" style="color:${on?"#22c55e":"#8a8a8a"};font-weight:700">● ${on?"Online":"Offline"}</p>`;
@@ -1361,7 +1315,6 @@ function pickAttach(kind){
  const el=$(id);if(el)el.click();
 }
 function openChat(id){
- if(id===DEMO_CHAT_ID){ensureDemoChat();chatId=DEMO_CHAT_ID;openChatUI("Demo Account","Online",`<div class="avatar">D</div>`);return}
  if(chatMeta[id]){
   if(!canAccessThread(id))return toast("Only clients can start a conversation.");
   chatId=id;const m=chatMeta[id];
@@ -1391,8 +1344,9 @@ function paintChat(){
   const reacts=Object.values(acts.reactions[mk]||{}).filter(Boolean);
   const reactHTML=reacts.length?`<button type="button" class="msg-react" data-mk="${esc(mk)}" aria-label="Reactions" onclick="openReactionPopup(event,this)">${esc(reacts.join(""))}</button>`:"" ;
   if(m.type==="callLog"){
-   const missed=!(m.callerId===user.uid);
-   return`<div class="call-log"><span class="${missed?"missed":""}">${esc(callLogText(m))}</span></div>`;
+   const missed=!(m.callerId===user.uid)&&m.callState!=="declined";
+   const callback=missed?`<button type="button" class="callback-btn" onclick="startCall(${m.callKind==="video"})">Callback</button>`:"";
+   return`<div class="call-log"><span class="${missed?"missed":""}">${esc(callLogText(m))}</span>${callback}</div>`;
   }
   const quote=m.replyTo?`<div class="msg-quote"><b>Reply</b>${esc(m.replyTo.preview||"")}</div>`:"" ;
   const pinIc=acts.pinned[mk]?` <span class="msg-pin-ic">📌</span>`:"" ;
@@ -1506,7 +1460,6 @@ let reactionPopupKey=null;
 function reactionIdentity(uid){
  const m=chatMeta[chatId]||{};
  if(user&&uid===user.uid)return{name:(profile&&profile.fullName)||user.name||"You",username:cleanUsername(profile&&profile.username),id:uid};
- if(uid===DEMO_UID)return{name:"Demo Account",username:"demo",id:uid};
  if(uid===m.clientId)return{name:m.clientName||"Client",username:cleanUsername(m.clientUsername),id:uid};
  if(uid===m.editorId){const e=findEditor(uid);return{name:(e&&e.name)||m.editorName||"Video Editor",username:cleanUsername((e&&e.username)||m.editorUsername),id:uid}}
  return{name:"User",username:"",id:uid};
@@ -1763,7 +1716,7 @@ function sendMsg(){
   /* Saare photo/video ek-ek karke alag message bankar jayenge,
      order wahi rahega jis order mein choose kiye the. */
   for(let i=0;i<mediaList.length;i++){
-   if(!pushMsg(chatId,i===0?t:"",mediaList[i],{demoReply:i===mediaList.length-1}))
+   if(!pushMsg(chatId,i===0?t:"",mediaList[i]))
     return toast("Only clients can start a conversation.");
   }
   if(mediaList.length>1)toast("Sending "+mediaList.length+" files one by one — please keep the app open.");
@@ -1877,10 +1830,9 @@ const seenSignals=new Set();
 const earlyCandidates={};/* offer/answer se pehle aa gaye ICE candidate, callId ke hisaab se */
 const finishedCalls=new Set();
 function signalOrder(m){return m&&m.type==="callSignal"?({offer:0,answer:1,candidate:2,camera:3,reject:4,end:4}[m.signalKind]??5):5}
-function callOtherName(tid){if(tid===DEMO_CHAT_ID)return "Demo Account";const m=chatMeta[tid]||{};return user&&user.role==="editor"?(m.clientName||"Client"):(m.editorName||"Editor")}
+function callOtherName(tid){const m=chatMeta[tid]||{};return user&&user.role==="editor"?(m.clientName||"Client"):(m.editorName||"Editor")}
 function callOtherPhoto(tid){
  if(callState&&callState.remotePhoto)return callState.remotePhoto;
- if(tid===DEMO_CHAT_ID)return "";
  const m=chatMeta[tid]||{};
  if(user&&user.role==="editor")return m.clientPhoto||"";
  const e=findEditor(m.editorId);return (e&&e.photo)||m.editorPhoto||"";
@@ -1944,15 +1896,15 @@ function showCallUI(name,status,incoming){
  const aTr=callState&&callState.localStream?callState.localStream.getAudioTracks()[0]:null;
  const vTr=callState&&callState.localStream?callState.localStream.getVideoTracks()[0]:null;
  const muted=!!(aTr&&!aTr.enabled), camOff=!(vTr&&vTr.enabled), spk=!callState||callState.speakerOn!==false;
+ const otherPhoto=callState?callOtherPhoto(callState.tid):"";
  w.innerHTML=`<div class="call-wrap">
-  <h2>${esc(name)}</h2><div class="call-status" id="callStatus">${esc(status)}</div>
-  ${video?"":`<div class="call-spacer">${callState&&callOtherPhoto(callState.tid)?`<img src="${callOtherPhoto(callState.tid)}" alt="" style="width:110px;height:110px;border-radius:50%;object-fit:cover">`:`<div class="avatar" style="width:110px;height:110px;font-size:44px">${esc(String(name||"?").trim()[0]||"?")}</div>`}</div>`}
   ${video?`<div class="call-videos">
    <video class="remote" id="remoteVid" autoplay playsinline></video>
-   <div class="call-remote-dp" id="remoteDP">${callDPHTML(callState?callOtherPhoto(callState.tid):"",name)}<span>${esc(name)}</span></div>
+   <div class="call-remote-dp" id="remoteDP">${callDPHTML(otherPhoto,name)}</div>
    <video class="local" id="localVid" autoplay playsinline muted></video>
    <div class="call-local-dp" id="localDP">${callDPHTML(profile?profile.photo||"":"",profile?profile.fullName||user.name:"")}</div>
-  </div>`:'<video id="remoteVid" autoplay playsinline style="width:1px;height:1px;opacity:0"></video><div style="flex:1"></div>'}
+  </div>`:`<div class="call-voice-bg">${callDPHTML(otherPhoto,name)}</div><video id="remoteVid" autoplay playsinline style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"></video>`}
+  <div class="call-head"><h2>${esc(name)}</h2><div class="call-status" id="callStatus">${esc(status)}</div></div>
   <div class="call-btns">
    ${incoming?`<div class="call-ctl"><button class="end" title="Reject" aria-label="Reject" onclick="rejectCall()">${SVG_PHONE}</button><span>Reject</span></div>
    <div class="call-ctl"><button class="accept" title="Accept" aria-label="Accept" onclick="acceptCall()">${SVG_PHONE}</button><span>Accept</span></div>`
@@ -1998,7 +1950,7 @@ function pushCallLog(tid,video,startedAt,state,callerId){
  if(!chats[tid])chats[tid]=[];
  if(chats[tid].some(x=>x.type==="callLog"&&x.at===msg.at&&x.callerId===msg.callerId))return;
  chats[tid].push(msg);safePersistChats();
- if(tid!==DEMO_CHAT_ID)cloudPushMsg(tid,msg).catch(()=>{});
+ cloudPushMsg(tid,msg).catch(()=>{});
  if(chatId===tid&&$("chatBody"))paintChat();
  if(!$("tab-messages").classList.contains("hidden"))renderMessages();
 }
@@ -2010,7 +1962,7 @@ function endCall(notify){
  if(callState.caller&&!callState.connectedAt&&!callState.answeredAt)
   pushCallLog(tid,callState.video,callState.startedAt,"missed",user.uid);
  cleanupCall();
- if(notify&&tid!==DEMO_CHAT_ID)sendSignal(tid,{callId:callId,signalKind:"end"}).catch(()=>{});
+ if(notify)sendSignal(tid,{callId:callId,signalKind:"end"}).catch(()=>{});
 }
 function rejectCall(){
  if(!callState)return;
@@ -2019,7 +1971,7 @@ function rejectCall(){
  const callerId=meta.clientId===user.uid?meta.editorId:meta.clientId;
  pushCallLog(tid,callState.video,callState.startedAt,"declined",callerId);
  cleanupCall();
- if(tid!==DEMO_CHAT_ID)sendSignal(tid,{callId:callId,signalKind:"reject"}).catch(()=>{});
+ sendSignal(tid,{callId:callId,signalKind:"reject"}).catch(()=>{});
 }
 function toggleCallMute(){
  if(!callState||!callState.localStream)return;
@@ -2032,7 +1984,7 @@ async function toggleCallCam(){
  if(!callState||!callState.localStream||callState.togglingCam)return;
  const tr=callState.localStream.getVideoTracks()[0];
  if(tr){tr.enabled=!tr.enabled;refreshCallBtns();toast(tr.enabled?"Camera on":"Camera off");
-  if(callState.tid!==DEMO_CHAT_ID)sendSignal(callState.tid,{callId:callState.callId,signalKind:"camera",camOn:tr.enabled}).catch(()=>{});
+  sendSignal(callState.tid,{callId:callState.callId,signalKind:"camera",camOn:tr.enabled}).catch(()=>{});
   return}
  /* Voice call par camera on: video line call shuru hote hi ban chuki hai,
     isliye replaceTrack se camera lagao — dobara offer/answer nahi lagega
@@ -2050,7 +2002,7 @@ async function toggleCallCam(){
  const st=$("callStatus")?$("callStatus").textContent:"";
  showCallUI(callOtherName(callState.tid),st,false);
  toast("Camera on");
- if(callState.pc&&callState.tid!==DEMO_CHAT_ID){
+ if(callState.pc){
   try{
    const sender=callVideoSender();
    if(sender&&sender.replaceTrack){
@@ -2221,20 +2173,12 @@ async function startCall(video){
  if(callState||callStarting)return toast("A call is already in progress.");
  if(typeof RTCPeerConnection==="undefined"||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)
   return toast("Calls are not supported on this browser.");
- if(!fbDb&&tid!==DEMO_CHAT_ID)return toast("Calls need an online connection. Please check your internet and try again.");
+ if(!fbDb)return toast("Calls need an online connection. Please check your internet and try again.");
  let stream;callStarting=true;
  try{stream=await getCallStream(video)}
  catch(e){callStarting=false;return toast(video?"Camera and microphone permission is needed for a video call. Please allow it and try again.":"Microphone permission is needed for a call. Please allow it and try again.")}
  callStarting=false;
  const callId="c"+Date.now()+Math.random().toString(36).slice(2,9);
- if(tid===DEMO_CHAT_ID){
-  callState={tid:tid,callId:callId,video:!!video,pc:null,localStream:stream,remoteStream:null,caller:true,demo:true,startedAt:Date.now(),speakerOn:!!video,pendingCandidates:[]};
-  showCallUI("Demo Account",video?"Demo video call preview...":"Demo voice call preview...",false);
-  callState.timeout=setTimeout(()=>{if(callState&&callState.demo){callState.connectedAt=Date.now();
-   callState.timerInt=setInterval(()=>{if(callState)setCallStatus("Demo connected • "+fmtDur((Date.now()-callState.connectedAt)/1000))},1000);
-   setCallStatus("Demo connected • 00:00")}},900);
-  return;
- }
  callState={tid:tid,callId:callId,video:!!video,pc:newPeerConnection(),localStream:stream,remoteStream:null,caller:true,startedAt:Date.now(),speakerOn:!!video,pendingCandidates:earlyCandidates[callId]||[]};
  delete earlyCandidates[callId];
  addCallTracks(callState.pc,stream);
@@ -2341,7 +2285,7 @@ function handleCallSignal(tid,m){
  if(m.signalKind==="answer"&&callState.pc){
   callState.answeredAt=Date.now();
   if(callState.pc.signalingState==="stable")return;/* duplicate answer */
-  if(m.fromPhoto){callState.remotePhoto=m.fromPhoto;const rd=$("remoteDP");if(rd)rd.innerHTML=callDPHTML(m.fromPhoto,callOtherName(tid))+"<span>"+esc(callOtherName(tid))+"</span>"}
+  if(m.fromPhoto){callState.remotePhoto=m.fromPhoto;const rd=$("remoteDP");if(rd)rd.innerHTML=callDPHTML(m.fromPhoto,callOtherName(tid))}
   callState.pc.setRemoteDescription(new RTCSessionDescription(m.sdp)).then(async()=>{
    for(const c of callState.pendingCandidates||[]){try{await callState.pc.addIceCandidate(new RTCIceCandidate(c))}catch(e){}}
    if(callState)callState.pendingCandidates=[];
