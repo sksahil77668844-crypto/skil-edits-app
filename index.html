@@ -124,6 +124,13 @@ textarea{min-height:86px;resize:vertical}
 .skill-chips{display:flex;flex-wrap:wrap;gap:7px;justify-content:center;margin:13px 0 4px}.skill-chips .chip{padding:7px 13px;font-size:12.5px}
 .skill-chips .chip{cursor:default}
 .skill-chips .chip.red{border-color:#7f1d2d;color:#fb7185;background:#241016}
+.skill-chips.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;max-width:350px;margin-left:auto;margin-right:auto}
+.skill-chips.two .chip{text-align:center;padding:8px 8px;line-height:1.25}
+.p-status-row{display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap;margin-top:11px}
+.p-status-row .p-pill{margin-top:0}
+.p-online{display:inline-block;padding:7px 14px;font-size:12px;border:1px solid #333;border-radius:999px;color:#8a8a8a;font-weight:800;letter-spacing:.4px;background:#1c1c1c}
+.p-online.on{color:#22c55e;border-color:#14532d;background:#0b241a}
+.p-exp{color:#bdbdbd;font-size:13.5px;margin-top:13px}
 .avail-row{display:flex;align-items:center;justify-content:center;gap:10px;margin:15px 0 4px;font-size:13.5px;color:#d4d4d4}
 .prev-orders{margin:0 0 22px}
 .prev-orders-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
@@ -968,7 +975,7 @@ function publicPortfolio(){
  return out;
 }
 function portfolioHTML(list,own){
- if(!list||!list.length)return '<p class="sub" style="margin-bottom:16px">No portfolio work added yet.</p>';
+ if(!list||!list.length)return '<p class="sub" style="margin-bottom:16px">No portfolio video</p>';
  return list.map(w=>{
   let media="";
   const m=own?sessionMedia[w.id]:null;
@@ -1780,25 +1787,29 @@ function viewEditor(id){
  const skills=e.skills||[],software=e.software||[],pkgs=e.packages||[];
  const own=!!(user&&e.id===user.uid);
  const pf=own?works:(e.portfolio||[]);
- /* Client ko editor ka account bilkul waisa dikhe jaisa editor ko
-    apni Profile par dikhta hai: wahi card, wahi order, wahi chips.
-    Neeche Close button nahi hai, band karne ke liye upar X hai.
-    Contact ke neeche Portfolio, uske neeche Packages. */
+ const online=isEditorOnline(e);
+ /* Client ko editor ka profile reference jaisa dikhega: naam,
+    @username, VIDEO EDITOR + Online/Offline, bio, skills do-do
+    karke, software neeche center mein, Experience, Contact.
+    Uske baad pehle Packages, phir Portfolio. Close button nahi,
+    band karne ke liye upar X hai. App Developer badge sirf
+    Sahil ke account par (devBadgeHTML asli ID se bandha hai). */
  openSheet(`<div class="sheet-head"><h2>Profile</h2><button class="sheet-x" aria-label="Close profile" onclick="closeSheet()">✕</button></div>
  <div class="profile-card" style="margin-top:16px">
  ${e.photo?`<img class="p-photo" src="${e.photo}" alt="">`:`<div class="avatar" style="width:104px;height:104px;font-size:42px;margin:0 auto">${esc((e.name||"E")[0])}</div>`}
  <div class="p-name" style="margin-top:12px">${esc(e.name)}</div>
- ${cleanUsername(e.username)?`<div class="p-user">${esc(cleanUsername(e.username))}</div>`:""}
+ ${cleanUsername(e.username)?`<div class="p-user">@${esc(cleanUsername(e.username))}</div>`:""}
  ${devBadgeHTML(e.id)?`<div>${devBadgeHTML(e.id)}</div>`:""}
- <div><span class="p-pill">VIDEO EDITOR</span></div>
+ <div class="p-status-row"><span class="p-pill">VIDEO EDITOR</span><span class="p-online ${online?"on":""}">● ${online?"Online":"Offline"}</span></div>
  ${e.about?`<p class="p-bio">${esc(e.about)}</p>`:'<p class="p-bio" style="color:#8a8a8a">No bio yet</p>'}
- ${skills.length||software.length?`<div class="skill-chips">${skills.map(x=>`<span class="chip">${esc(x)}</span>`).join("")}${software.map(x=>`<span class="chip red">${esc(x)}</span>`).join("")}</div>`:""}
- <p class="sub" style="margin-top:12px;color:${isEditorOnline(e)?"#22c55e":"#8a8a8a"};font-weight:700">● ${isEditorOnline(e)?"Online":"Offline"}</p>
- ${user&&user.role==="client"&&!own?`<button class="btn" onclick="closeSheet();openChat('${e.id}')">💬 Contact</button>`:own?`<button class="btn" onclick="closeSheet();showTab('services')">Manage my packages</button>`:'<p class="sub" style="text-align:center;margin-top:14px">Only clients can start a conversation with an editor.</p>'}
+ ${skills.length?`<div class="skill-chips two">${skills.map(x=>`<span class="chip">${esc(x)}</span>`).join("")}</div>`:""}
+ ${software.length?`<div class="skill-chips" style="margin-top:8px">${software.map(x=>`<span class="chip red">${esc(x)}</span>`).join("")}</div>`:""}
+ ${e.exp?`<p class="p-exp">💼 Experience: ${esc(e.exp)}</p>`:""}
+ ${user&&user.role==="client"&&!own?`<button class="btn" onclick="closeSheet();openChat('${e.id}')">💬 Contact Editor</button>`:own?`<button class="btn" onclick="closeSheet();showTab('services')">Manage my packages</button>`:'<p class="sub" style="text-align:center;margin-top:14px">Only clients can start a conversation with an editor.</p>'}
  </div>
- <h2 style="margin:4px 0 12px">Portfolio</h2>
- ${portfolioHTML(pf,own)}
- ${pkgs.length?`<h2 style="margin:26px 0 14px">Packages</h2>${pkgs.map((pk,i)=>pkgHTML(pk,user&&user.role==="client"&&!own?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire this package — ₹${pk.price}</button>`:"")).join("")}`:""}`,true);
+ ${pkgs.length?`<h2 style="margin:4px 0 14px">Packages</h2>${pkgs.map((pk,i)=>pkgHTML(pk,user&&user.role==="client"&&!own?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire · ₹${pk.price}</button>`:"")).join("")}`:""}
+ <h2 style="margin:26px 0 12px">Portfolio</h2>
+ ${portfolioHTML(pf,own)}`,true);
 }
 function pkgHTML(p,actions){
  return`<div class="pkg"><h3>${esc(p.name)}</h3><div class="price"><small>PRICE</small>₹${p.price}</div>
@@ -3794,8 +3805,8 @@ function renderProfile(){
  ${user.role==="editor"&&devBadgeHTML(user.uid)?`<div>${devBadgeHTML(user.uid)}</div>`:""}
  <div><span class="p-pill">${user.role==="editor"?"VIDEO EDITOR":"CLIENT"}</span></div>
  ${profile.bio?`<p class="p-bio">${esc(profile.bio)}</p>`:'<p class="p-bio" style="color:#8a8a8a">No bio yet</p>'}
- ${user.role==="editor"?`<div class="skill-chips">${profile.skills.map(s=>`<span class="chip">${esc(s)}</span>`).join("")}
- ${profile.software.map(s=>`<span class="chip red">${esc(s)}</span>`).join("")}</div>
+ ${user.role==="editor"?`${profile.skills.length?`<div class="skill-chips two">${profile.skills.map(s=>`<span class="chip">${esc(s)}</span>`).join("")}</div>`:""}
+ ${profile.software.length?`<div class="skill-chips" style="margin-top:8px">${profile.software.map(s=>`<span class="chip red">${esc(s)}</span>`).join("")}</div>`:""}
  <div class="avail-row"><button class="switch ${profile.available?"on":""}" onclick="toggleAvailable()"></button><span>Available for work</span></div>`:""}
  <button class="btn" style="width:auto;padding:12px 26px;margin:16px auto 0;font-size:14px" onclick="openEditProfile()">✎ Edit profile</button>
  </div>`;
