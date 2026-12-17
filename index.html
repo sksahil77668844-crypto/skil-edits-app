@@ -75,6 +75,20 @@ textarea{min-height:86px;resize:vertical}
 .conv-date{color:#8a8a8a;font-size:12px}
 .conv-pin{font-size:14px;margin-top:5px;line-height:1}
 .conv-menu-name{padding:14px 22px 8px;font-size:16px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg-tabs{display:flex;gap:10px;margin:0 0 18px}
+.msg-tab{flex:0 0 auto;padding:11px 22px;border-radius:999px;border:1px solid #3a3a3a;background:#262626;color:#e5e5e5;font-size:15px;font-weight:700;cursor:pointer}
+.msg-tab.sel{background:#f5f5f5;border-color:#f5f5f5;color:#111}
+.msg-tab .tab-count{display:inline-flex;min-width:21px;height:21px;align-items:center;justify-content:center;border-radius:999px;background:#f43f4e;color:#fff;font-size:12px;padding:0 6px;margin-left:7px;vertical-align:2px}
+.msg-tab.sel .tab-count{background:#111;color:#fff}
+.conv-req{margin-top:9px;color:#fb7185;font-size:13px;font-weight:700;line-height:1.45}
+.conv-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:11px;width:100%}
+.conv-actions .btn{margin-top:0;padding:10px 8px;font-size:13.5px}
+.chat-order{max-width:560px;width:100%;margin:0 auto;padding:10px 14px 0}
+.order-banner{background:#1a1a1a;border:1px solid #333;border-radius:16px;padding:13px 14px}
+.order-banner b{font-size:15px}.order-banner p{color:#a3a3a3;font-size:13px;line-height:1.5;margin-top:4px}
+.order-banner .row2{margin-top:11px}.order-banner .btn{margin-top:0;padding:11px 8px;font-size:13.5px}
+.order-banner .btn.single{width:100%}
+.chat-input button:disabled,.chat-input input:disabled,.call-btn:disabled{opacity:.38;cursor:not-allowed}
 .pkg{background:#161616;border:1px solid #262626;border-radius:19px;padding:17px;margin-bottom:12px}
 .pkg h3{font-size:18px}
 .pkg .price{font-size:34px;font-weight:900;margin:8px 0}
@@ -459,7 +473,8 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 
 <div id="tab-messages" class="hidden">
 <h1>Messages</h1>
-<p class="sub" id="convCount" style="margin-bottom:22px"></p>
+<p class="sub" id="convCount" style="margin-bottom:16px"></p>
+<div class="msg-tabs" id="msgTabs"></div>
 <div id="convList"></div>
 <p class="small" id="cloudNote"></p>
 </div>
@@ -897,7 +912,9 @@ function startCloud(){
   store.set("requests",requests);
   if(!$("tab-home").classList.contains("hidden"))renderHome();
   if(!$("tab-orders").classList.contains("hidden"))renderOrders();
+  if(!$("tab-messages").classList.contains("hidden"))renderMessages();
   if(!$("tab-profile").classList.contains("hidden"))renderPreviousOrders();
+  if(chatId)refreshChatRequestUI();
  },cloudFail));
  /* Chats jahan main client ya editor hoon */
  if(user.role)cloudUnsubs.push(fbDb.collection("chats").where(field,"==",user.uid).onSnapshot(snap=>{
@@ -912,7 +929,7 @@ function startCloud(){
     if(!$("tab-messages").classList.contains("hidden"))renderMessages();
    },cloudFail);
   });
-  if(chatId){updateChatPresence();renderActivityBubble()}
+  if(chatId){updateChatPresence();renderActivityBubble();refreshChatRequestUI()}
   if(!$("tab-messages").classList.contains("hidden"))renderMessages();
  },cloudFail));
  startPresence();
@@ -921,9 +938,9 @@ async function cloudCreateOrder(req){
  if(!fbDb)return null;
  try{const ref=await fbDb.collection("orders").add(req);cloudReady=true;return ref.id}catch(e){cloudFail(e);return null}
 }
-async function cloudUpdateOrder(req,status){
+async function cloudUpdateOrder(req,status,extra){
  if(!fbDb||!req||!req.id)return;
- try{await fbDb.collection("orders").doc(req.id).update({status:status,updatedAt:Date.now()})}catch(e){cloudFail(e)}
+ try{await fbDb.collection("orders").doc(req.id).update({status:status,updatedAt:Date.now(),...(extra||{})})}catch(e){cloudFail(e)}
 }
 function cloudEnsureThread(tid){
  if(!fbDb||!chatMeta[tid])return Promise.resolve();
@@ -1090,15 +1107,154 @@ function showTab(t){
  if(t==="home")renderHome();if(t==="discover")renderDiscover();if(t==="messages")renderMessages();if(t==="services")renderPackages();if(t==="orders")renderOrders();if(t==="profile")renderProfile();
 }
 let orderFilter="All";
+let msgTab="primary";/* Messages: Primary | Requests (Instagram jaisa) */
+function setMsgTab(t){msgTab=t==="requests"?"requests":"primary";renderMessages()}
+function openRequestsTab(){msgTab="requests";showTab("messages")}
+/* ===== Hire request + payment-complete niyam =====
+   Hire this package par click = request seedha Messages > Requests
+   mein jayegi, Home par nahi aur Primary chat mein bhi nahi.
+   Editor Accept kare ya reply bheje, tabhi chat Primary mein aayegi
+   aur client aage message kar payega. Completed aur Earnings tabhi
+   dikhenge jab kaam deliver ho, client payment karke screenshot bheje
+   aur editor Payment received confirm kare. Sirf Accept karne se
+   Completed/Earnings kabhi nahi badhega. */
+function orderStatusKey(r){return String((r&&r.status)||"pending").toLowerCase()}
+function isPaymentCompleted(r){return !!r&&(r.paymentStatus==="completed"||!!r.paymentConfirmedAt)}
+function isPaidCompleted(r){return orderStatusKey(r)==="completed"&&isPaymentCompleted(r)}
+function orderDisplayStatus(r){
+ const st=orderStatusKey(r);
+ if(isPaidCompleted(r))return"Completed";
+ if(st==="completed")return"Payment confirmation pending";
+ if(st==="pending")return"Request sent";
+ if(st==="accepted")return"Accepted";
+ if(st==="active"||st==="in progress"||st==="in_progress")return"In Progress";
+ if(st==="delivered")return"Delivered — payment pending";
+ if(st==="payment_sent")return"Payment sent — waiting for confirmation";
+ if(st==="rejected"||st==="cancelled"||st==="canceled")return"Cancelled";
+ return st;
+}
+function threadPair(tid){
+ const m=chatMeta[tid]||{};
+ if(m.clientId&&m.editorId)return{clientId:m.clientId,editorId:m.editorId};
+ const parts=String(tid||"").split("__");
+ return parts.length===2?{clientId:parts[0],editorId:parts[1]}:{clientId:"",editorId:""};
+}
+function ordersForThread(tid){
+ const pair=threadPair(tid);
+ return (requests||[]).filter(r=>r&&r.clientId===pair.clientId&&r.editorId===pair.editorId)
+  .sort((a,b)=>(b.at||0)-(a.at||0));
+}
+function pendingOrderForThread(tid){return ordersForThread(tid).find(r=>orderStatusKey(r)==="pending")||null}
+function latestOrderForThread(tid){
+ const list=ordersForThread(tid);
+ return list.find(r=>!["rejected","cancelled","canceled"].includes(orderStatusKey(r)))||list[0]||null;
+}
+function editorHasReplied(tid){
+ return (chats[tid]||[]).some(m=>m&&m.fromRole==="editor"&&!isHiddenMsg(m)&&m.type!=="callLog");
+}
+function threadRequestState(tid){
+ const m=chatMeta[tid]||{};
+ if(m.requestState==="accepted")return"primary";
+ if(m.requestState==="declined")return"declined";
+ if(editorHasReplied(tid))return"primary";
+ const latest=latestOrderForThread(tid);
+ if(latest&&["accepted","active","delivered","payment_sent","completed"].includes(orderStatusKey(latest))&&!pendingOrderForThread(tid))return"primary";
+ if(m.requestState==="request")return"request";
+ /* Purani hire chat jisme requestState nahi hai: pending order hai
+    aur editor ne reply nahi kiya, to woh bhi Requests mein jayegi. */
+ if(pendingOrderForThread(tid))return"request";
+ return"primary";
+}
+function isRequestThread(tid){const st=threadRequestState(tid);return st==="request"||st==="declined"}
+function updateOrderRecord(req,patch){
+ if(!req)return;
+ Object.assign(req,patch,{updatedAt:Date.now()});
+ store.set("requests",requests);
+ cloudUpdateOrder(req,req.status,patch);
+}
+function setThreadRequestState(tid,state){
+ if(!chatMeta[tid])return;
+ chatMeta[tid].requestState=state;
+ chatMeta[tid].requestUpdatedAt=Date.now();
+ store.set("chatMeta",chatMeta);
+ /* Chat doc cloud par pehle se ho tabhi update karo. Editor naya
+    chat doc bana nahi sakta (sirf client shuru kar sakta hai). */
+ if(cloudChatDocs.has(tid)||(chats[tid]&&chats[tid].length))cloudEnsureThread(tid);
+}
+function acceptHireRequest(tid,opts){
+ opts=opts||{};
+ if(!user||user.role!=="editor")return false;
+ const order=pendingOrderForThread(tid);
+ if(order)updateOrderRecord(order,{status:"accepted",acceptedAt:Date.now()});
+ setThreadRequestState(tid,"accepted");
+ if(!opts.silent){
+  toast("Request accepted ✅ Chat is now in Primary.");
+  if(chatId===tid)openChat(tid);
+ }
+ if(!$("tab-messages").classList.contains("hidden"))renderMessages();
+ if(!$("tab-home").classList.contains("hidden"))renderHome();
+ return true;
+}
+function declineHireRequest(tid){
+ if(!user||user.role!=="editor")return;
+ const order=pendingOrderForThread(tid);
+ if(order)updateOrderRecord(order,{status:"rejected",rejectedAt:Date.now()});
+ setThreadRequestState(tid,"declined");
+ toast("Request declined.");
+ if(chatId===tid)openChat(tid);
+ if(!$("tab-messages").classList.contains("hidden"))renderMessages();
+ if(!$("tab-home").classList.contains("hidden"))renderHome();
+}
+function orderAction(i,action){
+ const r=requests[i];if(!r||!user)return;
+ const st=orderStatusKey(r);
+ if(action==="start"&&user.role==="editor"&&st==="accepted"){
+  updateOrderRecord(r,{status:"active",startedAt:Date.now()});toast("Order started ✅");
+ }else if(action==="deliver"&&user.role==="editor"&&(st==="accepted"||st==="active")){
+  updateOrderRecord(r,{status:"delivered",deliveredAt:Date.now()});
+  toast("Marked as delivered. Completed will show only after payment is confirmed.");
+ }else if(action==="paid"&&user.role==="client"&&st==="delivered"){
+  updateOrderRecord(r,{status:"payment_sent",paymentStatus:"sent",paymentSentAt:Date.now()});
+  toast("Payment marked as sent. Please send the payment screenshot in chat.");
+ }else if(action==="confirmPayment"&&user.role==="editor"&&(st==="delivered"||st==="payment_sent"||st==="completed")&&!isPaymentCompleted(r)){
+  const now=Date.now();
+  updateOrderRecord(r,{status:"completed",paymentStatus:"completed",paymentConfirmedAt:now,completedAt:now});
+  toast("Payment confirmed ✅ Order completed.");
+ }else if(action==="screenshot"&&user.role==="client"){
+  const tid=threadIdFor(r.clientId,r.editorId);
+  if(chatId!==tid)openChat(tid);
+  setTimeout(()=>{const el=$("chatPhotos");if(el)el.click()},350);
+  return;
+ }else return;
+ if(!$("tab-home").classList.contains("hidden"))renderHome();
+ if(!$("tab-orders").classList.contains("hidden"))renderOrders();
+ if(!$("tab-messages").classList.contains("hidden"))renderMessages();
+ if(!$("tab-profile").classList.contains("hidden"))renderPreviousOrders();
+ if(chatId)refreshChatRequestUI();
+}
+function orderActionButtons(r,i){
+ const st=orderStatusKey(r);if(!user)return"";
+ if(user.role==="editor"){
+  if(st==="accepted")return`<div class="row2"><button class="btn" onclick="orderAction(${i},'start')">Start work</button><button class="btn ghost" onclick="orderAction(${i},'deliver')">Mark delivered</button></div>`;
+  if(st==="active")return`<button class="btn single" onclick="orderAction(${i},'deliver')">Mark delivered</button>`;
+  if((st==="delivered"||st==="payment_sent"||st==="completed")&&!isPaymentCompleted(r))
+   return`<button class="btn single" onclick="orderAction(${i},'confirmPayment')">Confirm payment received ✓</button>`;
+ }
+ if(user.role==="client"){
+  if(st==="delivered")return`<div class="row2"><button class="btn" onclick="orderAction(${i},'paid')">I have paid</button><button class="btn ghost" onclick="orderAction(${i},'screenshot')">Send screenshot</button></div>`;
+  if(st==="payment_sent")return`<button class="btn ghost single" onclick="orderAction(${i},'screenshot')">Send payment screenshot</button>`;
+ }
+ return"";
+}
 const ORDER_FILTERS=["All","Pending","Accepted","In Progress","Delivered","Completed","Cancelled"];
 function orderMatches(r){
- const st=String(r.status||"pending").toLowerCase();
+ const st=orderStatusKey(r);
  if(orderFilter==="All")return true;
  if(orderFilter==="Pending")return st==="pending";
  if(orderFilter==="Accepted")return st==="accepted";
  if(orderFilter==="In Progress")return st==="active"||st==="in progress"||st==="in_progress";
- if(orderFilter==="Delivered")return st==="delivered";
- if(orderFilter==="Completed")return st==="completed";
+ if(orderFilter==="Delivered")return st==="delivered"||st==="payment_sent"||(st==="completed"&&!isPaymentCompleted(r));
+ if(orderFilter==="Completed")return isPaidCompleted(r);
  if(orderFilter==="Cancelled")return st==="cancelled"||st==="canceled"||st==="rejected";
  return true;
 }
@@ -1106,10 +1262,11 @@ function setOrderFilter(f){orderFilter=f;renderOrders()}
 function renderOrders(){
  $("orderCount").textContent=requests.length+" orders";
  $("orderChips").innerHTML=ORDER_FILTERS.map(f=>`<button class="chip ${f===orderFilter?"sel":""}" onclick="setOrderFilter('${f}')">${f}</button>`).join("");
- const list=requests.filter(orderMatches);
- $("orderList").innerHTML=list.length?list.map(r=>`
-  <div class="req"><b>${esc(r.pkg||"Video editing order")}</b> <b style="color:#f43f4e">₹${r.price||0}</b>
-  <p>Status: ${esc(r.status||"pending")}</p></div>`).join(""):
+ const list=requests.map((r,i)=>({r:r,i:i})).filter(x=>orderMatches(x.r));
+ $("orderList").innerHTML=list.length?list.map(({r,i})=>`
+  <div class="req" style="margin-bottom:12px"><b>${esc(r.pkg||"Video editing order")}</b> <b style="color:#f43f4e">₹${r.price||0}</b>
+  <p>Editor: ${esc(r.to||"Video Editor")}<br>Status: ${esc(orderDisplayStatus(r))}</p>
+  ${orderActionButtons(r,i)}</div>`).join(""):
   `<div class="empty"><div class="ic"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg></div><h3>No orders here</h3><p>Hire an editor from the Explore page to<br>start a project.</p></div>`;
 }
 function editorCardFromProfile(uid,pr,pkgs){
@@ -1148,10 +1305,10 @@ function avatarHTML(e){return e.photo?`<div class="avatar"><img src="${e.photo}"
 function renderHome(){
  const firstName=String(profile.fullName||user.name||"").trim().split(/\s+/)[0]||"";
  $("homeTitle").textContent=(user.role==="client"?"Welcome, ":"Hey, ")+firstName+" 👋";
- const pending=requests.filter(r=>r.status==="pending").length;
- const active=requests.filter(r=>r.status==="active").length;
- const done=requests.filter(r=>r.status==="completed").length;
- const earn=requests.filter(r=>r.status==="completed").reduce((a,r)=>a+(r.price||0),0);
+ const pending=requests.filter(r=>orderStatusKey(r)==="pending").length;
+ const active=requests.filter(r=>["accepted","active","delivered","payment_sent"].includes(orderStatusKey(r))||(orderStatusKey(r)==="completed"&&!isPaymentCompleted(r))).length;
+ const done=requests.filter(isPaidCompleted).length;
+ const earn=requests.filter(isPaidCompleted).reduce((a,r)=>a+(+r.price||0),0);
  if(user.role==="editor"){
   $("homeSub").textContent="Here is your editor workspace.";
   $("homeStats").innerHTML=`
@@ -1159,13 +1316,12 @@ function renderHome(){
    <div class="stat"><div class="k">ACTIVE ORDERS</div><div class="v">${active}</div></div>
    <div class="stat"><div class="k">COMPLETED</div><div class="v">${done}</div></div>
    <div class="stat"><div class="k">EARNINGS</div><div class="v red">₹${earn}</div></div>`;
-  $("homeBody").innerHTML="<h2>Incoming requests</h2>"+(requests.length?requests.map((r,i)=>`
-   <div class="req" style="margin-top:16px"><b>${esc(r.from)}</b> — ${esc(r.pkg)} <b style="color:#f43f4e">₹${r.price}</b>
-   <p>Status: ${esc(r.status)}</p>
-   ${r.status==="pending"?`<div class="row2" style="margin-top:12px"><button class="btn ghost" onclick="setReq(${i},'active')">Accept</button><button class="btn danger" onclick="setReq(${i},'rejected')">Decline</button></div>`:""}
-   ${r.status==="active"?`<button class="btn" onclick="setReq(${i},'completed')">Mark as completed ✓</button>`:""}
-   </div>`).join(""):`
-   <div class="empty"><div class="ic"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg></div><h3>No pending requests</h3><p>New hiring requests from clients will<br>appear here.</p></div>`);
+  $("homeBody").innerHTML=`<div class="card">
+   <h2>Hire requests</h2>
+   <p class="sub">New hire requests appear in Messages → Requests, not here. Accept or reply there to start chatting in Primary.</p>
+   <button class="btn" onclick="openRequestsTab()">Open Requests${pending?` (${pending})`:""}</button>
+   <p class="sub" style="margin-top:12px">Completed and Earnings update only after delivery, client payment screenshot, and your payment confirmation in chat.</p>
+  </div>`;
  }else{
   $("homeSub").textContent="Meet editors here. Their packages are in Explore.";
   $("homeStats").innerHTML=`
@@ -1176,7 +1332,7 @@ function renderHome(){
   const eds=discoverEditors();$("homeBody").innerHTML="<h2>Editors</h2>"+(eds.length?eds.map(e=>editorCardHTML(e,{home:true})).join(""):'<div class="empty"><div class="ic">▦</div><h3>No editors yet</h3><p>Editors will appear here once they join.</p></div>');
  }
 }
-function setReq(i,s){requests[i].status=s;requests[i].updatedAt=Date.now();store.set("requests",requests);cloudUpdateOrder(requests[i],s);renderHome();toast("Status: "+s)}
+function setReq(i,s){/* Purana Home accept/complete rasta band hai: request Messages > Requests mein accept hogi, completed sirf payment confirm ke baad. */ if(s==="completed")return toast("Completed shows only after payment is confirmed in chat.");}
 function cleanUsername(u){u=String(u||"").trim().replace(/^@/,"");if(!/^[A-Za-z0-9._]{1,30}$/.test(u))return "";return u}
 function startPrice(e){const ps=(e.packages||[]).map(p=>+p.price).filter(x=>x>0);return +e.price||(ps.length?Math.min(...ps):0)}
 function isEditorOnline(e){
@@ -1253,12 +1409,12 @@ function hirePkg(edId,i){
  if(edId===user.uid)return toast("You cannot hire your own package.");
  const e=findEditor(edId);if(!e||e.role!=="editor")return;
  const p=e.packages[i];if(!p)return;
- const req={from:profile.fullName||user.name,clientId:user.uid,clientUsername:profile.username||"",to:e.name,editorId:e.id,pkg:p.name,price:p.price,status:"pending",at:Date.now()};
+ const req={from:profile.fullName||user.name,clientId:user.uid,clientUsername:profile.username||"",to:e.name,editorId:e.id,pkg:p.name,price:p.price,status:"pending",paymentStatus:"pending",at:Date.now()};
  requests.unshift(req);store.set("requests",requests);
  cloudCreateOrder(req).then(id=>{if(id){req.id=id;store.set("requests",requests)}});
- const tid=ensureClientThread(e);
- if(tid)pushMsg(tid,`Hi! I would like to hire your "${p.name}" package (₹${p.price}). ${p.included}`);
- closeSheet();toast("Request sent ✅ The editor has been notified.");
+ const tid=ensureClientThread(e,{hireRequest:true});
+ if(tid)pushMsg(tid,`Hi! I would like to hire your "${p.name}" package (₹${p.price}). ${p.included}`,null,{hireRequest:true});
+ closeSheet();toast("Request sent ✅ It is in Messages → Requests. Chat will open after the editor accepts or replies.");
 }
 function renderPackages(){
  $("pkgList").innerHTML=packages.length?packages.map((p,i)=>pkgHTML(p,`
@@ -1295,12 +1451,20 @@ function savePackage(){
 }
 function threadIdFor(clientId,editorId){return clientId+"__"+editorId}
 /* Conversation sirf client shuru kar sakta hai; editor ko tabhi dikhegi jab client ne message/hire kiya ho. */
-function ensureClientThread(e){
+function ensureClientThread(e,opts){
+ opts=opts||{};
  if(!user||user.role!=="client"||!e||e.role!=="editor"||e.id===user.uid)return null;
  const tid=threadIdFor(user.uid,e.id);
  const identity={clientId:user.uid,clientName:profile.fullName||user.name,clientUsername:profile.username||"",clientEmail:user.email||"",clientPhoto:profile.photo||"",clientBio:profile.bio||""};
  if(!chatMeta[tid])chatMeta[tid]={...identity,editorId:e.id,editorName:e.name,editorUsername:e.username||"",editorPhoto:e.photo||"",initiatedByRole:"client",initiatedByUid:user.uid,createdAt:Date.now()};
  else Object.assign(chatMeta[tid],identity,{editorName:e.name,editorUsername:e.username||"",editorPhoto:e.photo||chatMeta[tid].editorPhoto||""});
+ if(opts.hireRequest){
+  /* Pehle se Primary chat hai (editor reply kar chuka hai) to use
+     Requests mein wapas mat dhakelo. Nayi hire chat Requests mein rahegi. */
+  if(chatMeta[tid].requestState!=="accepted"&&!editorHasReplied(tid)){
+   chatMeta[tid].requestState="request";chatMeta[tid].hireRequestAt=Date.now();
+  }
+ }
  store.set("chatMeta",chatMeta);
  cloudEnsureThread(tid);
  if(!chats[tid])chats[tid]=[];
@@ -1341,7 +1505,13 @@ const chatVideoCache={};/* apni bheji video turant dikhane ke liye (cloud par na
 let lastChatMsgAt=0;
 let chatUploadQueue=Promise.resolve();/* multiple bade video ek-ek karke jayenge, saare ek saath nahi */
 function pushMsg(tid,text,media,opts){
+ opts=opts||{};
  if(!canAccessThread(tid))return false;
+ /* Requests mein client aage baat nahi kar sakta jab tak editor
+    Accept ya reply na kare. Pehla hire message hi iska exception hai. */
+ if(user&&user.role==="client"&&isRequestThread(tid)&&!opts.hireRequest)return false;
+ /* Editor ka reply hi request accept kar deta hai: chat Primary mein. */
+ if(user&&user.role==="editor"&&threadRequestState(tid)==="request")acceptHireRequest(tid,{silent:true});
  if(!chats[tid])chats[tid]=[];
  lastChatMsgAt=Math.max(Date.now(),lastChatMsgAt+1);
  const msg={cid:"m"+Date.now()+Math.random().toString(36).slice(2,9),from:user.uid,fromRole:user.role,text:text||"",at:lastChatMsgAt};
@@ -1602,32 +1772,49 @@ function sendMsgAction(action,target,extra){
 }
 function renderMessages(){
  const prefs=getChatListPrefs();
- const rows=Object.keys(chatMeta)
+ let rows=Object.keys(chatMeta)
   .filter(id=>canAccessThread(id)&&chats[id]&&chats[id].length)
   .map(id=>{
    const vis=visibleMsgs(id);
    const last=vis[vis.length-1]||null;
-   return{id:id,vis:vis,last:last,lastAt:last?(last.at||0):0};
+   return{id:id,vis:vis,last:last,lastAt:last?(last.at||0):0,state:threadRequestState(id),order:latestOrderForThread(id)};
   })
-  /* Delete ki hui chat list mein nahi aayegi. Naya message aane par
-     visibleMsgs mein sirf woh naya message hoga aur chat wapas aayegi. */
-  .filter(r=>r.vis.length)
-  .sort((a,b)=>compareConvRows(a,b,prefs));
- $("convCount").textContent=rows.length+" conversations";
- $("convList").innerHTML=rows.length?rows.map(r=>{
-  const id=r.id,m=chatMeta[id],last=r.last;
-  const act=otherActivity(id);
-  const lastText=act==="typing"?"typing...":act==="recording"?"🎙️ recording...":last.type==="callLog"?callLogText(last):editedText(chatActions(id),last);
+  .filter(r=>r.vis.length);
+ /* Order aa gaya ho lekin chat message abhi sync na hua ho, to bhi
+    hire request Requests tab mein dikhni chahiye. */
+ const seenThreads=new Set(rows.map(r=>r.id));
+ (requests||[]).filter(r=>orderStatusKey(r)==="pending"&&user&&(r.clientId===user.uid||r.editorId===user.uid)).forEach(r=>{
+  const tid=threadIdFor(r.clientId,r.editorId);
+  if(seenThreads.has(tid))return;
+  seenThreads.add(tid);
+  rows.push({id:tid,vis:[],last:null,lastAt:r.at||0,state:"request",order:r,orderOnly:!chatMeta[tid],
+   syntheticMeta:{clientId:r.clientId,editorId:r.editorId,clientName:r.from||"Client",editorName:r.to||"Video Editor"}});
+ });
+ rows.sort((a,b)=>compareConvRows(a,b,prefs));
+ const primaryRows=rows.filter(r=>r.state==="primary");
+ const requestRows=rows.filter(r=>r.state==="request"||r.state==="declined");
+ const shown=msgTab==="requests"?requestRows:primaryRows;
+ const tabs=$("msgTabs");
+ if(tabs)tabs.innerHTML=`<button class="msg-tab ${msgTab==="primary"?"sel":""}" onclick="setMsgTab('primary')">Primary</button><button class="msg-tab ${msgTab==="requests"?"sel":""}" onclick="setMsgTab('requests')">Requests${requestRows.length?`<span class="tab-count">${requestRows.length}</span>`:""}</button>`;
+ $("convCount").textContent=primaryRows.length+" primary • "+requestRows.length+" requests";
+ $("convList").innerHTML=shown.length?shown.map(r=>{
+  const id=r.id,m=chatMeta[id]||r.syntheticMeta||{},last=r.last,order=r.order;
+  const act=last?otherActivity(id):"";
+  const lastText=act==="typing"?"typing...":act==="recording"?"🎙️ recording...":last?(last.type==="callLog"?callLogText(last):editedText(chatActions(id),last)):(order?`Hire request: ${order.pkg||"Package"} — ₹${order.price||0}`:"");
   const isEd=user.role==="editor";
   const otherName=isEd?m.clientName:m.editorName;
   const on=isOtherOnline(id);
   const pinned=!!prefs.pinned[id];
-  const av=isEd?`<div class="avatar">${esc(String(otherName||"C").trim()[0]||"C")}</div>`:avatarHTML(findEditor(m.editorId)||{name:otherName});
-  const d=new Date(last.at).toLocaleDateString("en-IN",{day:"numeric",month:"short"});
+  const av=isEd?`<div class="avatar">${esc(String(otherName||"C").trim()[0]||"C")}</div>`:avatarHTML(findEditor(m.editorId)||{name:otherName,photo:m.editorPhoto||""});
+  const d=new Date(r.lastAt||Date.now()).toLocaleDateString("en-IN",{day:"numeric",month:"short"});
+  const reqLine=r.state!=="primary"&&order?`<div class="conv-req">${r.state==="declined"?"Request declined":isEd?"Hire request":"Request sent — waiting for editor"} • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}</div>`:"";
+  const actions=r.state==="request"&&isEd?`<div class="conv-actions"><button class="btn" onclick="event.stopPropagation();acceptHireRequest('${id}')">Accept</button><button class="btn danger" onclick="event.stopPropagation();declineHireRequest('${id}')">Decline</button></div>`:"";
   return`<div class="conv" data-tid="${esc(id)}" onclick="openChat('${id}')">${av}
-  <div style="min-width:0"><div class="conv-name">${esc(otherName)}</div><div class="presence${on?" online":""}">● ${on?"Online":"Offline"}</div><div class="conv-last"${act?' style="color:#22c55e;font-weight:700"':""}>${esc(lastText||(last.type==="video"?"🎥 Video":last.type==="voice"?"🎙️ Voice message":last.type==="file"?"📄 "+(last.name||"File"):last.image?"📷 Photo":""))}</div></div>
+  <div style="flex:1;min-width:0"><div class="conv-name">${esc(otherName)}</div><div class="presence${on?" online":""}">● ${on?"Online":"Offline"}</div><div class="conv-last"${act?' style="color:#22c55e;font-weight:700"':""}>${esc(lastText||(last&&last.type==="video"?"🎥 Video":last&&last.type==="voice"?"🎙️ Voice message":last&&last.type==="file"?"📄 "+(last.name||"File"):last&&last.image?"📷 Photo":""))}</div>${reqLine}${actions}</div>
   <div class="conv-meta"><div class="conv-date">${d}</div>${pinned?'<div class="conv-pin" title="Pinned">📌</div>':""}</div></div>`;
- }).join(""):'<div class="empty"><div class="ic">💬</div><h3>No messages</h3></div>';
+ }).join(""):(msgTab==="requests"
+  ?'<div class="empty"><div class="ic">📩</div><h3>No requests</h3><p>Hire requests will appear here.</p></div>'
+  :'<div class="empty"><div class="ic">💬</div><h3>No messages</h3></div>');
  bindConvLongPress();
 }
 /* Messages list mein account ko long press karne par sirf Pin aur
@@ -1724,6 +1911,7 @@ function openChatUI(title,subtitle,avatar){
  <span style="min-width:0"><span class="conv-name" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(title)}</span><span class="presence" id="chatPresence">● Offline</span></span></button>
  <button class="call-btn" title="Voice call" aria-label="Voice call" onclick="startCall(false)">${SVG_PHONE}</button>
  <button class="call-btn" title="Video call" aria-label="Video call" onclick="startCall(true)">${SVG_VID}</button></div>
+ <div class="chat-order" id="chatOrder"></div>
  <div id="chatPin"></div>
  <div class="chat-body" id="chatBody" onclick="closeAttachMenu()"></div>
  <div class="chat-activity" id="chatActivity"></div>
@@ -1750,7 +1938,41 @@ function openChatUI(title,subtitle,avatar){
  <button class="mic" id="chatMic" title="Voice message" aria-label="Voice message" onclick="toggleRecord()">${SVG_MIC}</button>
  <button id="chatSend" onclick="sendMsg()">➤</button></div></div>`;
  pendingChatMedia=[];pendingReply=null;pendingEdit=null;shownActivitySig="";
- paintChat();updateChatPresence();renderActivityBubble();heartbeatPresence();
+ paintChat();refreshChatRequestUI();updateChatPresence();renderActivityBubble();heartbeatPresence();
+}
+function refreshChatRequestUI(){
+ const box=$("chatOrder");if(!box||!chatId||!user)return;
+ const state=threadRequestState(chatId);
+ const order=latestOrderForThread(chatId);
+ const i=order?requests.indexOf(order):-1;
+ let html="";
+ if(state==="request"){
+  html=user.role==="editor"
+   ?`<div class="order-banner"><b>Hire request${order?` • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}`:""}</b><p>Accept this request or reply below. After that, this chat will move to Primary.</p><div class="row2"><button class="btn" onclick="acceptHireRequest('${chatId}')">Accept</button><button class="btn danger" onclick="declineHireRequest('${chatId}')">Decline</button></div></div>`
+   :`<div class="order-banner"><b>Request sent${order?` • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}`:""}</b><p>Waiting for the editor to accept or reply. You can chat here after that.</p></div>`;
+ }else if(state==="declined"){
+  html=`<div class="order-banner"><b>Request declined</b><p>The editor declined this hire request.</p></div>`;
+ }else if(order&&i>=0&&!isPaidCompleted(order)&&!["rejected","cancelled","canceled"].includes(orderStatusKey(order))){
+  const st=orderStatusKey(order);
+  const hint=user.role==="editor"
+   ?(st==="accepted"?"Start the work, then mark it delivered. Completed and Earnings will show only after payment confirmation."
+    :st==="active"?"Mark delivered when the work is ready. Completed and Earnings will show only after payment confirmation."
+    :"Check the payment screenshot in chat, then confirm payment received. Only then will Completed and Earnings update.")
+   :(st==="delivered"?"Pay the editor, tap I have paid, and send the payment screenshot in chat."
+    :st==="payment_sent"?"Payment screenshot bhej do. Editor confirm karega, tabhi order Completed dikhega."
+    :"Order is in progress. Completed will show only after payment is confirmed.");
+  html=`<div class="order-banner"><b>${esc(order.pkg||"Order")} • ₹${esc(order.price||0)}</b><p>Status: ${esc(orderDisplayStatus(order))}<br>${esc(hint)}</p>${orderActionButtons(order,i)}</div>`;
+ }else if(order&&isPaidCompleted(order)){
+  html=`<div class="order-banner"><b>${esc(order.pkg||"Order")} • ₹${esc(order.price||0)}</b><p>Status: Completed • Payment confirmed ✓</p></div>`;
+ }
+ box.innerHTML=html;
+ /* Client Requests mein aage message/call nahi kar sakta. Editor
+    reply karke accept kar sakta hai, isliye uska input khula rahega. */
+ const locked=state==="declined"||(state==="request"&&user.role==="client");
+ ["chatText","chatAttach","chatMic","chatSend"].forEach(id=>{const el=$(id);if(el)el.disabled=locked});
+ document.querySelectorAll(".call-btn").forEach(b=>b.disabled=state!=="primary");
+ const inp=$("chatText");
+ if(inp)inp.placeholder=locked?(state==="declined"?"Request declined":"Waiting for editor to accept..."):"Message";
 }
 /* Chat header par naam/photo dabane se saamne wale ki profile khulti hai. */
 function openChatProfile(){
@@ -1795,7 +2017,12 @@ function openChat(id){
   else{const e=findEditor(m.editorId)||{name:m.editorName,photo:m.editorPhoto||""};openChatUI(m.editorName,"",avatarHTML(e))}
   return;
  }
- const e=findEditor(id);if(!e||e.role!=="editor")return;
+ const e=findEditor(id);
+ if(!e||e.role!=="editor"){
+  const order=(requests||[]).find(r=>threadIdFor(r.clientId,r.editorId)===id&&orderStatusKey(r)==="pending");
+  if(order)return toast(user&&user.role==="editor"?"This hire request is still syncing. Tap Accept in Requests to accept it.":"Request sent. Waiting for the editor to accept or reply.");
+  return;
+ }
  if(!user||user.role!=="client")return toast("Only clients can start a conversation with an editor.");
  if(e.id===user.uid)return toast("You cannot message yourself.");
  const tid=ensureClientThread(e);if(!tid)return;
@@ -1805,6 +2032,7 @@ function openChat(id){
 let chatMediaRegistry={};/* click par khulne wale photo/video/file ka data, key se */
 let chatMsgRegistry={};
 function paintChat(){
+ if($("chatOrder"))refreshChatRequestUI();
  chatMediaRegistry={};chatMsgRegistry={};
  const acts=chatActions(chatId);
  const vis=visibleMsgs(chatId);
@@ -2241,6 +2469,7 @@ async function pickChatFile(inp){
  }finally{if(btn)btn.disabled=false}
 }
 function sendMsg(){
+ if(user&&user.role==="client"&&chatId&&isRequestThread(chatId))return toast("Waiting for the editor to accept or reply.");
  if(recState){stopRecord(false);return}
  clearMyActivity();
  const t=$("chatText").value.trim();
@@ -2274,6 +2503,7 @@ function closeChat(){clearMyActivity();cancelRecord(true);clearChatPreview();pen
 let recState=null;
 function fmtDur(sec){sec=Math.max(0,Math.round(sec));return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0")}
 async function toggleRecord(){
+ if(user&&user.role==="client"&&chatId&&isRequestThread(chatId))return toast("Waiting for the editor to accept or reply.");
  if(recState){stopRecord(false);return}
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||typeof MediaRecorder==="undefined")
   return toast("Voice recording is not supported on this browser.");
@@ -2838,6 +3068,7 @@ async function startCall(video){
  /* Conversation client ne shuru ki ho to uske andar editor aur client,
     dono ek dusre ko voice/video call kar sakte hain. */
  if(!tid||!canAccessThread(tid))return toast("Open a conversation first to make a call.");
+ if(threadRequestState(tid)!=="primary")return toast("Calls will open after the editor accepts or replies to the request.");
  if(callState||callStarting)return toast("A call is already in progress.");
  if(typeof RTCPeerConnection==="undefined"||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)
   return toast("Calls are not supported on this browser.");
@@ -3004,7 +3235,7 @@ function previousOrderStatus(status){
 }
 function renderPreviousOrders(){
  const box=$("previousOrders");if(!box||!user)return;
- const list=[...(requests||[])].filter(r=>previousOrderStatus(r.status).key==="completed").sort((a,b)=>(b.at||0)-(a.at||0));
+ const list=[...(requests||[])].filter(isPaidCompleted).sort((a,b)=>(b.at||0)-(a.at||0));
  box.innerHTML=`<section class="prev-orders" aria-label="Previous orders">
   <div class="prev-orders-head"><h2>Previous Orders</h2><span>${list.length} ${list.length===1?"order":"orders"}</span></div>
   ${list.length?list.map(r=>{
@@ -3106,12 +3337,12 @@ function getPaymentHistory(){
  if(!user||!user.uid)return[];
  const isClient=payIsClient();
  const seen=new Set(),out=[];
- [...(requests||[])].filter(r=>String(r.status||"").toLowerCase()==="completed")
+ [...(requests||[])].filter(isPaidCompleted)
   .sort((a,b)=>((b.updatedAt||b.at||0)-(a.updatedAt||a.at||0)))
   .forEach(r=>{
    const key=r.id||[r.clientId,r.editorId,r.pkg,r.price,r.at].join("|");
    if(seen.has(key))return;seen.add(key);
-   const ts=r.updatedAt||r.at||0;
+   const ts=r.paymentConfirmedAt||r.completedAt||r.updatedAt||r.at||0;
    const d=ts?new Date(ts):null,pad=n=>String(n).padStart(2,"0");
    out.push({id:String(key),clientName:isClient?(r.to||"Editor"):(r.from||"Client"),
     amount:+r.price||0,pkg:r.pkg||"",
@@ -3132,9 +3363,9 @@ function openPaymentHistory(){
  const list=getPaymentHistory();
  const total=list.reduce((sum,x)=>sum+(+x.amount||0),0);
  openSheet(`<div class="sheet-head"><h2>Payment History</h2><button class="sheet-x" aria-label="Back to settings" onclick="openSettings()">✕</button></div>
- <p class="sub">${isClient?"Payments you made to editors.":"Payments you received from clients."} Records are added automatically when an order is completed — they cannot be added or edited by hand.</p>
+ <p class="sub">${isClient?"Payments you made to editors.":"Payments you received from clients."} Records are added automatically only after payment is confirmed — they cannot be added or edited by hand.</p>
  <div class="pay-total"><small>${isClient?"TOTAL PAID":"TOTAL RECEIVED"}</small><b>${fmtAmount(total)}</b></div>
- ${list.length?list.map(x=>`<div class="pay-item"><div class="pay-no-proof">🧾</div><div class="pay-main"><b>${esc(x.clientName)}</b><small>${fmtPayDate(x.date)}${x.pkg?" • "+esc(x.pkg):""} • Completed order</small></div><div class="pay-amt">${fmtAmount(x.amount)}</div></div>`).join(""):`<div class="empty"><div class="ic">💰</div><h3>No payments yet</h3><p>${isClient?"When your order with an editor is completed, the payment record will appear here automatically.":"When a client's order is completed, the payment record will appear here automatically."}</p></div>`}`);
+ ${list.length?list.map(x=>`<div class="pay-item"><div class="pay-no-proof">🧾</div><div class="pay-main"><b>${esc(x.clientName)}</b><small>${fmtPayDate(x.date)}${x.pkg?" • "+esc(x.pkg):""} • Payment confirmed</small></div><div class="pay-amt">${fmtAmount(x.amount)}</div></div>`).join(""):`<div class="empty"><div class="ic">💰</div><h3>No payments yet</h3><p>${isClient?"When payment for your order is confirmed, the payment record will appear here automatically.":"When a client's payment is confirmed, the payment record will appear here automatically."}</p></div>`}`);
 }
 function openSettings(){
  const name=(profile&&profile.fullName)||(user&&user.name)||"SKIL Edits";
@@ -3221,13 +3452,13 @@ function openPrivacyPolicy(){
  infoSheet("Privacy Policy",`
  <p class="upd">Last updated: 17 December 2026</p>
  <h3>What we collect</h3>
- <p>SKIL Edits collects your name, email and the details you add yourself — profile photo, username, bio, skills, software, packages, orders, messages, call history inside chats, favourites, portfolio details and payment history records of completed orders.</p>
+ <p>SKIL Edits collects your name, email and the details you add yourself — profile photo, username, bio, skills, software, packages, orders, messages, call history inside chats, favourites, portfolio details and payment history records of payment-confirmed orders.</p>
  <h3>Why we use it</h3>
  <ul><li>To run your account and keep you logged in.</li><li>To show editors with a launched package to clients in Explore, so clients can contact and hire them.</li><li>To deliver messages, files, voice notes and calls between a client and an editor.</li><li>To show Online / Offline and typing or recording status inside the app.</li></ul>
  <h3>Who can see what</h3>
  <p>Client accounts are never shown in the editor directory, and editors cannot message a client first. A conversation starts only when a client messages or hires an editor. Messages and files in a chat are visible only to the two people in that chat.</p>
  <h3>Payments</h3>
- <p>SKIL Edits does not take payment inside the app. An editor can share a payment QR code in chat and the client pays directly. Payment History records are added automatically when an order is completed; they cannot be added or edited by hand.</p>
+ <p>SKIL Edits does not take payment inside the app. An editor can share a payment QR code in chat and the client pays directly. Payment History records are added automatically only after payment is confirmed; they cannot be added or edited by hand.</p>
  <h3>Your choices</h3>
  <p>You can download your data or delete your account from Settings at any time. Deleting your account removes your profile and account data. You may withdraw consent by deleting your account.</p>
  <h3>Questions</h3>
@@ -3241,7 +3472,7 @@ function openTerms(){
  <h3>Editors and clients</h3>
  <ul><li>Editors should launch only packages they can really deliver, with clear price, included work, delivery days and revisions.</li><li>Clients should share only footage and files they have the right to share.</li><li>Before starting a project, confirm the work, price, delivery time, revisions and payment clearly in chat.</li></ul>
  <h3>Payments</h3>
- <p>Payment is made directly between client and editor, for example by scanning the editor's QR code shared in chat. SKIL Edits does not hold your money. Keep your payment screenshot proof in chat. When the order is completed, its payment record appears automatically in Payment History.</p>
+ <p>Payment is made directly between client and editor, for example by scanning the editor's QR code shared in chat. SKIL Edits does not hold your money. Keep your payment screenshot proof in chat. After the client sends the payment screenshot and the editor confirms payment received, the order shows Completed and its payment record appears automatically in Payment History.</p>
  <h3>Respectful use</h3>
  <p>Do not spam, abuse, threaten or send illegal, stolen or harmful content. Accounts that misuse the app may be removed.</p>
  <h3>Your work</h3>
@@ -3255,7 +3486,7 @@ function openAboutApp(){
  <h3>What is SKIL Edits?</h3>
  <p>SKIL Edits is a marketplace made for video editors and the clients who need them. Editors create a profile and launch packages. Clients discover editors in Explore, see the full package — price, what is included, delivery days and revisions — and hire directly.</p>
  <h3>What you can do</h3>
- <ul><li>Chat with text, voice notes, photos, videos and files — even large raw footage, in original quality.</li><li>Make voice and video calls inside the app.</li><li>React, reply, pin, edit and save messages.</li><li>Pay by scanning the editor's QR code in chat; completed orders appear automatically in Payment History.</li><li>See Online / Offline, typing and recording status.</li></ul>
+ <ul><li>Chat with text, voice notes, photos, videos and files — even large raw footage, in original quality.</li><li>Make voice and video calls inside the app.</li><li>React, reply, pin, edit and save messages.</li><li>Pay by scanning the editor's QR code in chat; payment-confirmed orders appear automatically in Payment History.</li><li>See Online / Offline, typing and recording status.</li></ul>
  <h3>How it works</h3>
  <ul><li>Editor: create your profile, launch a package from Services, and wait for clients.</li><li>Client: open Explore, choose an editor and package, tap Hire or Contact, and start the chat.</li></ul>
  <h3>Made for editors</h3>
@@ -3266,7 +3497,7 @@ let supportMsgs=[];
 function supportAnswer(q){
  const t=String(q||"").toLowerCase();
  if(/package|service|price|launch/.test(t))return "To launch a package: open Services, then + New package. Choose Basic, Standard, Premium or a custom name, add your Price, write what is included, delivery days and revisions, then tap Create package. Your package will appear in Explore with full details. On the Home page only editor accounts are shown, not packages.";
- if(/payment|pay|qr|scanner|paise|paisa|money/.test(t))return "Payment is direct between client and editor. The editor sends a payment QR code photo in chat, the client scans and pays, then sends the screenshot in chat. When the order is completed, the payment record appears automatically in Settings, then Payment History — it cannot be added or edited by hand. SKIL Edits does not hold your money.";
+ if(/payment|pay|qr|scanner|paise|paisa|money/.test(t))return "Payment is direct between client and editor. The editor sends a payment QR code photo in chat, the client scans and pays, then sends the screenshot in chat. After the editor confirms payment received, the payment record appears automatically in Settings, then Payment History — it cannot be added or edited by hand. SKIL Edits does not hold your money.";
  if(/client|hire|order|kaam|work/.test(t))return "Clients find editors in Explore and hire a package or tap Contact. Only a client can start a conversation, so editors are not disturbed by spam. Keep your profile complete, launch a package, and stay Online so clients message you.";
  if(/notif/.test(t))return "Open Settings, then Notifications, and tap Turn on notifications, then Send test notification. If it says Blocked, tap the lock / tune icon beside the Chrome address bar, then Site settings, then Notifications, then Allow. Notifications work while the app is open or in the background; if the app is fully closed they cannot arrive yet.";
  if(/call|ring/.test(t))return "Calls ring only when the other person's app is open and logged in. If they do not answer in 30 seconds, the call ends and a missed call is saved in chat. Allow microphone and camera permission when Chrome asks. Speaker ON makes the sound loud, OFF makes it soft like an earpiece.";
