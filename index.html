@@ -2252,7 +2252,7 @@ function stopCallVibration(){
  try{if(navigator.vibrate)navigator.vibrate(0)}catch(e){}
 }
 function cleanupCall(){
- stopRingtone();stopCallVibration();
+ stopRingtone();stopCallVibration();stopCallAudioGraph();
  if(!callState)return;
  clearTimeout(callState.timeout);clearInterval(callState.timerInt);clearInterval(callState.ringStatusInt);
  clearTimeout(callState.disconnectTimeout);clearInterval(callState.ringInt);
@@ -2379,34 +2379,93 @@ async function switchCallCamera(){
  toast(next==="environment"?"Back camera on":"Front camera on");
 }
 function playRemote(){const rv=$("remoteVid");if(rv&&rv.srcObject){const pr=rv.play&&rv.play();if(pr&&pr.catch)pr.catch(()=>{})}}
-/* Speaker ON = phone ka main (loud) speaker, OFF = kaan wala earpiece/receiver.
-   Browser jitna allow kare utna asli output badlo (setSinkId); jahan phone/browser
-   alag output deta hi nahi, wahan awaaz tez (speaker) / dheemi (earpiece) karo,
-   taaki farak phir bhi mehsoos ho. */
+/* Speaker ON = phone ka main (loud) speaker, OFF = kaan wala earpiece/receiver,
+   bilkul WhatsApp jaisa. Sach ye hai ki Android Chrome asli earpiece/loudspeaker
+   switch web page ko deta hi nahi (setSinkId par sirf "default" milta hai) aur
+   video element ka volume bhi phone par asar nahi karta — isiliye pehle speaker
+   on karne par bhi awaaz wahi dheemi reh jaati thi.
+   Iska pakka ilaaj: saamne wale ki awaaz ko WebAudio gain se guzaro.
+   Speaker ON par gain boost (awaaz saaf taur par loud, compressor se phategi nahi),
+   OFF par gain bahut kam (earpiece jaisi dheemi). Jahan browser asli output
+   deta hai (desktop), wahan setSinkId se output bhi badal do. */
+let callAudioCtx=null,callGainNode=null,callAudioSrc=null,callAudioTrackId="";
+function ensureCallAudioGraph(){
+ try{
+  if(!callState||!callState.remoteStream)return false;
+  const aTr=callState.remoteStream.getAudioTracks()[0];
+  if(!aTr)return false;
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)return false;
+  if(!callAudioCtx)callAudioCtx=new AC();
+  if(callAudioCtx.state==="suspended")callAudioCtx.resume().catch(()=>{});
+  if(callAudioSrc&&callAudioTrackId===aTr.id&&callGainNode)return true;
+  if(callAudioSrc){try{callAudioSrc.disconnect()}catch(e){}callAudioSrc=null}
+  /* Chrome ka purana bug: WebRTC stream WebAudio mein tabhi sunai deta hai
+     jab wahi stream kisi media element mein bhi chal raha ho — remoteVid
+     mein chal raha hai, isliye source yahan kaam karega. */
+  callAudioSrc=callAudioCtx.createMediaStreamSource(new MediaStream([aTr]));
+  if(!callGainNode){
+   callGainNode=callAudioCtx.createGain();
+   const comp=callAudioCtx.createDynamicsCompressor();
+   comp.threshold.value=-18;comp.knee.value=24;comp.ratio.value=8;
+   comp.attack.value=0.004;comp.release.value=0.18;
+   callGainNode.connect(comp);comp.connect(callAudioCtx.destination);
+  }
+  callAudioSrc.connect(callGainNode);
+  callAudioTrackId=aTr.id;
+  return true;
+ }catch(e){return false}
+}
+function stopCallAudioGraph(){
+ if(callAudioSrc){try{callAudioSrc.disconnect()}catch(e){}callAudioSrc=null}
+ callAudioTrackId="";
+ if(callAudioCtx){try{callAudioCtx.close()}catch(e){}callAudioCtx=null}
+ callGainNode=null;
+}
 async function applySpeaker(){
  if(!callState)return false;
  const want=callState.speakerOn!==false;
  const rv=$("remoteVid");if(!rv)return false;
+ /* Pehle gain turant badlo (button dabate hi farak sunai de),
+    setSinkId wala hissa baad mein async chalega. */
+ const graphOk=ensureCallAudioGraph();
+ if(graphOk&&callGainNode&&callAudioCtx){
+  const target=want?2.6:0.3;
+  try{
+   const t=callAudioCtx.currentTime;
+   callGainNode.gain.cancelScheduledValues(t);
+   callGainNode.gain.setValueAtTime(callGainNode.gain.value,t);
+   callGainNode.gain.linearRampToValueAtTime(target,t+0.12);
+  }catch(e){callGainNode.gain.value=target}
+  rv.muted=true;/* awaaz ab gain wale raste se aa rahi hai, dohari na ho */
+ }else{
+  rv.muted=false;
+  rv.volume=want?1:.25;
+ }
+ playRemote();
  let switched=false;
  try{
   if(rv.setSinkId&&navigator.mediaDevices&&navigator.mediaDevices.enumerateDevices){
    const outs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="audiooutput");
    const byLabel=re=>outs.find(d=>re.test(d.label||""));
    const pick=want
-    ?(byLabel(/loudspeaker|speakerphone|main speaker|^speaker/i)||outs.find(d=>d.deviceId==="default")||byLabel(/speaker/i))
-    :(byLabel(/earpiece|receiver|handset/i)||outs.find(d=>d.deviceId==="communications")||outs.find(d=>d.deviceId&&d.deviceId!=="default"&&!/speaker|bluetooth|headphone|headset|usb/i.test(d.label||"")));
-   if(pick&&pick.deviceId){await rv.setSinkId(pick.deviceId);switched=true}
+    ?(byLabel(/loudspeaker|speakerphone|main speaker/i)||byLabel(/speaker/i))
+    :(byLabel(/earpiece|receiver|handset/i)||outs.find(d=>d.deviceId==="communications"));
+   /* "default" ko switched mat maano — wohi purani galti thi, usse
+      volume 1 ho jata tha aur speaker on/off mein farak hi nahi padta tha. */
+   if(pick&&pick.deviceId&&pick.deviceId!=="default"){await rv.setSinkId(pick.deviceId);switched=true}
   }
  }catch(e){}
  if(callState)callState.speakerRouted=switched;
- rv.volume=switched?1:(want?1:.25);
- playRemote();
  return switched;
 }
 async function toggleCallSpeaker(){
  if(!callState)return;
  callState.speakerOn=callState.speakerOn===false;
  refreshCallBtns();
+ /* Button dabana hi user gesture hai — isi pal audio unlock karo
+    taaki boost wali awaaz turant chale. */
+ unlockRingAudio();ensureCallAudioGraph();
  await applySpeaker();
  toast(callState.speakerOn?"Speaker on":"Speaker off");
 }
