@@ -1359,7 +1359,7 @@ function hireRequestText(order){
  if(order.included)parts.push(`Package details: ${order.included}.`);
  if(order.days)parts.push(`Delivery: ${order.days} day${+order.days===1?"":"s"}.`);
  if(order.revisions!==undefined&&order.revisions!=="")parts.push(`Revisions: ${order.revisions}.`);
- parts.push("I am ready to start this package. Please accept my request.");
+ parts.push("I am ready to work on this package.");
  return parts.join(" ");
 }
 function editorHasReplied(tid){
@@ -2098,6 +2098,11 @@ function renderMessages(){
  (requests||[]).filter(r=>orderStatusKey(r)==="pending"&&user&&(r.clientId===user.uid||r.editorId===user.uid)).forEach(r=>{
   const tid=threadIdFor(r.clientId,r.editorId);
   if(seenThreads.has(tid))return;
+  /* Delete ki hui request dobara mat lao: chat delete karne ke baad
+     pending order ki wajah se woh Requests mein wapas aa jati thi,
+     isiliye client aur editor dono taraf delete kaam nahi karta tha.
+     Delete ke BAAD aayi nayi request (naya order) phir dikhegi. */
+  if(convDeletedThrough(tid)>=(r.at||0))return;
   seenThreads.add(tid);
   rows.push({id:tid,vis:[],last:null,lastAt:r.at||0,state:"request",order:r,orderOnly:!chatMeta[tid],
    syntheticMeta:{clientId:r.clientId,editorId:r.editorId,clientName:r.from||"Client",editorName:r.to||"Video Editor"}});
@@ -2163,11 +2168,13 @@ function closeConvMenu(){
  convMenuTid=null;
 }
 function openConvMenu(tid){
- if(!tid||!chatMeta[tid]||!canAccessThread(tid))return;
+ if(!tid||!canAccessThread(tid))return;
+ const m=chatMeta[tid]||{};
+ const ord=latestOrderForThread(tid);
+ if(!chatMeta[tid]&&!ord)return;
  closeConvMenu();closeMsgMenu();
  convMenuTid=tid;
- const m=chatMeta[tid];
- const otherName=(user&&user.role==="editor"?m.clientName:m.editorName)||"Chat";
+ const otherName=(user&&user.role==="editor"?(m.clientName||(ord&&ord.from)):(m.editorName||(ord&&ord.to)))||"Chat";
  const pinned=isConvPinned(tid);
  const o=document.createElement("div");
  o.className="msg-menu-bg conv-menu-bg";
@@ -2195,7 +2202,8 @@ function deleteConvChat(){
  closeConvMenu();
  if(!confirm("Delete this chat?\n\nAll messages in this chat will be removed from your Messages."))return;
  const prefs=getChatListPrefs();
- const maxAt=(chats[tid]||[]).reduce((mx,m)=>Math.max(mx,m.at||0),0);
+ const maxAt=Math.max((chats[tid]||[]).reduce((mx,m)=>Math.max(mx,m.at||0),0),
+  ordersForThread(tid).reduce((mx,r)=>Math.max(mx,r.at||0),0));
  prefs.deleted[tid]=Math.max(maxAt,Date.now());
  delete prefs.pinned[tid];
  saveChatListPrefs(prefs);
