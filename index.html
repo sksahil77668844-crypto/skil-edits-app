@@ -3677,8 +3677,9 @@ function showCallUI(name,status,incoming){
   </div>`:`<div class="call-voice-bg">${callDPHTML(otherPhoto,name)}</div><video id="remoteVid" autoplay playsinline style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"></video>`}
   <div class="call-head"><h2>${esc(name)}</h2><div class="call-status" id="callStatus">${esc(status)}</div></div>
   <div class="call-btns">
-   ${incoming?`<div class="call-ctl"><button class="end" title="Reject" aria-label="Reject" onclick="rejectCall()">${SVG_PHONE}</button><span>Reject</span></div>
-   <div class="call-ctl"><button class="accept" title="Accept" aria-label="Accept" onclick="acceptCall()">${SVG_PHONE}</button><span>Accept</span></div>`
+   ${incoming?`<div class="call-ctl"><button class="end" title="Reject" aria-label="Reject" onclick="rejectCall()">${SVG_PHONE}</button><span>Reject</span></div>`
+    +callCtl("callSpk","Speaker",spk?SVG_SPK:SVG_SPK_OFF,spk,"toggleCallSpeaker()")
+    +`<div class="call-ctl"><button class="accept" title="Accept" aria-label="Accept" onclick="acceptCall()">${SVG_PHONE}</button><span>Accept</span></div>`
    :callCtl("callMute","Mute",muted?SVG_MIC_OFF:SVG_MIC,muted,"toggleCallMute()")
     +callCtl("callCam","Camera",camOff?SVG_VID_OFF:SVG_VID,camOff,"toggleCallCam()")
     +(video?callCtl("callFlip","Flip",SVG_FLIP,false,"switchCallCamera()"):"")
@@ -3707,13 +3708,40 @@ function outgoingCallStatus(tid){return isOtherOnline(tid)?"Ringing...":"Offline
    Caller ko ringback (tuut-tuut) aur receiver ko ringtone sunegi.
    Awaaz app ke andar hi banti hai (WebAudio), koi file nahi chahiye. */
 const CALL_RING_TIMEOUT_MS=30000;/* background timer: screen par nahi dikhta */
-let ringCtx=null,ringTimer=null,ringNodes=[];
+let ringCtx=null,ringTimer=null,ringNodes=[],ringGain=null;
 function unlockRingAudio(){
  try{
   const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
   if(!ringCtx)ringCtx=new AC();
+  if(!ringGain){
+   /* Ring/ringback ki awaaz ek master gain se guzregi, taaki call
+      uthne se PEHLE bhi Speaker dabane par awaaz turant badh jaye.
+      Pehle speaker sirf saamne wale ki awaaz (remote stream) par
+      lagta tha, jo call uthne se pehle hoti hi nahi — isiliye
+      pehle speaker dabane par kuch nahi hota tha. */
+   ringGain=ringCtx.createGain();
+   const comp=ringCtx.createDynamicsCompressor();
+   comp.threshold.value=-16;comp.knee.value=24;comp.ratio.value=8;
+   comp.attack.value=0.004;comp.release.value=0.18;
+   ringGain.connect(comp);comp.connect(ringCtx.destination);
+  }
   if(ringCtx.state==="suspended")ringCtx.resume().catch(()=>{});
+  applyRingSpeaker();
  }catch(e){}
+}
+/* Speaker ON = ring/ringback loud, OFF = normal. Call uthne ke baad
+   yahi speakerOn saamne wale ki awaaz par bhi lagta hai (applySpeaker),
+   isliye pehle speaker on kiya ho to uthte hi awaaz loud milegi. */
+function applyRingSpeaker(){
+ if(!ringCtx||!ringGain)return;
+ const on=!callState||callState.speakerOn!==false;
+ const target=on?2.6:1;
+ try{
+  const t=ringCtx.currentTime;
+  ringGain.gain.cancelScheduledValues(t);
+  ringGain.gain.setValueAtTime(ringGain.gain.value,t);
+  ringGain.gain.linearRampToValueAtTime(target,t+0.08);
+ }catch(e){ringGain.gain.value=target}
 }
 /* Browser bina tap ke awaaz rok sakta hai, isliye pehle tap par hi
    audio unlock kar do taaki baad mein incoming ringtone baj sake. */
@@ -3725,7 +3753,7 @@ function ringTone(freq,startAt,dur,vol){
  g.gain.exponentialRampToValueAtTime(vol,startAt+0.03);
  g.gain.setValueAtTime(vol,startAt+dur-0.05);
  g.gain.exponentialRampToValueAtTime(0.0001,startAt+dur);
- osc.connect(g);g.connect(ringCtx.destination);
+ osc.connect(g);g.connect(ringGain||ringCtx.destination);
  osc.start(startAt);osc.stop(startAt+dur+0.05);
  ringNodes.push(osc);
 }
@@ -3743,6 +3771,7 @@ function playRingPattern(kind){
 function startRingtone(kind){
  stopRingtone();
  unlockRingAudio();
+ applyRingSpeaker();
  if(!ringCtx)return;
  playRingPattern(kind);
  ringTimer=setInterval(()=>playRingPattern(kind),kind==="outgoing"?3000:2200);
@@ -3855,37 +3884,106 @@ async function toggleCallCam(){
  }
  if(callState)callState.togglingCam=false;
 }
-/* Front/back camera badlo: naya track lekar purane ki jagah lagao,
-   dusri taraf ko bhi wahi naya camera jayega (replaceTrack). */
+/* Front/back camera badlo (Flip) — har editor/client ke liye.
+   Bahut se Android phone ek saath do camera nahi kholte: purana
+   camera chalte hue dusra maango to error aa jata tha aur Flip
+   kaam hi nahi karta tha. Isiliye pehle bina band kiye try karo,
+   na khule to purana camera band karke dusra kholo. Kuch phone
+   facingMode bhi nahi maante, unpar deviceId se dusra camera
+   chuno. Agar dusra camera phir bhi na khule to purana camera
+   wapas laga do, taaki video band na ho jaye. */
+async function openCallCamera(facing,excludeDeviceId){
+ const tries=[
+  {video:{facingMode:{exact:facing},width:{ideal:1280},height:{ideal:720}}},
+  {video:{facingMode:facing,width:{ideal:1280},height:{ideal:720}}}
+ ];
+ for(const c of tries){
+  try{
+   const cam=await navigator.mediaDevices.getUserMedia(c);
+   const tr=cam.getVideoTracks()[0];
+   const got=tr&&tr.getSettings?tr.getSettings().facingMode:"";
+   /* Phone ne maanga hua camera diya hi nahi (wahi purana de diya)
+      to use chhodkar deviceId wala rasta try karo. */
+   if(got&&got!==facing){cam.getTracks().forEach(t=>t.stop());continue}
+   return cam;
+  }catch(e){}
+ }
+ try{
+  const devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="videoinput"&&d.deviceId&&d.deviceId!==excludeDeviceId);
+  /* Label mein front/back likha ho to sahi wala pehle, warna
+     dusra jo bhi camera hai wahi flip hai. */
+  const wantBack=facing==="environment";
+  devs.sort((a,b)=>{
+   const score=d=>{const l=(d.label||"").toLowerCase();
+    if(wantBack)return /back|rear|environment/.test(l)?0:1;
+    return /front|user|selfie/.test(l)?0:1};
+   return score(a)-score(b);
+  });
+  for(const d of devs){
+   try{return await navigator.mediaDevices.getUserMedia({video:{deviceId:{exact:d.deviceId},width:{ideal:1280},height:{ideal:720}}})}catch(e){}
+  }
+ }catch(e){}
+ return null;
+}
 async function switchCallCamera(){
  if(!callState||!callState.localStream||callState.switchingCam)return;
  const old=callState.localStream.getVideoTracks()[0];
  if(!old)return toast("Turn the camera on first, then tap Flip.");
- const cur=callState.facingMode||(old.getSettings&&old.getSettings().facingMode)||"user";
+ const oldSettings=old.getSettings?old.getSettings():{};
+ const cur=callState.facingMode||oldSettings.facingMode||"user";
  const next=cur==="environment"?"user":"environment";
+ const wasEnabled=old.enabled;
  callState.switchingCam=true;
- let cam;
- try{cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:{exact:next}}})}
- catch(e){
-  try{cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:next}})}
-  catch(e2){callState.switchingCam=false;return toast("The other camera could not be opened on this phone.")}
+ toast("Switching camera...");
+ let cam=await openCallCamera(next,oldSettings.deviceId||"");
+ let oldStopped=false;
+ if(!cam){
+  /* Purana camera band kiye bina dusra nahi khul raha (aam Android
+     haalat) — purana band karke phir dusra kholo. */
+  callState.localStream.removeTrack(old);old.stop();oldStopped=true;
+  cam=await openCallCamera(next,oldSettings.deviceId||"");
  }
- if(!callState){cam.getTracks().forEach(t=>t.stop());return}
+ if(!callState){if(cam)cam.getTracks().forEach(t=>t.stop());return}
+ if(!cam){
+  /* Dusra camera nahi khula: purana camera wapas laga do. */
+  if(oldStopped){
+   const back=await openCallCamera(cur,"");
+   if(back&&callState){
+    const bt=back.getVideoTracks()[0];bt.enabled=wasEnabled;
+    callState.localStream.addTrack(bt);
+    try{const sender=callVideoSender();if(sender)await sender.replaceTrack(bt)}catch(e){}
+    const lv=$("localVid");if(lv){lv.srcObject=null;lv.srcObject=callState.localStream}
+   }
+  }
+  if(callState)callState.switchingCam=false;
+  updateCallDPs();
+  return toast("The other camera could not be opened on this phone.");
+ }
  const track=cam.getVideoTracks()[0];
- track.enabled=old.enabled;
+ track.enabled=wasEnabled;
  try{
   if(callState.pc){
    const sender=callVideoSender();
    if(sender)await sender.replaceTrack(track);
   }
- }catch(e){track.stop();callState.switchingCam=false;return toast("Camera could not be switched. Please try again.")}
- callState.localStream.removeTrack(old);old.stop();
+ }catch(e){
+  track.stop();
+  if(oldStopped&&callState){
+   const back=await openCallCamera(cur,"");
+   if(back&&callState){const bt=back.getVideoTracks()[0];bt.enabled=wasEnabled;callState.localStream.addTrack(bt);
+    try{const sender=callVideoSender();if(sender)await sender.replaceTrack(bt)}catch(e2){}}
+  }
+  if(callState)callState.switchingCam=false;
+  return toast("Camera could not be switched. Please try again.");
+ }
+ if(!oldStopped){callState.localStream.removeTrack(old);old.stop()}
  callState.localStream.addTrack(track);
- callState.facingMode=next;
+ callState.facingMode=(track.getSettings&&track.getSettings().facingMode)||next;
  callState.switchingCam=false;
- const lv=$("localVid");if(lv)lv.srcObject=callState.localStream;
- updateCallDPs();
- toast(next==="environment"?"Back camera on":"Front camera on");
+ const lv=$("localVid");
+ if(lv){lv.srcObject=null;lv.srcObject=callState.localStream;const pr=lv.play&&lv.play();if(pr&&pr.catch)pr.catch(()=>{})}
+ updateCallDPs();refreshCallBtns();
+ toast(callState.facingMode==="environment"?"Back camera on":"Front camera on");
 }
 function playRemote(){const rv=$("remoteVid");if(rv&&rv.srcObject){const pr=rv.play&&rv.play();if(pr&&pr.catch)pr.catch(()=>{})}}
 /* Speaker ON = phone ka main (loud) speaker, OFF = kaan wala earpiece/receiver,
@@ -3973,8 +4071,10 @@ async function toggleCallSpeaker(){
  callState.speakerOn=callState.speakerOn===false;
  refreshCallBtns();
  /* Button dabana hi user gesture hai — isi pal audio unlock karo
-    taaki boost wali awaaz turant chale. */
- unlockRingAudio();ensureCallAudioGraph();
+    taaki boost wali awaaz turant chale. Call uthne se pehle ring/
+    ringback ki awaaz badhegi (applyRingSpeaker), uthne ke baad
+    saamne wale ki awaaz (applySpeaker) — dono ek hi speakerOn se. */
+ unlockRingAudio();applyRingSpeaker();ensureCallAudioGraph();
  await applySpeaker();
  toast(callState.speakerOn?"Speaker on":"Speaker off");
 }
