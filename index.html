@@ -326,6 +326,23 @@ textarea{min-height:86px;resize:vertical}
 .client-actions .btn{margin-top:0;padding:13px 8px;font-size:14px}
 .client-actions .btn.ghost{background:#1c1c1c;border:1px solid #333;box-shadow:none}
 .client-tip{color:#8a8a8a;font-size:12.5px;line-height:1.5;margin:14px auto 0;max-width:300px}
+/* Editor ko client profile khaali na lage: bio ke neeche About,
+   asli order counts aur latest order. Numbers sirf is client ke
+   saath hue asal orders se aate hain, koi nakli count nahi. */
+.cp-divider{height:1px;background:linear-gradient(90deg,transparent,#3a3a3a,transparent);margin:20px 4px 0}
+.cp-section{margin-top:16px;text-align:left}
+.cp-section h3{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:#fb7185;font-weight:900;margin:0 0 10px}
+.cp-line{display:flex;gap:10px;align-items:flex-start;color:#d4d4d4;font-size:13.5px;line-height:1.55;margin-top:8px}
+.cp-line .ic{flex:0 0 auto;width:30px;height:30px;border-radius:10px;background:#1c1c1c;border:1px solid #2e2e2e;display:flex;align-items:center;justify-content:center;font-size:15px}
+.cp-line b{color:#fff}
+.cp-line small{display:block;color:#8a8a8a;font-size:12px;margin-top:1px}
+.cp-latest{background:#1a1a1a;border:1px solid #2b2b2b;border-radius:16px;padding:13px 14px}
+.cp-latest .top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.cp-latest b{font-size:14.5px;line-height:1.4}
+.cp-latest .price{color:#fb7185;font-weight:900;white-space:nowrap}
+.cp-latest p{color:#a3a3a3;font-size:12.5px;line-height:1.55;margin:5px 0 0}
+.cp-empty{background:#171717;border:1px dashed #333;border-radius:16px;padding:14px;color:#8a8a8a;font-size:13px;line-height:1.55;text-align:center}
+.cp-note{color:#8a8a8a;font-size:12.5px;line-height:1.55;margin:14px auto 0;max-width:310px}
 .prev-orders{margin:0 0 22px}
 .prev-orders-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
 .prev-orders-head h2{font-size:20px}
@@ -3197,12 +3214,37 @@ function openChatProfile(){
  const presenceLine=`<p class="sub" style="color:${on?"#22c55e":"#8a8a8a"};font-weight:700">● ${on?"Online":"Offline"}</p>`;
  if(user&&user.role==="editor"){
   const name=m.clientName||"Client";
+  /* Editor ko client profile poora dikhe, khaali nahi: bio ke
+     neeche About, is client ke saath hue asal orders ki ginti aur
+     latest order. Koi nakli number ya review nahi dikhega. */
+  const cOrders=myOrders().filter(r=>r.clientId===m.clientId).sort((a,b)=>(b.at||0)-(a.at||0));
+  const cCounts={sent:cOrders.length,accepted:0,completed:0};
+  cOrders.forEach(r=>{const b=orderBucket(r);if(b==="accepted")cCounts.accepted++;if(b==="completed")cCounts.completed++});
+  const latest=cOrders[0];
+  const latestDate=latest&&latest.at?new Date(latest.at).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"";
   openSheet(`<div class="sheet-head"><h2>Profile</h2><button class="sheet-x" aria-label="Close profile" onclick="closeSheet()">✕</button></div>
   <div class="profile-card client" style="margin-top:16px">${m.clientPhoto?`<img class="p-photo" src="${m.clientPhoto}">`:`<div class="avatar" style="width:104px;height:104px;font-size:42px;margin:0 auto">${esc(String(name).trim()[0]||"C")}</div>`}
   <div class="p-name" style="margin-top:14px">${esc(name)}</div>
   ${cleanUsername(m.clientUsername)?`<div class="p-user">@${esc(cleanUsername(m.clientUsername))}</div>`:""}
   <div class="p-status-row"><span class="p-pill">CLIENT</span><span class="p-online ${on?"on":""}">● ${on?"Online":"Offline"}</span></div>
-  <p class="p-bio">${esc(m.clientBio||"No bio yet")}</p></div>`,true);
+  <p class="p-bio">${esc(m.clientBio||"No bio yet")}</p>
+  <div class="cp-divider"></div>
+  <div class="cp-section"><h3>About this client</h3>
+   <div class="cp-line"><span class="ic">🎬</span><span><b>Looking for a professional video editor</b><small>Hire, chat and calls happen inside SKIL Edits.</small></span></div>
+   <div class="cp-line"><span class="ic">${on?"🟢":"⚪"}</span><span><b>${on?"Online now":"Offline right now"}</b><small>${on?"You can message or call this client in your chat.":"Your message will be waiting when this client comes back."}</small></span></div>
+  </div>
+  <div class="client-stats">
+   <div class="client-stat"><div class="v">${cCounts.sent}</div><div class="k">Orders with you</div></div>
+   <div class="client-stat"><div class="v yellow">${cCounts.accepted}</div><div class="k">In progress</div></div>
+   <div class="client-stat"><div class="v green">${cCounts.completed}</div><div class="k">Completed</div></div>
+  </div>
+  <div class="cp-section"><h3>Latest order</h3>
+   ${latest?`<div class="cp-latest"><div class="top"><b>${esc(latest.pkg||"Video editing order")}</b><span class="price">₹${esc(latest.price||0)}</span></div><p>${esc(orderBucketLabel(latest))}${latestDate?" • "+esc(latestDate):""}</p></div>`
+   :'<div class="cp-empty">No orders with you yet.<br>When this client hires one of your packages, it will show here.</div>'}
+  </div>
+  <button class="btn" onclick="closeSheet()">💬 Message client</button>
+  <p class="cp-note">Only you and this client can see this chat and these orders.</p>
+  </div>`,true);
   return;
  }
  const e=findEditor(m.editorId);
