@@ -144,7 +144,33 @@ nav button.on{color:#f43f4e}
 @keyframes recblink{50%{opacity:.25}}
 .chat-rec button{border:0;border-radius:11px;padding:10px 15px;font-size:14px;font-weight:700;cursor:pointer}
 .chat-rec .rec-cancel{background:#262626;color:#fff}.chat-rec .rec-send{background:#f43f4e;color:#fff;margin-left:auto}
-.msg-audio{display:block;width:240px;max-width:100%}
+.msg{position:relative;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.msg.has-react{margin-bottom:20px}
+.msg-react{position:absolute;right:8px;bottom:-13px;background:#262626;border:1px solid #3a3a3a;border-radius:999px;padding:1px 7px;font-size:14px;line-height:1.5;box-shadow:0 3px 10px rgba(0,0,0,.45)}
+.msg-quote{background:rgba(0,0,0,.28);border-left:3px solid rgba(255,255,255,.75);border-radius:8px;padding:6px 9px;margin-bottom:7px;font-size:12.5px;opacity:.95;word-break:break-word}
+.msg-quote b{display:block;font-size:11px;letter-spacing:.4px;opacity:.85;margin-bottom:1px}
+.msg-pin-ic{font-size:11px;opacity:.9}
+.chat-pin{max-width:560px;width:100%;margin:0 auto;padding:9px 14px;background:#141414;border-bottom:1px solid #262626;font-size:13px;color:#e5e5e5;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-replybar{max-width:560px;width:100%;margin:0 auto;display:flex;align-items:center;gap:10px;padding:9px 14px;border-top:1px solid #222;background:#101010;font-size:13.5px}
+.chat-replybar .rb-text{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#d4d4d4}
+.chat-replybar .rb-text b{color:#fb7185}
+.chat-replybar button{background:#1f1f1f;border:1px solid #2e2e2e;color:#fff;width:34px;height:34px;border-radius:10px;cursor:pointer}
+.voice-player{display:flex;align-items:center;gap:10px;min-width:215px}
+.voice-player .vp-btn{background:rgba(255,255,255,.22);border:0;color:#fff;width:40px;height:40px;flex:0 0 40px;border-radius:50%;font-size:15px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.msg.them .voice-player .vp-btn{background:#f43f4e}
+.voice-player .vp-track{flex:1;height:5px;border-radius:99px;background:rgba(255,255,255,.35);overflow:hidden}
+.voice-player .vp-fill{height:100%;width:0;background:#fff;border-radius:99px}
+.voice-player .vp-time{font-size:12px;font-weight:700;min-width:34px;text-align:right}
+.msg-menu-bg{position:fixed;inset:0;background:rgba(0,0,0,.62);z-index:150;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px}
+.msg-menu-reactions{background:#fff;border-radius:999px;padding:10px 16px;display:flex;gap:14px;align-items:center;box-shadow:0 14px 44px rgba(0,0,0,.55);max-width:94vw}
+.msg-menu-reactions button{background:none;border:0;font-size:29px;cursor:pointer;padding:0;line-height:1}
+.msg-menu-reactions button.plus{color:#555;font-size:30px;font-weight:300}
+.msg-menu-emoji{background:#fff;border-radius:22px;padding:14px;margin-top:12px;display:grid;grid-template-columns:repeat(8,1fr);gap:8px;max-width:94vw;box-shadow:0 14px 44px rgba(0,0,0,.55)}
+.msg-menu-emoji button{background:none;border:0;font-size:25px;cursor:pointer;padding:2px;line-height:1.2}
+.msg-menu-card{background:#fff;color:#111;border-radius:24px;margin-top:14px;width:min(330px,94vw);padding:8px 0;box-shadow:0 14px 44px rgba(0,0,0,.55);overflow:hidden}
+.msg-menu-card button{display:flex;align-items:center;gap:16px;width:100%;background:none;border:0;color:#111;font-size:17px;font-weight:500;padding:14px 22px;cursor:pointer;text-align:left}
+.msg-menu-card button .mi{width:24px;text-align:center;font-size:19px;flex:0 0 24px}
+.msg-menu-card button.danger{color:#e11d48}
 .msg-file{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-weight:600;word-break:break-all}
 .msg-file .fic{font-size:26px}.msg-file small{display:block;color:#d8d8d8;font-weight:500;margin-top:2px}
 .call-wrap{position:fixed;inset:0;background:#0a0a0a;z-index:140;display:flex;flex-direction:column;align-items:center;padding:34px 18px calc(30px + env(safe-area-inset-bottom))}
@@ -827,7 +853,7 @@ const DEMO_UID="demo-account";
 function ensureDemoChat(){
  if(!user)return;
  if(!chatMeta[DEMO_CHAT_ID])chatMeta[DEMO_CHAT_ID]={demo:true,clientId:user.uid,clientName:"Demo Account",clientUsername:"demo",editorId:DEMO_UID,editorName:"Demo Account",editorUsername:"demo",initiatedByRole:"client",initiatedByUid:user.uid,createdAt:Date.now()};
- if(!chats[DEMO_CHAT_ID]||!chats[DEMO_CHAT_ID].length)chats[DEMO_CHAT_ID]=[{from:DEMO_UID,fromRole:"demo",text:"Hi! This is a demo account for testing. Send a message, photo, video, file or voice note, and I will reply here.",at:Date.now()}];
+ if(!chats[DEMO_CHAT_ID]||!chats[DEMO_CHAT_ID].length)chats[DEMO_CHAT_ID]=[{cid:"demo-welcome",from:DEMO_UID,fromRole:"demo",text:"Hi! This is a demo account for testing. Send a message, photo, video, file or voice note, and I will reply here.",at:Date.now()}];
  try{store.set("chatMeta",chatMeta);store.set("chats",chats)}catch(e){}
 }
 function demoReply(text,media){
@@ -840,7 +866,7 @@ function demoReply(text,media){
  else if(/price|package|cost/i.test(text||""))reply="This is only a demo account, so there is no real package or price here.";
  setTimeout(()=>{
   if(!chats[DEMO_CHAT_ID])chats[DEMO_CHAT_ID]=[];
-  chats[DEMO_CHAT_ID].push({from:DEMO_UID,fromRole:"demo",text:reply,at:Date.now()});
+  chats[DEMO_CHAT_ID].push({cid:"m"+Date.now()+Math.random().toString(36).slice(2,9),from:DEMO_UID,fromRole:"demo",text:reply,at:Date.now()});
   try{store.set("chats",chats)}catch(e){}
   if(chatId===DEMO_CHAT_ID&&$("chatBody"))paintChat();
   if(!$("tab-messages").classList.contains("hidden"))renderMessages();
@@ -882,7 +908,8 @@ const chatVideoCache={};/* apni bheji video turant dikhane ke liye (cloud par na
 function pushMsg(tid,text,media){
  if(!canAccessThread(tid))return false;
  if(!chats[tid])chats[tid]=[];
- const msg={from:user.uid,fromRole:user.role,text:text||"",at:Date.now()};
+ const msg={cid:"m"+Date.now()+Math.random().toString(36).slice(2,9),from:user.uid,fromRole:user.role,text:text||"",at:Date.now()};
+ if(pendingReply&&pendingReply.tid===tid){msg.replyTo={key:pendingReply.key,from:pendingReply.from,preview:pendingReply.preview};pendingReply=null}
  let chunks=null;
  if(media&&media.kind==="image"){msg.type="image";msg.image=media.data}
  if(media&&media.kind!=="image"){
@@ -923,14 +950,50 @@ function chatVideoSrc(tid,m){
  const src="data:"+(m.mime||m.videoMime||"application/octet-stream")+";base64,"+parts.map(x=>x.data).join("");
  chatVideoCache[m.id]=src;return src;
 }
-function isHiddenMsg(m){return m.type==="chunk"||m.type==="videoChunk"||m.type==="callSignal"}
+function isHiddenMsg(m){return m.type==="chunk"||m.type==="videoChunk"||m.type==="callSignal"||m.type==="msgAction"}
+/* Long-press actions (reaction/pin/delete) naye hidden message bankar jate hain,
+   isliye Firestore rules badle bina dono phone par sync ho jate hain. */
+let pendingReply=null;
+function msgKey(m){return m.cid||m.id||m._id||((m.at||0)+"_"+(m.from||"")+"_"+(m.type||"text")+"_"+String(m.text||"").slice(0,24))}
+function msgPreview(m){
+ if(!m)return"";
+ if(m.type==="voice")return"🎙️ Voice message";
+ if(m.type==="video")return"🎥 Video";
+ if(m.type==="file")return"📄 "+(m.name||"File");
+ if(isChatImage(m.image))return"📷 Photo";
+ return m.text||"";
+}
+function chatActions(tid){
+ const acts={reactions:{},pinned:{},deletedAll:{},deletedForMe:{}};
+ (chats[tid]||[]).filter(m=>m.type==="msgAction").forEach(a=>{
+  if(a.action==="reaction"){if(!acts.reactions[a.target])acts.reactions[a.target]={};acts.reactions[a.target][a.from]=a.emoji||""}
+  else if(a.action==="pin")acts.pinned[a.target]=!!a.pinned;
+  else if(a.action==="deleteAll")acts.deletedAll[a.target]=true;
+  else if(a.action==="deleteForYou"&&user&&a.from===user.uid)acts.deletedForMe[a.target]=true;
+ });
+ return acts;
+}
+function visibleMsgs(tid){
+ const acts=chatActions(tid);
+ return (chats[tid]||[]).filter(m=>!isHiddenMsg(m)&&!acts.deletedAll[msgKey(m)]&&!acts.deletedForMe[msgKey(m)]);
+}
+function sendMsgAction(action,target,extra){
+ if(!chatId||!user)return;
+ const a={cid:"a"+Date.now()+Math.random().toString(36).slice(2,9),from:user.uid,fromRole:user.role,text:"",at:Date.now(),type:"msgAction",action:action,target:target,...(extra||{})};
+ if(!chats[chatId])chats[chatId]=[];
+ chats[chatId].push(a);
+ try{store.set("chats",chats)}catch(e){}
+ if(chatId!==DEMO_CHAT_ID)cloudPushMsg(chatId,a).catch(e=>cloudFail(e));
+ paintChat();
+ if(!$("tab-messages").classList.contains("hidden"))renderMessages();
+}
 function renderMessages(){
  ensureDemoChat();
  const ids=Object.keys(chatMeta).filter(id=>canAccessThread(id)&&chats[id]&&chats[id].length)
   .sort((a,b)=>(a===DEMO_CHAT_ID?-1:b===DEMO_CHAT_ID?1:(chats[b][chats[b].length-1].at||0)-(chats[a][chats[a].length-1].at||0)));
  $("convCount").textContent=ids.length+" conversations";
  $("convList").innerHTML=ids.length?ids.map(id=>{
-  const m=chatMeta[id],vis=chats[id].filter(x=>!isHiddenMsg(x)),last=vis[vis.length-1]||chats[id][chats[id].length-1];
+  const m=chatMeta[id],vis=visibleMsgs(id),last=vis[vis.length-1]||{text:"",at:0};
   const isDemo=id===DEMO_CHAT_ID;
   const isEd=user.role==="editor";
   const otherName=isDemo?"Demo Account":(isEd?m.clientName:m.editorName);
@@ -961,7 +1024,9 @@ function openChatUI(title,subtitle,avatar){
  <div style="min-width:0;flex:1"><div class="conv-name">${esc(title)}</div><div class="small">${esc(subtitle)}</div></div>
  <button class="call-btn" title="Voice call" aria-label="Voice call" onclick="startCall(false)">${SVG_PHONE}</button>
  <button class="call-btn" title="Video call" aria-label="Video call" onclick="startCall(true)">${SVG_VID}</button></div>
+ <div id="chatPin"></div>
  <div class="chat-body" id="chatBody" onclick="closeAttachMenu()"></div>
+ <div id="chatReply"></div>
  <div id="chatPreview"></div>
  <div id="chatRec"></div>
  <div class="chat-input">
@@ -979,7 +1044,7 @@ function openChatUI(title,subtitle,avatar){
  <input id="chatText" placeholder="Message" onkeydown="if(event.key==='Enter')sendMsg()">
  <button class="mic" id="chatMic" title="Voice message" aria-label="Voice message" onclick="toggleRecord()">${SVG_MIC}</button>
  <button id="chatSend" onclick="sendMsg()">➤</button></div></div>`;
- pendingChatMedia=null;
+ pendingChatMedia=null;pendingReply=null;
  paintChat();
 }
 function toggleAttachMenu(){const m=$("attachMenu");if(m)m.classList.toggle("hidden")}
@@ -1006,40 +1071,150 @@ function openChat(id){
  openChatUI(e.name,editorIdLine(chatMeta[tid]),avatarHTML(e));
 }
 let chatMediaRegistry={};/* click par khulne wale photo/video/file ka data, key se */
+let chatMsgRegistry={};
 function paintChat(){
- chatMediaRegistry={};
- $("chatBody").innerHTML=(chats[chatId]||[]).filter(m=>!isHiddenMsg(m)).map((m,idx)=>{
+ chatMediaRegistry={};chatMsgRegistry={};
+ const acts=chatActions(chatId);
+ const vis=visibleMsgs(chatId);
+ const pinned=vis.filter(m=>acts.pinned[msgKey(m)]);
+ const pinEl=$("chatPin");
+ if(pinEl)pinEl.innerHTML=pinned.length?`<div class="chat-pin" onclick="scrollToMsg('${msgKey(pinned[pinned.length-1])}')">📌 Pinned: ${esc(msgPreview(pinned[pinned.length-1]))}</div>`:"";
+ $("chatBody").innerHTML=vis.map((m,idx)=>{
   const side=(m.from===user.uid||m.from==="me")?"me":"them";
-  const key="m"+idx;
+  const key="m"+idx;const mk=msgKey(m);chatMsgRegistry[mk]=m;
+  const reacts=Object.values(acts.reactions[mk]||{}).filter(Boolean);
+  const reactHTML=reacts.length?`<span class="msg-react">${reacts.join("")}</span>`:"" ;
+  const quote=m.replyTo?`<div class="msg-quote"><b>Reply</b>${esc(m.replyTo.preview||"")}</div>`:"" ;
+  const pinIc=acts.pinned[mk]?` <span class="msg-pin-ic">📌</span>`:"" ;
+  const cls=`msg ${side}${reacts.length?" has-react":""}`;
+  const attrs=`data-mk="${esc(mk)}" oncontextmenu="return longPressMsg(event,this)"`;
   if(m.type==="video"){const src=chatVideoSrc(chatId,m);
    if(src)chatMediaRegistry[key]={kind:"video",src:src,name:m.name||"video",mime:m.mime||m.videoMime||"video/mp4",size:m.size||m.videoSize||0};
    const body=src?`<div class="media-wrap" onclick="openChatMedia('${key}')"><video class="msg-video" src="${src}" playsinline preload="metadata" muted></video><span class="play-ic">▶</span></div>`:`<div class="video-wait">🎥 Video is loading...</div>`;
-   return`<div class="msg has-img ${side}">${body}${m.text?`<div class="msg-cap">${esc(m.text)}</div>`:""}</div>`}
+   return`<div class="${cls} has-img" ${attrs}>${quote}${body}${m.text?`<div class="msg-cap">${esc(m.text)}${pinIc}</div>`:pinIc}${reactHTML}</div>`}
   if(m.type==="voice"){const src=chatVideoSrc(chatId,m);
-   const body=src?`<audio class="msg-audio" src="${src}" controls preload="metadata"></audio>`:`<div class="video-wait">🎙️ Voice message is loading...</div>`;
-   return`<div class="msg ${side}">${body}${m.text?`<div class="msg-cap">${esc(m.text)}</div>`:""}</div>`}
+   const body=src?`<div class="voice-player"><button class="vp-btn" aria-label="Play voice message" onclick="toggleVoice(this)">▶</button><div class="vp-track"><div class="vp-fill"></div></div><span class="vp-time">${fmtDur(m.duration||0)}</span><audio src="${src}" preload="metadata" style="display:none"></audio></div>`:`<div class="video-wait">🎙️ Voice message is loading...</div>`;
+   return`<div class="${cls}" ${attrs}>${quote}${body}${m.text?`<div class="msg-cap">${esc(m.text)}${pinIc}</div>`:pinIc}${reactHTML}</div>`}
   if(m.type==="file"){const src=chatVideoSrc(chatId,m);
    if(src)chatMediaRegistry[key]={kind:"file",src:src,name:m.name||"file",mime:m.mime||"application/octet-stream",size:m.size||0};
-   const kb=m.size?Math.max(1,Math.round(m.size/1024))+" KB":"";
+   const kb=m.size?Math.max(1,Math.round(m.size/1024))+" KB":"" ;
    const inner=`<span class="fic">📄</span><span>${esc(m.name||"File")}<small>${src?"Tap to open":"Loading..."} ${kb}</small></span>`;
    const body=src?`<div class="msg-file" onclick="openChatMedia('${key}')">${inner}</div>`:`<div class="msg-file">${inner}</div>`;
-   return`<div class="msg ${side}">${body}${m.text?`<div class="msg-cap">${esc(m.text)}</div>`:""}</div>`}
+   return`<div class="${cls}" ${attrs}>${quote}${body}${m.text?`<div class="msg-cap">${esc(m.text)}${pinIc}</div>`:pinIc}${reactHTML}</div>`}
   if(isChatImage(m.image)){chatMediaRegistry[key]={kind:"image",src:m.image,name:"photo",mime:"",size:0};
-   return`<div class="msg has-img ${side}"><img class="msg-img" src="${m.image}" alt="Photo" onclick="openChatMedia('${key}')">${m.text?`<div class="msg-cap">${esc(m.text)}</div>`:""}</div>`}
-  return`<div class="msg ${side}">${esc(m.text)}</div>`;
+   return`<div class="${cls} has-img" ${attrs}>${quote}<img class="msg-img" src="${m.image}" alt="Photo" onclick="openChatMedia('${key}')">${m.text?`<div class="msg-cap">${esc(m.text)}${pinIc}</div>`:pinIc}${reactHTML}</div>`}
+  return`<div class="${cls}" ${attrs}>${quote}${esc(m.text)}${pinIc}${reactHTML}</div>`;
  }).join("");
+ bindLongPress();
  $("chatBody").scrollTop=999999;
+}
+function scrollToMsg(mk){
+ const el=document.querySelector(`[data-mk="${CSS.escape(mk)}"]`);
+ if(el){el.scrollIntoView({behavior:"smooth",block:"center"});el.style.outline="2px solid #fb7185";setTimeout(()=>el.style.outline="",1400)}
+}
+function toggleVoice(btn){
+ const wrap=btn.closest(".voice-player");const audio=wrap.querySelector("audio");
+ const fill=wrap.querySelector(".vp-fill"),time=wrap.querySelector(".vp-time");
+ document.querySelectorAll(".voice-player audio").forEach(a=>{if(a!==audio&&!a.paused){a.pause();const b=a.closest(".voice-player").querySelector(".vp-btn");if(b)b.textContent="▶"}});
+ if(audio.paused){audio.play();btn.textContent="⏸"}else{audio.pause();btn.textContent="▶"}
+ audio.ontimeupdate=()=>{if(audio.duration){fill.style.width=(audio.currentTime/audio.duration*100)+"%";time.textContent=fmtDur(audio.duration-audio.currentTime)}};
+ audio.onended=()=>{btn.textContent="▶";fill.style.width="0";time.textContent=fmtDur(audio.duration||0)};
+}
+/* ===== Long press menu: reaction / Reply / Save / Pin / Delete ===== */
+let lpTimer=null,lpFired=false;
+function bindLongPress(){
+ document.querySelectorAll("#chatBody .msg").forEach(el=>{
+  el.addEventListener("pointerdown",e=>{
+   lpFired=false;clearTimeout(lpTimer);
+   lpTimer=setTimeout(()=>{lpFired=true;openMsgMenu(el.dataset.mk)},450);
+  });
+  ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,()=>clearTimeout(lpTimer)));
+  el.addEventListener("click",e=>{if(lpFired){e.preventDefault();e.stopPropagation();lpFired=false}},true);
+ });
+}
+function longPressMsg(e,el){e.preventDefault();openMsgMenu(el.dataset.mk);return false}
+let menuMsgKey=null;
+function closeMsgMenu(){const o=document.querySelector(".msg-menu-bg");if(o)o.remove();menuMsgKey=null}
+function openMsgMenu(mk){
+ const m=chatMsgRegistry[mk];if(!m)return;
+ closeMsgMenu();menuMsgKey=mk;
+ const mine=(m.from===user.uid||m.from==="me");
+ const acts=chatActions(chatId);
+ const isPinned=!!acts.pinned[mk];
+ const o=document.createElement("div");o.className="msg-menu-bg";
+ o.innerHTML=`<div class="msg-menu-reactions">
+  ${["❤️","😂","😮","😢","😡","👍"].map(e=>`<button onclick="reactMsg('${e}')">${e}</button>`).join("")}
+  <button class="plus" aria-label="More emojis" onclick="toggleEmojiBox()">+</button></div>
+ <div class="msg-menu-emoji hidden" id="emojiBox">
+  ${["🥰","😍","🤣","😊","🙏","🔥","👏","🎉","😎","🤔","😴","🥺","😭","💯","✅","⭐","🫡","🤝","💪","🚀","❤️‍🔥","😅","🙂","😉","🤩","😇","🥳","😱","🤯","👌","🙌","💐"].map(e=>`<button onclick="reactMsg('${e}')">${e}</button>`).join("")}</div>
+ <div class="msg-menu-card">
+  <button onclick="replyMsg()"><span class="mi">↩</span>Reply</button>
+  ${mine?`<button onclick="saveMsg()"><span class="mi">⬇</span>Save</button>`:""}
+  <button onclick="pinMsg()"><span class="mi">📌</span>${isPinned?"Unpin":"Pin"}</button>
+  <button onclick="deleteMsgForYou()"><span class="mi">🗑</span>Delete for you</button>
+  <button class="danger" onclick="deleteMsgForAll()"><span class="mi">🗑</span>Delete for all</button>
+ </div>`;
+ o.addEventListener("click",e=>{if(e.target===o)closeMsgMenu()});
+ document.body.appendChild(o);
+}
+function toggleEmojiBox(){const b=$("emojiBox");if(b)b.classList.toggle("hidden")}
+function reactMsg(emoji){
+ const mk=menuMsgKey;if(!mk)return;
+ const cur=(chatActions(chatId).reactions[mk]||{})[user.uid]||"" ;
+ closeMsgMenu();
+ sendMsgAction("reaction",mk,{emoji:cur===emoji?"":emoji});
+}
+function replyMsg(){
+ const m=chatMsgRegistry[menuMsgKey];if(!m)return;
+ pendingReply={tid:chatId,key:menuMsgKey,from:m.from,preview:msgPreview(m)};
+ closeMsgMenu();showReplyBar();
+ const t=$("chatText");if(t)t.focus();
+}
+function showReplyBar(){
+ const e=$("chatReply");if(!e)return;
+ e.innerHTML=pendingReply?`<div class="chat-replybar"><div class="rb-text"><b>Reply:</b> ${esc(pendingReply.preview)}</div><button aria-label="Cancel reply" onclick="cancelReply()">✕</button></div>`:"" ;
+}
+function cancelReply(){pendingReply=null;showReplyBar()}
+function pinMsg(){
+ const mk=menuMsgKey;if(!mk)return;
+ const isPinned=!!chatActions(chatId).pinned[mk];
+ closeMsgMenu();
+ sendMsgAction("pin",mk,{pinned:!isPinned});
+ toast(isPinned?"Message unpinned.":"Message pinned 📌");
+}
+function deleteMsgForYou(){
+ const mk=menuMsgKey;if(!mk)return;closeMsgMenu();
+ sendMsgAction("deleteForYou",mk);
+ toast("Deleted for you.");
+}
+function deleteMsgForAll(){
+ const mk=menuMsgKey;if(!mk)return;closeMsgMenu();
+ sendMsgAction("deleteAll",mk);
+ toast("Deleted for all.");
+}
+function saveMsg(){
+ const m=chatMsgRegistry[menuMsgKey];closeMsgMenu();if(!m)return;
+ if(isChatImage(m.image))return downloadItem({kind:"image",src:m.image,name:"photo",mime:"",size:0});
+ if(m.type==="video"||m.type==="file"||m.type==="voice"){
+  const src=chatVideoSrc(chatId,m);
+  if(!src)return toast("This is still loading. Please wait and try again.");
+  return downloadItem({kind:m.type,src:src,name:m.name||m.type,mime:m.mime||m.videoMime||"",size:m.size||0});
+ }
+ const text=m.text||"" ;
+ if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(text).then(()=>toast("Saved ✅")).catch(()=>toast("Saved ✅"));
+ else toast("Saved ✅");
 }
 function mediaFileName(item){
  let name=String(item.name||item.kind||"file").replace(/[\\/:*?"<>|]/g,"_").trim()||"file";
  if(/\.[A-Za-z0-9]{2,5}$/.test(name))return name;
  let mime=item.mime||"";
  const dm=String(item.src||"").match(/^data:([^;,]+)/);if(dm)mime=dm[1];
- const ext={"image/jpeg":"jpg","image/png":"png","image/webp":"webp","image/gif":"gif","video/mp4":"mp4","video/webm":"webm","video/quicktime":"mov","video/ogg":"ogv","application/pdf":"pdf"}[mime]||(item.kind==="image"?"jpg":item.kind==="video"?"mp4":"bin");
+ const ext={"image/jpeg":"jpg","image/png":"png","image/webp":"webp","image/gif":"gif","video/mp4":"mp4","video/webm":"webm","video/quicktime":"mov","video/ogg":"ogv","application/pdf":"pdf","audio/webm":"webm","audio/mp4":"m4a","audio/ogg":"ogg","audio/mpeg":"mp3"}[mime]||(item.kind==="image"?"jpg":item.kind==="video"?"mp4":item.kind==="voice"?"webm":"bin");
  return "skil-edits-"+name+"-"+Date.now()+"."+ext;
 }
-function downloadChatMedia(key){
- const item=chatMediaRegistry[key];if(!item||!item.src)return toast("This is still loading. Please wait and try again.");
+function downloadChatMedia(key){downloadItem(chatMediaRegistry[key])}
+function downloadItem(item){
+ if(!item||!item.src)return toast("This is still loading. Please wait and try again.");
  try{
   const parts=String(item.src).split(",");const mime=(parts[0].match(/:(.*?);/)||[])[1]||item.mime||"application/octet-stream";
   const bin=atob(parts.slice(1).join(","));const bytes=new Uint8Array(bin.length);
@@ -1124,9 +1299,9 @@ async function pickChatFile(inp){
 function sendMsg(){
  const t=$("chatText").value.trim();if(!t&&!pendingChatMedia)return;
  if(!pushMsg(chatId,t,pendingChatMedia))return toast("Only clients can start a conversation.");
- $("chatText").value="";clearChatPreview();paintChat();
+ $("chatText").value="";clearChatPreview();showReplyBar();paintChat();
 }
-function closeChat(){cancelRecord(true);pendingChatMedia=null;$("chatRoot").innerHTML="";chatId=null;if(!$("tab-messages").classList.contains("hidden"))renderMessages()}
+function closeChat(){cancelRecord(true);pendingChatMedia=null;pendingReply=null;closeMsgMenu();$("chatRoot").innerHTML="";chatId=null;if(!$("tab-messages").classList.contains("hidden"))renderMessages()}
 
 /* ===== Voice message recording ===== */
 let recState=null;
