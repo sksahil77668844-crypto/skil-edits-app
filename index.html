@@ -545,10 +545,11 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 <script>
 const firebaseConfig={apiKey:"AIzaSyCOgW5gos-JLX3MR5dL_FLBkg_iaQviMNI",authDomain:"skil-edits.firebaseapp.com",projectId:"skil-edits",storageBucket:"skil-edits.firebasestorage.app",messagingSenderId:"813113104620",appId:"1:813113104620:web:ab9c345e6bd200aa09adc9",measurementId:"G-WXTGF697LT"};
 const $=id=>document.getElementById(id);
-let fbAuth=null,fbDb=null,cloudReady=false,cloudUnsubs=[],chatUnsubs={},authResolved=false,authPersistenceReady=Promise.resolve();
+let fbAuth=null,fbDb=null,fbStorage=null,cloudReady=false,cloudUnsubs=[],chatUnsubs={},authResolved=false,authPersistenceReady=Promise.resolve();
 function hideSplash(){const e=$("splashPage");if(e)e.classList.add("hidden")}
 try{
  if(typeof firebase==="undefined"||!firebase.auth)throw new Error("firebase-load-failed");
@@ -557,6 +558,7 @@ try{
  /* Login yaad rakho: ek baar login ke baad link kholne par seedha andar */
  try{authPersistenceReady=fbAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(()=>{})}catch(e){}
  try{fbDb=firebase.firestore()}catch(e){fbDb=null}
+ try{fbStorage=firebase.storage()}catch(e){fbStorage=null}
 }catch(e){fbAuth=null}
 const SKILLS=["Color Grading","Sound Design","Subtitles & Captions","Transitions","VFX","Thumbnails","Storyboarding","Motion Tracking","Green Screen","Audio Mixing","Intro & Outro","Speed Ramping"];
 const SOFTWARE=["Premiere Pro","After Effects","DaVinci Resolve","CapCut","Blender","Final Cut Pro","Filmora","Photoshop","Audition","Cinema 4D"];
@@ -1840,11 +1842,12 @@ function canAccessThread(tid){
  if(user.role==="editor")return parts[1]===user.uid;
  return false;
 }
-/* Badi video/file par koi hard size limit nahi hai: file chhote hisso (chunks)
-   mein online jati hai. Ek hissa 450 KB raw = lagbhag 600 KB base64, taaki
-   Firestore ka ek document 1 MB limit ke andar rahe. Asli limit phone ki
-   memory, internet speed aur Firestore storage quota hai, isliye GB wali
-   video ke liye aage Firebase Storage lagega. */
+/* Badi video/file (1-4 GB raw footage) Firebase Storage se jayegi:
+   resumable upload, asli file bina quality kharab kiye, progress ke saath.
+   Storage abhi chalu na ho (Blaze billing / bucket / rules baaki ho) to
+   purana Firestore chunks wala rasta backup mein chalega, taaki video
+   rukey nahi. Chunks: ek hissa 450 KB raw = lagbhag 600 KB base64, taaki
+   Firestore ka ek document 1 MB limit ke andar rahe. */
 const CHAT_CHUNK_RAW=450000;
 function bytesToB64(bytes){let bin="";for(let i=0;i<bytes.length;i+=32768)bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+32768));return btoa(bin)}
 function b64ToBytes(b64){const bin=atob(b64);const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return bytes}
@@ -1856,6 +1859,29 @@ function safePersistChats(){try{let total=0;for(const tid in chats){for(const m 
 const chatVideoCache={};/* apni bheji video turant dikhane ke liye (cloud par nahi jata) */
 let lastChatMsgAt=0;
 let chatUploadQueue=Promise.resolve();/* multiple bade video ek-ek karke jayenge, saare ek saath nahi */
+function storageSafeName(n){return String(n||"file").replace(/[^A-Za-z0-9._-]+/g,"_").slice(-120)||"file"}
+/* Firebase Storage resumable upload: 1-4 GB video bhi ek asli file bankar
+   jayegi, beech mein net kate to wahi se aage badhegi (SDK sambhalta hai).
+   Path chats/{chatId}/{uid}/{msgId}-naam hai; Storage rules sirf usi chat
+   ke client/editor ko read/write dengi (storage.rules dekho). */
+function uploadToFirebaseStorage(tid,msg,file,label){
+ return new Promise((resolve,reject)=>{
+  if(!fbStorage||!user||!user.uid)return reject(new Error("storage-not-ready"));
+  const path="chats/"+tid+"/"+user.uid+"/"+msg.id+"-"+storageSafeName(file.name||msg.name);
+  const ref=fbStorage.ref(path);
+  const task=ref.put(file,{contentType:file.type||msg.mime||"application/octet-stream",
+   customMetadata:{chatId:tid,from:user.uid,msgId:msg.id}});
+  let lastPct=-1;
+  toast("Sending "+label+" ("+fmtFileSize(file.size)+")... Please keep the app open.");
+  task.on("state_changed",snap=>{
+   const pct=snap.totalBytes?Math.floor(snap.bytesTransferred/snap.totalBytes*100):0;
+   if(pct>=lastPct+5&&pct<100){lastPct=pct;toast("Sending "+label+"... "+pct+"% — please keep the app open.")}
+  },reject,async()=>{
+   try{const url=await ref.getDownloadURL();resolve({path:path,url:url})}
+   catch(e){reject(e)}
+  });
+ });
+}
 function pushMsg(tid,text,media,opts){
  opts=opts||{};
  if(!canAccessThread(tid))return false;
@@ -1908,10 +1934,22 @@ function pushMsg(tid,text,media,opts){
     ka wait khatm: order seedha Completed, history/Earnings judenge. */
  if(media&&(media.kind==="image"||media.kind==="file"))scanPaymentScreenshots(tid);
  const uploadJob=async()=>{
-  await cloudPushMsg(tid,msg);
   if(uploadFile){
-   const total=msg.chunks;let done=0,next=0,lastPct=-1;
    const label=media.kind==="video"?"video":"file";
+   /* Pehle Firebase Storage try karo (GB wali video ke liye yahi sahi hai).
+      Storage chalu na ho to purane chunks par gir jao, video rukegi nahi. */
+   try{
+    const up=await uploadToFirebaseStorage(tid,msg,uploadFile,label);
+    msg.storagePath=up.path;msg.downloadUrl=up.url;msg.chunks=0;msg.videoChunks=0;
+    await cloudPushMsg(tid,msg);
+    toast((media.kind==="video"?"Video":"File")+" sent ✅");
+    return;
+   }catch(e){
+    /* Billing/bucket/rules baaki ho to sach chhupao mat, backup chalao. */
+    toast("Large-file storage is not active yet. Sending the old way — please keep the app open.");
+   }
+   await cloudPushMsg(tid,msg);
+   const total=msg.chunks;let done=0,next=0,lastPct=-1;
    if(total>4)toast("Sending "+label+" ("+fmtFileSize(uploadFile.size)+")... Please keep the app open.");
    const worker=async()=>{while(next<total){const i=next++;
      const buf=await uploadFile.slice(i*CHAT_CHUNK_RAW,(i+1)*CHAT_CHUNK_RAW).arrayBuffer();
@@ -1920,7 +1958,9 @@ function pushMsg(tid,text,media,opts){
      if(total>4&&pct>=lastPct+10&&pct<100){lastPct=pct;toast("Sending "+label+"... "+pct+"% — please keep the app open.")}}};
    await Promise.all([worker(),worker(),worker(),worker()]);
    if(total>4)toast((media.kind==="video"?"Video":"File")+" sent ✅");
+   return;
   }
+  await cloudPushMsg(tid,msg);
   if(chunks)for(let i=0;i<chunks.length;i++)
    await cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:msg.at,type:"chunk",chunkOf:msg.id,index:i,data:chunks[i]});
  };
@@ -1933,6 +1973,7 @@ function pushMsg(tid,text,media,opts){
 function isChatImage(v){return typeof v==="string"&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v)}
 function chatVideoSrc(tid,m){
  if(m.data)return m.data;
+ if(m.downloadUrl)return m.downloadUrl;/* Firebase Storage wali asli file */
  if(chatVideoCache[m.id])return chatVideoCache[m.id];
  const parts=(chats[tid]||[]).filter(x=>(x.type==="chunk"||x.type==="videoChunk")&&x.chunkOf===m.id)
   .sort((a,b)=>a.index-b.index);
@@ -1944,6 +1985,7 @@ function chatVideoSrc(tid,m){
  chatVideoCache[m.id]=src;return src;
 }
 function chatMediaProgress(tid,m){
+ if(m&&inAppDownloading[m.id]&&inAppDownloading[m.id].pct!==undefined)return inAppDownloading[m.id].pct;
  const total=m.chunks||m.videoChunks;if(!total)return null;
  const have=(chats[tid]||[]).filter(x=>(x.type==="chunk"||x.type==="videoChunk")&&x.chunkOf===m.id).length;
  return Math.min(100,Math.floor(have/total*100));
@@ -2029,9 +2071,31 @@ function startInAppDownload(key){
     if(!m)break;
     const src=chatVideoSrc(tid,m);
     if(src){
-     /* App ke andar save karo, gallery mein nahi */
-     try{const blob=await (await fetch(src)).blob();if(!state.cancelled)await idbPut(id,blob)}catch(e){}
+     /* App ke andar save karo, gallery mein nahi. Storage wali badi file
+        hisso mein laakar percentage dikhao; phone ki jagah kam pad jaye
+        to bhi file Storage se seedha chalegi, atke gi nahi. */
+     try{
+      const resp=await fetch(src);
+      if(!resp.ok)throw new Error("download-failed");
+      let blob;
+      if(resp.body&&resp.body.getReader){
+       const total=+resp.headers.get("content-length")||m.size||0;
+       const reader=resp.body.getReader();const parts=[];let got=0,lastPct=-1;
+       while(true){const r=await reader.read();if(r.done)break;
+        if(state.cancelled){try{reader.cancel()}catch(e){}break}
+        parts.push(r.value);got+=r.value.length;
+        if(total){state.pct=Math.min(99,Math.floor(got/total*100));
+         if(state.pct>=lastPct+5){lastPct=state.pct;if(chatId===tid&&$("chatBody"))paintChat()}}}
+       if(state.cancelled)break;
+       blob=new Blob(parts,{type:m.mime||m.videoMime||"application/octet-stream"});
+      }else blob=await resp.blob();
+      if(!state.cancelled){await idbPut(id,blob);
+       if(!chatVideoCache[id])chatVideoCache[id]=URL.createObjectURL(blob)}
+     }catch(e){
+      if(m.downloadUrl&&!state.cancelled)chatVideoCache[id]=m.downloadUrl;
+     }
      if(state.cancelled)break;
+     state.pct=100;
      markDownloadedInApp(id);
      break;
     }
