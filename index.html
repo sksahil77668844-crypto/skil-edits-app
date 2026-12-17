@@ -197,6 +197,17 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 .msg-file{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-weight:600;min-width:min(260px,68vw)}
 .msg-file .fic{font-size:30px;flex:0 0 auto}.msg-file .fmain{flex:1;min-width:0}.msg-file .fname{display:block;word-break:break-all;line-height:1.3}.msg-file small{display:block;color:#d8d8d8;font-weight:500;margin-top:3px}
 .msg-file .fdl{flex:0 0 auto;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:999px;padding:8px 12px;font-size:13px;font-weight:800;cursor:pointer}
+/* WhatsApp jaisa in-app download: gol circle mein neeche arrow, dabane par
+   ghumta hua ring aur percentage. Pehla download sirf app ke andar hota hai,
+   gallery mein nahi. */
+.dl-circle{position:relative;flex:0 0 auto;width:52px;height:52px;border-radius:50%;border:0;background:rgba(0,0,0,.45);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.dl-circle svg{width:25px;height:25px}
+.dl-circle .dl-ring{position:absolute;inset:0;border-radius:50%;border:3px solid rgba(255,255,255,.28);border-top-color:#fff;animation:dlspin .8s linear infinite}
+.dl-circle .dl-pct{font-size:12px;font-weight:800;color:#fff}
+@keyframes dlspin{to{transform:rotate(360deg)}}
+.video-pending{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;min-width:min(260px,68vw);min-height:150px;background:rgba(0,0,0,.38);border-radius:14px;padding:18px 14px;cursor:pointer;color:#fff}
+.video-pending .vp-size{font-size:13px;font-weight:700;color:#e5e5e5}
+.video-pending .vp-name{font-size:13px;color:#d8d8d8;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .call-wrap{position:fixed;inset:0;background:#0a0a0a;z-index:140;display:flex;flex-direction:column;align-items:center;padding:34px 18px calc(30px + env(safe-area-inset-bottom))}
 .call-wrap h2{font-size:25px;margin-top:14px;text-align:center}
 .call-status{color:#a3a3a3;margin-top:7px;font-size:15px;text-align:center}
@@ -230,7 +241,8 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 .media-viewer .mv-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 16px 12px}
 .media-viewer .mv-name{color:#fff;font-weight:700;font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .media-viewer .mv-actions{display:flex;gap:10px;flex:0 0 auto}
-.media-viewer .mv-dl{background:#f43f4e;border:0;color:#fff;font-weight:800;font-size:15px;padding:11px 18px;border-radius:999px;cursor:pointer}
+.media-viewer .mv-dl{background:#1f1f1f;border:1px solid #2e2e2e;color:#fff;width:44px;height:44px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
+.media-viewer .mv-dl svg{width:23px;height:23px}
 .media-viewer .mv-close{background:#1f1f1f;border:1px solid #2e2e2e;color:#fff;width:44px;height:44px;border-radius:50%;font-size:19px;cursor:pointer}
 .media-viewer .mv-body{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:10px 16px calc(20px + env(safe-area-inset-bottom));min-height:0}
 .media-viewer .mv-body img{max-width:100%;max-height:78vh;border-radius:14px;background:#fff}
@@ -525,6 +537,7 @@ function downloadMyData(){
 }
 function clearMyLocalData(){
  Object.keys(localStorage).filter(k=>k.startsWith("skil5_")).forEach(k=>localStorage.removeItem(k));
+ try{indexedDB.deleteDatabase("skil-edits-media")}catch(e){}
 }
 async function deleteMyAccount(){
  if(!confirm("Delete your account permanently? Your profile and app data on this device will be removed. This cannot be undone."))return;
@@ -1038,6 +1051,76 @@ function chatMediaProgress(tid,m){
  const have=(chats[tid]||[]).filter(x=>(x.type==="chunk"||x.type==="videoChunk")&&x.chunkOf===m.id).length;
  return Math.min(100,Math.floor(have/total*100));
 }
+/* ===== WhatsApp jaisa in-app download (file/video) =====
+   Pehle file/video sirf app ke andar download hota hai: gol circle ghumta hai,
+   percentage dikhta hai, gallery mein kuch save nahi hota. Download complete
+   hone par file app ke andar (IndexedDB) save rehti hai; uspar click karne se
+   woh app ke andar hi khulti hai. Upar wale neeche-arrow button se hi woh
+   gallery/Downloads mein save hoti hai. */
+const DL_ARROW_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"/><path d="m6 10 6 6 6-6"/><path d="M4 21h16"/></svg>';
+let downloadedInApp=new Set(store.get("inAppDl",[]));
+const inAppDownloading={};/* msgId -> {cancelled} */
+const idbHydrating={};
+function markDownloadedInApp(id){
+ if(!id)return;downloadedInApp.add(id);
+ try{store.set("inAppDl",[...downloadedInApp].slice(-500))}catch(e){}
+}
+function mediaInAppReady(tid,m){
+ if(!m||!m.id)return true;
+ if(m.from===user.uid||m.from==="me")return true;/* apni bheji file pehle se phone par hai */
+ if(tid===DEMO_CHAT_ID)return true;
+ return downloadedInApp.has(m.id);
+}
+function idbOpen(){return new Promise((res,rej)=>{try{const r=indexedDB.open("skil-edits-media",1);
+ r.onupgradeneeded=()=>{try{r.result.createObjectStore("blobs")}catch(e){}};
+ r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}})}
+async function idbPut(id,blob){try{const db=await idbOpen();
+ await new Promise((res,rej)=>{const tx=db.transaction("blobs","readwrite");
+  tx.objectStore("blobs").put(blob,id);tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}catch(e){}}
+async function idbGet(id){try{const db=await idbOpen();
+ return await new Promise((res,rej)=>{const rq=db.transaction("blobs").objectStore("blobs").get(id);
+  rq.onsuccess=()=>res(rq.result||null);rq.onerror=()=>rej(rq.error)})}catch(e){return null}}
+/* Download ho chuki file app ke andar se wapas lao (page dobara khulne par bhi) */
+function hydrateInAppMedia(tid,m){
+ if(!m||!m.id||chatVideoCache[m.id]||idbHydrating[m.id])return;
+ idbHydrating[m.id]=true;
+ idbGet(m.id).then(blob=>{
+  if(blob&&!chatVideoCache[m.id]){chatVideoCache[m.id]=URL.createObjectURL(blob);
+   if(chatId===tid&&$("chatBody"))paintChat()}
+ }).catch(()=>{});
+}
+function dlCircleHTML(downloading,prog){
+ if(downloading)return`<span class="dl-circle" aria-label="Downloading"><span class="dl-ring"></span><span class="dl-pct">${prog!==null&&prog!==undefined?prog+"%":""}</span></span>`;
+ return`<span class="dl-circle" aria-label="Download in app">${DL_ARROW_SVG}</span>`;
+}
+function startInAppDownload(key){
+ const item=chatMediaRegistry[key];if(!item||!item.msgId)return;
+ const id=item.msgId,tid=item.tid;
+ if(inAppDownloading[id]){/* ghumte circle par dobara tap = cancel */
+  inAppDownloading[id].cancelled=true;delete inAppDownloading[id];
+  if(chatId===tid&&$("chatBody"))paintChat();return}
+ const state={cancelled:false};inAppDownloading[id]=state;
+ if(chatId===tid&&$("chatBody"))paintChat();
+ (async()=>{
+  try{
+   while(!state.cancelled){
+    const m=(chats[tid]||[]).find(x=>x.id===id&&!isHiddenMsg(x));
+    if(!m)break;
+    const src=chatVideoSrc(tid,m);
+    if(src){
+     /* App ke andar save karo, gallery mein nahi */
+     try{const blob=await (await fetch(src)).blob();if(!state.cancelled)await idbPut(id,blob)}catch(e){}
+     if(state.cancelled)break;
+     markDownloadedInApp(id);
+     break;
+    }
+    await new Promise(r=>setTimeout(r,600));
+   }
+  }catch(e){}
+  if(inAppDownloading[id]===state)delete inAppDownloading[id];
+  if(chatId===tid&&$("chatBody"))paintChat();
+ })();
+}
 function isHiddenMsg(m){return m.type==="chunk"||m.type==="videoChunk"||m.type==="callSignal"||m.type==="msgAction"}
 /* Long-press actions (reaction/pin/delete) naye hidden message bankar jate hain,
    isliye Firestore rules badle bina dono phone par sync ho jate hain. */
@@ -1202,24 +1285,40 @@ function paintChat(){
   const pinIc=acts.pinned[mk]?` <span class="msg-pin-ic">📌</span>`:"" ;
   const cls=`msg ${side}${reacts.length?" has-react":""}`;
   const attrs=`data-mk="${esc(mk)}" oncontextmenu="return longPressMsg(event,this)"`;
-  if(m.type==="video"){const src=chatVideoSrc(chatId,m);
-   if(src)chatMediaRegistry[key]={kind:"video",src:src,name:m.name||"video",mime:m.mime||m.videoMime||"video/mp4",size:m.size||m.videoSize||0};
+  if(m.type==="video"){
+   const ready=mediaInAppReady(chatId,m);
+   if(ready&&!chatVideoCache[m.id])hydrateInAppMedia(chatId,m);
+   const src=ready?(chatVideoCache[m.id]||chatVideoSrc(chatId,m)):"";
+   chatMediaRegistry[key]={kind:"video",src:src,name:m.name||"video",mime:m.mime||m.videoMime||"video/mp4",size:m.size||m.videoSize||0,msgId:m.id,tid:chatId};
    const prog=src?null:chatMediaProgress(chatId,m);
-   const body=src?`<div class="media-wrap" onclick="openChatMedia('${key}')"><video class="msg-video" src="${src}" playsinline preload="metadata" muted></video><span class="play-ic">▶</span></div>`:`<div class="video-wait">🎥 Video is loading...${prog!==null?" "+prog+"%":""}</div>`;
+   const downloading=!!inAppDownloading[m.id];
+   const sizeTxt=(m.size||m.videoSize)?fmtFileSize(m.size||m.videoSize):"";
+   const body=src?`<div class="media-wrap" onclick="openChatMedia('${key}')"><video class="msg-video" src="${src}" playsinline preload="metadata" muted></video><span class="play-ic">▶</span></div>`
+    :ready?`<div class="video-pending">${dlCircleHTML(true,prog)}<span class="vp-size">${esc(sizeTxt)}</span></div>`
+    :`<div class="video-pending" onclick="startInAppDownload('${key}')">${dlCircleHTML(downloading,downloading?prog:null)}<span class="vp-size">${esc(sizeTxt)}${downloading?" • "+(prog||0)+"%":""}</span></div>`;
    return`<div class="${cls} has-img" ${attrs}>${quote}${body}${m.text?`<div class="msg-cap">${esc(m.text)}${pinIc}</div>`:pinIc}${reactHTML}</div>`}
   if(m.type==="voice"){const src=chatVideoSrc(chatId,m);
    const body=src?`<div class="voice-player"><button class="vp-btn" aria-label="Play voice message" onclick="toggleVoice(this)">▶</button><div class="vp-track"><div class="vp-fill"></div></div><span class="vp-time">${fmtDur(m.duration||0)}</span><audio src="${src}" preload="metadata" style="display:none"></audio></div>`:`<div class="video-wait">🎙️ Voice message is loading...</div>`;
    return`<div class="${cls}" ${attrs}>${quote}${body}${m.text?`<div class="msg-cap">${esc(m.text)}${pinIc}</div>`:pinIc}${reactHTML}</div>`}
-  if(m.type==="file"){const src=chatVideoSrc(chatId,m);
-   if(src)chatMediaRegistry[key]={kind:"file",src:src,name:m.name||"file",mime:m.mime||"application/octet-stream",size:m.size||0};
-   /* Files se bheja video/photo bhi document bankar dikhega:
-      naam, size aur Download, normal photo/video ki tarah nahi. */
+  if(m.type==="file"){
+   const ready=mediaInAppReady(chatId,m);
+   if(ready&&!chatVideoCache[m.id])hydrateInAppMedia(chatId,m);
+   const src=ready?(chatVideoCache[m.id]||chatVideoSrc(chatId,m)):"";
+   chatMediaRegistry[key]={kind:"file",src:src,name:m.name||"file",mime:m.mime||"application/octet-stream",size:m.size||0,msgId:m.id,tid:chatId};
+   /* Files se bheja video/photo document bankar dikhega. Pehle gol circle
+      dabane par woh sirf app ke andar download hoga (ghumta ring + %),
+      gallery mein nahi. Complete hone par click karne se app ke andar
+      khulega; upar wale arrow se gallery mein save hoga. */
    const sizeTxt=m.size?fmtFileSize(m.size):"";
    const ext=(String(m.name||"").match(/\.([A-Za-z0-9]{2,5})$/)||[])[1];
    const meta=[sizeTxt,ext?ext.toUpperCase():""].filter(Boolean).join(" • ");
    const prog=src?null:chatMediaProgress(chatId,m);
-   const inner=`<span class="fic">📄</span><span class="fmain"><span class="fname">${esc(m.name||"File")}</span><small>${esc(meta)}${meta?" • ":""}${src?"Tap to open":"Loading..."+(prog!==null?" "+prog+"%":"")}</small></span>${src?`<button type="button" class="fdl" aria-label="Download file" onclick="event.stopPropagation();downloadChatMedia('${key}')">⬇ Download</button>`:""}`;
-   const body=src?`<div class="msg-file" onclick="openChatMedia('${key}')">${inner}</div>`:`<div class="msg-file">${inner}</div>`;
+   const downloading=!!inAppDownloading[m.id];
+   const status=src?"Tap to open":downloading?((prog||0)+"%"):"";
+   const inner=`<span class="fic">📄</span><span class="fmain"><span class="fname">${esc(m.name||"File")}</span><small>${esc(meta)}${meta&&status?" • ":""}${esc(status)}</small></span>${src?"":dlCircleHTML(downloading||ready,downloading||ready?prog:null)}`;
+   const body=src?`<div class="msg-file" onclick="openChatMedia('${key}')">${inner}</div>`
+    :ready?`<div class="msg-file">${inner}</div>`
+    :`<div class="msg-file" onclick="startInAppDownload('${key}')">${inner}</div>`;
    return`<div class="${cls}" ${attrs}>${quote}${body}${m.text?`<div class="msg-cap">${esc(m.text)}${pinIc}</div>`:pinIc}${reactHTML}</div>`}
   if(isChatImage(m.image)){chatMediaRegistry[key]={kind:"image",src:m.image,name:"photo",mime:"",size:0};
    return`<div class="${cls} has-img" ${attrs}>${quote}<img class="msg-img" src="${m.image}" alt="Photo" onclick="openChatMedia('${key}')">${m.text?`<div class="msg-cap">${esc(m.text)}${pinIc}</div>`:pinIc}${reactHTML}</div>`}
@@ -1381,6 +1480,11 @@ function saveMsg(){
  const mine=(m.from===user.uid||m.from==="me");
  if(!canSaveMsg(m,mine))return;
  if(isChatImage(m.image))return downloadItem({kind:"image",src:m.image,name:"photo",mime:"",size:0});
+ if((m.type==="video"||m.type==="file")&&!mediaInAppReady(chatId,m)){
+  const key=Object.keys(chatMediaRegistry).find(k=>chatMediaRegistry[k].msgId===m.id);
+  if(key)startInAppDownload(key);
+  return toast("Downloading in the app... Tap Save again after it finishes to save it to your gallery.");
+ }
  const src=chatVideoSrc(chatId,m);
  if(!src)return toast("This is still loading. Please wait and try again.");
  return downloadItem({kind:m.type,src:src,name:m.name||m.type,mime:m.mime||m.videoMime||"",size:m.size||0});
@@ -1408,19 +1512,27 @@ async function downloadItem(item){
   const a=document.createElement("a");a.href=url;a.download=mediaFileName(item);
   document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),4000);
-  toast("Downloading... It will save to your gallery / Downloads folder ✅");
+  toast("Saving to your gallery / Downloads folder ✅");
  }catch(e){toast("Download failed. Please try again.")}
 }
 function openChatMedia(key){
  const item=chatMediaRegistry[key];if(!item)return;
  const old=document.querySelector(".media-viewer");if(old)old.remove();
  const v=document.createElement("div");v.className="media-viewer";
+ const mime=String(item.mime||"");
+ const ext=String(item.name||"").toLowerCase();
+ const isVid=item.kind==="video"||/^video\//.test(mime)||/\.(mp4|webm|mov|m4v|ogv|3gp)$/.test(ext);
+ const isImg=item.kind==="image"||/^image\//.test(mime)||/\.(jpg|jpeg|png|webp|gif)$/.test(ext);
+ const isAud=/^audio\//.test(mime)||/\.(mp3|m4a|ogg|wav|webm)$/.test(ext)&&!isVid;
  const title=item.kind==="image"?"Photo":item.kind==="video"?"Video":(item.name||"File");
  const kb=item.size?fmtFileSize(item.size):"";
- const body=item.kind==="image"?`<img src="${item.src}" alt="Photo"><p>Tap Download above to save this photo to your gallery. To pay, scan this QR code with your payment app.</p>`
-  :item.kind==="video"?`<video src="${item.src}" controls playsinline autoplay></video><p>Tap Download above to save this video to your gallery.</p>`
-  :`<div class="mv-file"><span class="fic">📄</span><b>${esc(item.name||"File")}</b><small>${kb}</small></div><p>Tap Download above to save this file.</p>`;
- v.innerHTML=`<div class="mv-top"><div class="mv-name">${esc(title)}</div><div class="mv-actions"><button class="mv-dl" onclick="downloadChatMedia('${key}')">⬇ Download</button><button class="mv-close" aria-label="Close" onclick="this.closest('.media-viewer').remove()">✕</button></div></div><div class="mv-body">${body}</div>`;
+ /* File app ke andar hi khulegi: video chalega, photo dikhega.
+    Upar sirf neeche wala arrow hai, usi se gallery mein save hoga. */
+ const body=isImg?`<img src="${item.src}" alt="Photo"><p>Tap the arrow above to save it to your gallery.${item.kind==="image"?" To pay, scan this QR code with your payment app.":""}</p>`
+  :isVid?`<video src="${item.src}" controls playsinline autoplay></video><p>Tap the arrow above to save it to your gallery.</p>`
+  :isAud?`<div class="mv-file"><span class="fic">🎵</span><b>${esc(item.name||"Audio")}</b><small>${kb}</small></div><audio src="${item.src}" controls autoplay style="width:min(420px,90vw);margin-top:18px"></audio><p>Tap the arrow above to save it to your gallery.</p>`
+  :`<div class="mv-file"><span class="fic">📄</span><b>${esc(item.name||"File")}</b><small>${kb}</small></div><p>Tap the arrow above to save it to your gallery.</p>`;
+ v.innerHTML=`<div class="mv-top"><div class="mv-name">${esc(title)}</div><div class="mv-actions"><button class="mv-dl" aria-label="Save to gallery" title="Save to gallery" onclick="downloadChatMedia('${key}')">${DL_ARROW_SVG}</button><button class="mv-close" aria-label="Close" onclick="this.closest('.media-viewer').remove()">✕</button></div></div><div class="mv-body">${body}</div>`;
  v.querySelector(".mv-body").addEventListener("click",e=>{if(e.target===e.currentTarget)v.remove()});
  document.body.appendChild(v);
 }
