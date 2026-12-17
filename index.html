@@ -223,6 +223,34 @@ textarea{min-height:86px;resize:vertical}
 .chat-wrap.dev-golden-chat .attach-menu{background:linear-gradient(160deg,#332207,#1d1304);border:1px solid rgba(253,224,71,.55);color:#fff7dd;box-shadow:0 16px 44px rgba(0,0,0,.62),0 0 28px rgba(245,158,11,.18)}
 .chat-wrap.dev-golden-chat .attach-menu button{color:#fff7dd}
 .chat-wrap.dev-golden-chat .attach-menu button svg{color:#fde047}
+/* Sirf Sahil (App Developer) ke package ka golden theme.
+   Ye class sirf isAppDeveloper(ownerId) par lagti hai - dusre
+   editors ke package normal black hi rahenge, chahe woh naam ya
+   photo badal lein. Explore, View Profile aur apni Services -
+   teeno jagah Sahil ka package uske profile theme jaisa dikhega. */
+.pkg.dev-golden-pkg{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(420px 210px at 50% -60px,rgba(253,224,71,.46),transparent 68%),radial-gradient(300px 190px at 0% 108%,rgba(217,119,6,.26),transparent 72%),radial-gradient(270px 170px at 105% 94%,rgba(250,204,21,.20),transparent 70%),linear-gradient(155deg,#3a2705 0%,#201505 38%,#120c03 68%,#090601 100%);border:1.5px solid rgba(253,224,71,.92);box-shadow:0 0 0 1px rgba(255,244,191,.28),0 0 0 5px rgba(245,158,11,.08),0 14px 40px rgba(245,158,11,.28),0 4px 18px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,251,214,.65),inset 0 -24px 48px rgba(0,0,0,.38)}
+.pkg.dev-golden-pkg::before{content:"";position:absolute;inset:-45% -65%;z-index:0;pointer-events:none;background:linear-gradient(112deg,transparent 42%,rgba(255,248,196,.05) 47%,rgba(255,236,153,.20) 50%,rgba(255,248,196,.05) 53%,transparent 58%);transform:translateX(-58%) rotate(2deg);animation:devGoldenSheen 5.5s ease-in-out infinite}
+.pkg.dev-golden-pkg::after{content:"\265B";position:absolute;top:-18px;right:6px;z-index:0;pointer-events:none;font-size:88px;line-height:1;font-weight:900;color:rgba(253,224,71,.10);text-shadow:0 0 26px rgba(245,158,11,.18);transform:rotate(12deg)}
+.pkg.dev-golden-pkg>*{position:relative;z-index:1}
+.pkg.dev-golden-pkg h3{background:linear-gradient(92deg,#fff7cc 0%,#fde047 34%,#f59e0b 58%,#fff3b0 82%,#d97706 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 9px rgba(245,158,11,.25))}
+.pkg.dev-golden-pkg .price{color:#fde047;text-shadow:0 0 18px rgba(250,204,21,.35)}
+.pkg.dev-golden-pkg .price small{color:#fde68a}
+.pkg.dev-golden-pkg p{color:#fff3c4}
+.pkg.dev-golden-pkg .meta{color:#e7d7a8}
+.pkg.dev-golden-pkg .btn:not(.ghost):not(.danger){background:linear-gradient(135deg,#f59e0b,#facc15 55%,#d97706);color:#241600;box-shadow:0 8px 24px rgba(245,158,11,.34),inset 0 1px 0 rgba(255,255,255,.62)}
+.pkg.dev-golden-pkg .btn.ghost{background:rgba(41,27,4,.78);border:1px solid rgba(253,224,71,.55);color:#fde68a}
+.pkg.dev-golden-pkg .btn.danger{background:rgba(69,10,10,.72);border:1px solid rgba(244,63,78,.55);color:#fda4af}
+@media(prefers-reduced-motion:reduce){.pkg.dev-golden-pkg::before{animation:none}}
+/* Sahil ke New/Edit package form ka bhi wahi golden theme. */
+.dev-golden-pkg-form{position:relative;isolation:isolate;overflow:hidden;border-radius:20px;padding:18px 16px 16px;background:radial-gradient(420px 210px at 50% -60px,rgba(253,224,71,.42),transparent 68%),linear-gradient(155deg,#3a2705 0%,#201505 42%,#120c03 72%,#090601 100%);border:1.5px solid rgba(253,224,71,.85);box-shadow:0 14px 40px rgba(245,158,11,.24),inset 0 1px 0 rgba(255,251,214,.55)}
+.dev-golden-pkg-form::after{content:"\265B";position:absolute;top:-16px;right:6px;z-index:0;pointer-events:none;font-size:80px;line-height:1;font-weight:900;color:rgba(253,224,71,.09);transform:rotate(12deg)}
+.dev-golden-pkg-form>*{position:relative;z-index:1}
+.dev-golden-pkg-form h2{color:#fff7cc}
+.dev-golden-pkg-form label{color:#fde68a}
+.dev-golden-pkg-form input,.dev-golden-pkg-form select,.dev-golden-pkg-form textarea{background:rgba(0,0,0,.38);border:1px solid rgba(253,224,71,.48);color:#fff7dd}
+.dev-golden-pkg-form input:focus,.dev-golden-pkg-form select:focus,.dev-golden-pkg-form textarea:focus{border-color:#fde047;box-shadow:0 0 0 3px rgba(245,158,11,.18)}
+.dev-golden-pkg-form .btn:not(.ghost){background:linear-gradient(135deg,#f59e0b,#facc15 55%,#d97706);color:#241600;box-shadow:0 8px 24px rgba(245,158,11,.34),inset 0 1px 0 rgba(255,255,255,.62)}
+.dev-golden-pkg-form .btn.ghost{background:rgba(41,27,4,.78);border:1px solid rgba(253,224,71,.55);color:#fde68a}
 
 .client-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:18px 0 4px}
 .client-stat{background:#1a1a1a;border:1px solid #2b2b2b;border-radius:16px;padding:13px 6px 11px}
@@ -1943,7 +1971,7 @@ function editorCardHTML(e,opts){
  const pkgs=e.packages||[];
  /* Home par sirf editor ka account dikhega, package/price nahi.
     Package poori detail ke saath sirf Explore/Discover mein dikhega. */
- const pkgBlock=opts.home?"":(pkgs.length?`<div class="ed-pkgs">${pkgs.map((pk,i)=>pkgHTML(pk,canContact?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire this package — ₹${pk.price}</button>`:"")).join("")}</div>`:"");
+ const pkgBlock=opts.home?"":(pkgs.length?`<div class="ed-pkgs">${pkgs.map((pk,i)=>pkgHTML(pk,canContact?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire this package — ₹${pk.price}</button>`:"",e.id)).join("")}</div>`:"");
  return`<div class="ed-card${isAppDeveloper(e.id)?" dev-golden":""}">
  <div class="ed-top">${avatarHTML(e)}
  <div class="ed-info"><div class="ed-name">${esc(e.name)}</div>
@@ -2001,12 +2029,12 @@ function viewEditor(id){
  ${e.exp?`<p class="p-exp">💼 Experience: ${esc(e.exp)}</p>`:""}
  ${user&&user.role==="client"&&!own?`<button class="btn" onclick="closeSheet();openChat('${e.id}')">💬 Contact Editor</button>`:own?`<button class="btn" onclick="closeSheet();showTab('services')">Manage my packages</button>`:'<p class="sub" style="text-align:center;margin-top:14px">Only clients can start a conversation with an editor.</p>'}
  </div>
- ${pkgs.length?`<h2 style="margin:4px 0 14px">Packages</h2>${pkgs.map((pk,i)=>pkgHTML(pk,user&&user.role==="client"&&!own?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire · ₹${pk.price}</button>`:"")).join("")}`:""}
+ ${pkgs.length?`<h2 style="margin:4px 0 14px">Packages</h2>${pkgs.map((pk,i)=>pkgHTML(pk,user&&user.role==="client"&&!own?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire · ₹${pk.price}</button>`:"",e.id)).join("")}`:""}
  <h2 style="margin:26px 0 12px">Portfolio</h2>
  ${portfolioHTML(pf,own,e.id)}`,true);
 }
-function pkgHTML(p,actions){
- return`<div class="pkg"><h3>${esc(p.name)}</h3><div class="price"><small>PRICE</small>₹${p.price}</div>
+function pkgHTML(p,actions,ownerId){
+ return`<div class="pkg${isAppDeveloper(ownerId)?" dev-golden-pkg":""}"><h3>${esc(p.name)}</h3><div class="price"><small>PRICE</small>₹${p.price}</div>
  <p>${esc(p.included)}</p>
  <div class="meta">🕐 ${p.days}-day delivery<br>↻ ${p.revisions} revision</div>${actions||""}</div>`;
 }
@@ -2025,7 +2053,7 @@ function hirePkg(edId,i){
 function renderPackages(){
  $("pkgList").innerHTML=packages.length?packages.map((p,i)=>pkgHTML(p,`
  <div class="row2" style="margin-top:18px"><button class="btn ghost" onclick="openPackage(${i})">✎ Edit</button>
- <button class="btn danger" onclick="delPackage(${i})">🗑 Delete</button></div>`)).join("")
+ <button class="btn danger" onclick="delPackage(${i})">🗑 Delete</button></div>`,user?user.uid:"")).join("")
  :'<div class="empty"><div class="ic">▤</div><h3>No packages yet</h3><p>Create your first package, for example<br>Basic ₹199, Standard ₹499, Premium ₹999.</p></div>';
 }
 function delPackage(i){packages.splice(i,1);store.set("packages",packages);if(user)store.set("packages_"+user.uid,packages);renderPackages();syncOwnToCloud();toast("Package deleted.")}
@@ -2033,7 +2061,7 @@ function openPackage(i){
  editPkgIdx=(typeof i==="number")?i:-1;
  const p=editPkgIdx>=0?packages[editPkgIdx]:{name:"",price:"",included:"",days:3,revisions:1};
  const preset=["Basic Package","Standard Package","Premium Package","Custom name..."];
- openSheet(`<h2>${editPkgIdx>=0?"Edit package":"New package"}</h2>
+ openSheet(`${user&&isAppDeveloper(user.uid)?'<div class="dev-golden-pkg-form">':""}<h2>${editPkgIdx>=0?"Edit package":"New package"}</h2>
  <label>Package name</label>
  <select id="pkgPreset" onchange="if(this.value!=='Custom name...')document.getElementById('pkgName').value=this.value">
  ${preset.map(x=>`<option ${p.name===x?"selected":""}>${x}</option>`).join("")}</select>
@@ -2044,7 +2072,7 @@ function openPackage(i){
  <div class="grid2"><div><label>Delivery (days)</label><input id="pkgDays" type="number" min="1" value="${p.days}"></div>
  <div><label>Revisions</label><input id="pkgRev" type="number" min="0" value="${p.revisions}"></div></div>
  <button class="btn" onclick="savePackage()">${editPkgIdx>=0?"Save package":"Create package"}</button>
- <button class="btn ghost" onclick="closeSheet()">Cancel</button>`);
+ <button class="btn ghost" onclick="closeSheet()">Cancel</button>${user&&isAppDeveloper(user.uid)?"</div>":""}`);
 }
 function savePackage(){
  const name=$("pkgName").value.trim(),price=+$("pkgPrice").value,included=$("pkgInc").value.trim();
