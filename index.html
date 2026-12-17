@@ -1786,6 +1786,37 @@ function updateCallDPs(){
  const ld=$("localDP");if(ld)ld.style.display=localOff?"flex":"none";
  const rd=$("remoteDP");if(rd)rd.style.display=remoteCamIsOff()?"flex":"none";
 }
+/* Remote video element ko stream se pakka jodo aur chalao.
+   Voice call se camera on hone par kabhi-kabhi element purani
+   (audio-only) stream par atka rehta tha, isliye saamne wale ko
+   camera tabhi dikhta tha jab woh khud apna camera on/off kare. */
+function attachRemoteVideo(force){
+ if(!callState||!callState.remoteStream)return;
+ const rv=$("remoteVid");if(!rv)return;
+ if(force&&rv.srcObject===callState.remoteStream)rv.srcObject=null;
+ if(rv.srcObject!==callState.remoteStream)rv.srcObject=callState.remoteStream;
+ playRemote();applySpeaker();
+}
+/* Call ke liye tracks jodo. Voice call mein bhi video ki line
+   (transceiver) pehle se bana do, taaki beech mein camera on
+   karne par dobara offer/answer (renegotiation) na karna pade —
+   bas replaceTrack se camera usi line par lag jayega aur
+   saamne wale ko turant dikhega. */
+function addCallTracks(pc,stream){
+ stream.getTracks().forEach(t=>pc.addTrack(t,stream));
+ if(!stream.getVideoTracks().length){
+  try{pc.addTransceiver("video",{direction:"sendrecv"})}catch(e){}
+ }
+}
+function callVideoSender(){
+ if(!callState||!callState.pc)return null;
+ const pc=callState.pc;
+ if(pc.getTransceivers){
+  const tr=pc.getTransceivers().find(t=>(t.receiver&&t.receiver.track&&t.receiver.track.kind==="video")||(t.sender&&t.sender.track&&t.sender.track.kind==="video"));
+  if(tr)return tr.sender;
+ }
+ return pc.getSenders().find(sn=>sn.track&&sn.track.kind==="video")||null;
+}
 function sendSignal(tid,obj){
  if(!fbDb)return Promise.reject(new Error("offline"));
  return cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:Date.now(),type:"callSignal",...obj},true);
@@ -1863,17 +1894,22 @@ function toggleCallMute(){
  toast(tr.enabled?"Microphone on":"Microphone muted");
 }
 async function toggleCallCam(){
- if(!callState||!callState.localStream)return;
+ if(!callState||!callState.localStream||callState.togglingCam)return;
  const tr=callState.localStream.getVideoTracks()[0];
  if(tr){tr.enabled=!tr.enabled;refreshCallBtns();toast(tr.enabled?"Camera on":"Camera off");
   if(callState.tid!==DEMO_CHAT_ID)sendSignal(callState.tid,{callId:callState.callId,signalKind:"camera",camOn:tr.enabled}).catch(()=>{});
   return}
- /* Voice call par camera on: camera jodo aur dusri taraf ko naya offer bhejo */
+ /* Voice call par camera on: video line call shuru hote hi ban chuki hai,
+    isliye replaceTrack se camera lagao — dobara offer/answer nahi lagega
+    aur saamne wale ko camera turant dikhega, use apna camera
+    on/off karne ki zaroorat nahi padegi. */
+ callState.togglingCam=true;
  let cam;
- try{cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:callState.facingMode||"user"}})}
- catch(e){return toast("Camera permission is needed. Please allow it and try again.")}
+ try{cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:callState.facingMode||"user",width:{ideal:1280},height:{ideal:720}}})}
+ catch(e){callState.togglingCam=false;return toast("Camera permission is needed. Please allow it and try again.")}
  if(!callState){cam.getTracks().forEach(t=>t.stop());return}
  const track=cam.getVideoTracks()[0];
+ track.enabled=true;
  callState.localStream.addTrack(track);
  callState.video=true;callState.speakerOn=true;
  const st=$("callStatus")?$("callStatus").textContent:"";
@@ -1881,12 +1917,24 @@ async function toggleCallCam(){
  toast("Camera on");
  if(callState.pc&&callState.tid!==DEMO_CHAT_ID){
   try{
-   callState.pc.addTrack(track,callState.localStream);
-   const offer=await callState.pc.createOffer();
-   await callState.pc.setLocalDescription(offer);
-   await sendSignal(callState.tid,{callId:callState.callId,signalKind:"offer",video:true,renegotiate:true,sdp:{type:offer.type,sdp:offer.sdp}});
+   const sender=callVideoSender();
+   if(sender&&sender.replaceTrack){
+    await sender.replaceTrack(track);
+    /* Saamne wale ko turant batao ki camera on hai, taaki woh
+       video screen kholkar DP hata de. */
+    await sendSignal(callState.tid,{callId:callState.callId,signalKind:"camera",camOn:true});
+   }else{
+    /* Purani call jisme video line pehle se nahi bani thi:
+       purana tareeka — naya track jodkar dobara offer bhejo. */
+    callState.pc.addTrack(track,callState.localStream);
+    const offer=await callState.pc.createOffer();
+    await callState.pc.setLocalDescription(offer);
+    await sendSignal(callState.tid,{callId:callState.callId,signalKind:"offer",video:true,renegotiate:true,sdp:{type:offer.type,sdp:offer.sdp}});
+    await sendSignal(callState.tid,{callId:callState.callId,signalKind:"camera",camOn:true});
+   }
   }catch(e){toast("Camera could not be shared. Please try again.")}
  }
+ if(callState)callState.togglingCam=false;
 }
 /* Front/back camera badlo: naya track lekar purane ki jagah lagao,
    dusri taraf ko bhi wahi naya camera jayega (replaceTrack). */
@@ -1908,7 +1956,7 @@ async function switchCallCamera(){
  track.enabled=old.enabled;
  try{
   if(callState.pc){
-   const sender=callState.pc.getSenders().find(sn=>sn.track&&sn.track.kind==="video");
+   const sender=callVideoSender();
    if(sender)await sender.replaceTrack(track);
   }
  }catch(e){track.stop();callState.switchingCam=false;return toast("Camera could not be switched. Please try again.")}
@@ -1980,16 +2028,27 @@ function newPeerConnection(){
   if(e.track&&e.track.kind==="video"){
    callState.remoteCamOff=!!e.track.muted;
    e.track.onmute=()=>{if(callState){callState.remoteCamOff=true;updateCallDPs()}};
-   e.track.onunmute=()=>{if(callState){callState.remoteCamOff=false;updateCallDPs()}};
+   e.track.onunmute=()=>{
+    if(!callState)return;
+    callState.remoteCamOff=false;
+    /* Frames aana shuru hue: agar abhi voice wali screen hai to
+       video screen kholo, warna element ko stream se phir jodo
+       taaki camera turant dikhe. */
+    if(!callState.video){callState.video=true;callState.speakerOn=true;
+     const st=$("callStatus")?$("callStatus").textContent:"";
+     showCallUI(callOtherName(callState.tid),st,false)}
+    attachRemoteVideo(true);updateCallDPs();
+   };
    e.track.onended=()=>{if(callState){callState.remoteCamOff=true;updateCallDPs()}};
   }
-  if(e.track&&e.track.kind==="video"&&!callState.video){
+  if(e.track&&e.track.kind==="video"&&!callState.video&&!e.track.muted){
    callState.video=true;
    const st=$("callStatus")?$("callStatus").textContent:"";
    showCallUI(callOtherName(callState.tid),st,false);
+   attachRemoteVideo(true);updateCallDPs();
    return;
   }
-  const rv=$("remoteVid");if(rv){rv.srcObject=callState.remoteStream;playRemote();applySpeaker()}
+  attachRemoteVideo(false);
   updateCallDPs();
  };
  pc.onicecandidate=e=>{
@@ -2043,7 +2102,7 @@ async function startCall(video){
  }
  callState={tid:tid,callId:callId,video:!!video,pc:newPeerConnection(),localStream:stream,remoteStream:null,caller:true,speakerOn:!!video,pendingCandidates:earlyCandidates[callId]||[]};
  delete earlyCandidates[callId];
- stream.getTracks().forEach(t=>callState.pc.addTrack(t,stream));
+ addCallTracks(callState.pc,stream);
  showCallUI(callOtherName(tid),video?"Calling (video)...":"Calling...",false);
  callState.timeout=setTimeout(()=>{if(callState&&!callState.connectedAt){toast("No answer. Please try again later.");endCall(true)}},45000);
  try{
@@ -2070,7 +2129,7 @@ async function acceptCall(){
  }
  callState.localStream=stream;
  callState.pc=newPeerConnection();
- stream.getTracks().forEach(t=>callState.pc.addTrack(t,stream));
+ addCallTracks(callState.pc,stream);
  showCallUI(callOtherName(callState.tid),"Connecting...",false);
  try{
   await callState.pc.setRemoteDescription(new RTCSessionDescription(offer));
@@ -2094,7 +2153,7 @@ function handleCallSignal(tid,m){
   /* Chalti call mein dusri taraf ne camera on / ICE restart kiya */
   if(callState&&callState.pc&&callState.tid===tid&&callState.callId===m.callId){
    if(callState.pc.signalingState!=="stable")return;
-   if(m.video&&!callState.video){callState.video=true;callState.speakerOn=true;
+   if(m.video&&!callState.video){callState.video=true;callState.speakerOn=true;callState.remoteCamOff=false;
     const st=$("callStatus")?$("callStatus").textContent:"";showCallUI(callOtherName(tid),st,false)}
    callState.pc.setRemoteDescription(new RTCSessionDescription(m.sdp)).then(async()=>{
     for(const c of callState.pendingCandidates||[]){try{await callState.pc.addIceCandidate(new RTCIceCandidate(c))}catch(e){}}
@@ -2102,6 +2161,9 @@ function handleCallSignal(tid,m){
     const answer=await callState.pc.createAnswer();
     await callState.pc.setLocalDescription(answer);
     await sendSignal(tid,{callId:m.callId,signalKind:"answer",sdp:{type:answer.type,sdp:answer.sdp}});
+    /* Jawab ke baad remote video ko phir se jodo, taaki camera
+       bina apna camera on/off kiye turant dikhe. */
+    if(callState){attachRemoteVideo(true);updateCallDPs()}
    }).catch(()=>{});
    return;
   }
@@ -2127,7 +2189,19 @@ function handleCallSignal(tid,m){
   return;
  }
  if(!callState||m.callId!==callState.callId)return;
- if(m.signalKind==="camera"){callState.remoteCamOff=!m.camOn;updateCallDPs()}
+ if(m.signalKind==="camera"){
+  callState.remoteCamOff=!m.camOn;
+  if(m.camOn){
+   /* Saamne wale ne camera on kiya: voice screen par ho to video
+      screen kholo aur remote video turant jodo — apna camera
+      on/off karne ki zaroorat nahi. */
+   if(!callState.video){callState.video=true;callState.speakerOn=true;
+    const st=$("callStatus")?$("callStatus").textContent:"";
+    showCallUI(callOtherName(tid),st,false)}
+   attachRemoteVideo(true);
+  }
+  updateCallDPs();
+ }
  if(m.signalKind==="answer"&&callState.pc){
   if(callState.pc.signalingState==="stable")return;/* duplicate answer */
   if(m.fromPhoto){callState.remotePhoto=m.fromPhoto;const rd=$("remoteDP");if(rd)rd.innerHTML=callDPHTML(m.fromPhoto,callOtherName(tid))+"<span>"+esc(callOtherName(tid))+"</span>"}
