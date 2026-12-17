@@ -71,11 +71,6 @@ textarea{min-height:86px;resize:vertical}
 .heart{margin-left:auto;width:42px;height:42px;border-radius:12px;border:1px solid #333;background:#1c1c1c;color:#fff;font-size:19px;cursor:pointer;flex:0 0 auto}
 .heart.on{color:#f43f4e;border-color:#f43f4e}
 .ed-info{flex:1;min-width:0}
-.dev-circle{margin-left:auto;width:78px;height:78px;border-radius:50%;flex:0 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#241a00;background:radial-gradient(circle at 35% 28%,#fff7cc 0%,#fde047 34%,#f59e0b 68%,#b45309 100%);border:3px solid #fde68a;box-shadow:0 0 0 3px #92400e,0 0 18px rgba(245,158,11,.55),inset 0 0 0 2px rgba(146,64,14,.65),inset 0 -8px 14px rgba(146,64,14,.35);padding:6px 4px}
-.dev-circle .dc-star{font-size:17px;line-height:1;color:#92400e;text-shadow:0 1px 0 #fff7cc}
-.dev-circle .dc-app{font-size:11px;font-weight:1000;letter-spacing:1.6px;line-height:1.15;margin-top:2px}
-.dev-circle .dc-dev{font-size:8.5px;font-weight:1000;letter-spacing:.7px;line-height:1.15}
-.dev-circle.center{margin:14px auto 2px}
 .ed-about{color:#c9c9c9;margin:12px 0;line-height:1.45;font-size:14px}
 .ed-price-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:13px}
 .ed-price{color:#a3a3a3}.ed-price b{color:#fff;font-size:24px}
@@ -123,9 +118,8 @@ textarea{min-height:86px;resize:vertical}
 .p-name{font-size:23px;font-weight:900;letter-spacing:.5px}
 .p-user{color:#fb7185;font-size:14px;font-weight:700;margin-top:4px}
 .p-pill{display:inline-block;margin-top:11px;padding:7px 16px;font-size:12px;border:1px solid #7f1d2d;border-radius:999px;color:#fb7185;font-weight:800;letter-spacing:1px;background:#241016}
-.dev-badge{display:inline-flex;align-items:center;gap:4px;margin-top:6px;padding:4px 10px;border-radius:999px;background:linear-gradient(135deg,#f59e0b,#facc15);color:#1a1200;font-size:11px;font-weight:900;letter-spacing:.4px;border:1px solid #fde68a;white-space:nowrap;vertical-align:middle}
-.dev-badge.big{margin-top:11px;padding:7px 16px;font-size:12px;letter-spacing:1px;text-transform:uppercase}
-.dev-badge.small{margin-top:0;margin-left:6px;padding:2px 8px;font-size:10px}
+.dev-badge{display:inline-flex;align-items:center;gap:5px;margin:5px 0;padding:3px 9px;border-radius:999px;background:linear-gradient(135deg,#b45309,#f59e0b 55%,#facc15);color:#1a1200;font-size:10.5px;font-weight:900;letter-spacing:.3px;border:1px solid #fde68a;box-shadow:0 1px 6px rgba(245,158,11,.35);white-space:nowrap;vertical-align:middle}
+.dev-badge.small{margin:0 0 0 6px;padding:2px 8px;font-size:10px}
 .p-bio{color:#bdbdbd;line-height:1.5;margin:13px auto 2px;font-size:13.5px;max-width:300px}
 .skill-chips{display:flex;flex-wrap:wrap;gap:7px;justify-content:center;margin:13px 0 4px}.skill-chips .chip{padding:7px 13px;font-size:12.5px}
 .skill-chips .chip{cursor:default}
@@ -578,8 +572,7 @@ const CATS=["All categories","YouTube Video Editing","Instagram Reels","Wedding 
    sakta, aur Edit profile mein iska koi option bhi nahi hai. */
 const APP_DEVELOPER_UID_PREFIX="WZNXXk";
 function isAppDeveloper(id){return typeof id==="string"&&id.startsWith(APP_DEVELOPER_UID_PREFIX)}
-function devBadgeHTML(id,cls){return isAppDeveloper(id)?`<span class="dev-badge${cls?" "+cls:""}">⭐ App Developer</span>`:""}
-function devCircleHTML(id,center){return isAppDeveloper(id)?`<div class="dev-circle${center?" center":""}" title="App Developer" aria-label="App Developer"><span class="dc-star">★</span><span class="dc-app">APP</span><span class="dc-dev">DEVELOPER</span></div>`:""}
+function devBadgeHTML(id,cls){return isAppDeveloper(id)?`<span class="dev-badge${cls?" "+cls:""}">&lt;/&gt; App Developer</span>`:""}
 let role="",cat="All categories",availOnly=false,editPkgIdx=-1;
 const store={
  get(k,d){try{const v=localStorage.getItem("skil5_"+k);return v?JSON.parse(v):d}catch(e){return d}},
@@ -1727,9 +1720,10 @@ function editorCardHTML(e,opts){
  <div class="ed-top">${avatarHTML(e)}
  <div class="ed-info"><div class="ed-name">${esc(e.name)}</div>
  ${cleanUsername(e.username)?`<div class="ed-cat">@${esc(cleanUsername(e.username))}</div>`:""}
+ ${devBadgeHTML(e.id)?`<div>${devBadgeHTML(e.id)}</div>`:""}
  <div class="ed-cat">Video Editor</div>
  ${e.rating?`<div class="ed-rate">★ ${e.rating} <span>(${e.reviews})</span></div>`:""}</div>
- ${devCircleHTML(e.id)||(own?"":`<button class="heart ${fav?"on":""}" onclick="toggleFav('${e.id}')">${fav?"♥":"♡"}</button>`)}</div>
+ ${own?"":`<button class="heart ${fav?"on":""}" onclick="toggleFav('${e.id}')">${fav?"♥":"♡"}</button>`}</div>
  ${e.about?`<p class="ed-about">${esc(e.about)}</p>`:""}
  <div class="ed-price-row"><div></div>
  <span class="avail ${online?"":"off"}">● ${online?"Online":"Offline"}</span></div>
@@ -1760,8 +1754,8 @@ function viewEditor(id){
  openSheet(`<div class="sheet-head"><h2>Profile</h2><button class="sheet-x" aria-label="Close profile" onclick="closeSheet()">✕</button></div><div style="text-align:center;margin-top:18px">${e.photo?`<img class="p-photo" src="${e.photo}">`:`<div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">${esc((e.name||"E")[0])}</div>`}
  <div class="p-name" style="margin-top:16px">${esc(e.name)}</div>
  ${cleanUsername(e.username)?`<div class="p-user">@${esc(cleanUsername(e.username))}</div>`:""}
+ ${devBadgeHTML(e.id)?`<div>${devBadgeHTML(e.id)}</div>`:""}
  <div><span class="p-pill">VIDEO EDITOR</span></div>
- ${devCircleHTML(e.id,true)}
  ${e.cat?`<div class="p-user">${esc(e.cat)}</div>`:""}
  ${e.rating?`<div class="ed-rate" style="margin-top:8px">★ ${e.rating} <span>(${e.reviews} reviews)</span></div>`:""}
  <p class="p-bio">${esc(e.about||"No bio yet")}</p>
@@ -2474,8 +2468,8 @@ function openChatProfile(){
  openSheet(`<div class="sheet-head"><h2>Profile</h2><button class="sheet-x" aria-label="Close profile" onclick="closeSheet()">✕</button></div><div style="text-align:center;margin-top:18px">${m.editorPhoto?`<img class="p-photo" src="${m.editorPhoto}">`:`<div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">${esc(String(name).trim()[0]||"E")}</div>`}
   <div class="p-name" style="margin-top:16px">${esc(name)}</div>
  ${cleanUsername(m.editorUsername)?`<div class="p-user">@${esc(cleanUsername(m.editorUsername))}</div>`:""}
+ ${devBadgeHTML(m.editorId)?`<div>${devBadgeHTML(m.editorId)}</div>`:""}
  <div><span class="p-pill">VIDEO EDITOR</span></div>
- ${devCircleHTML(m.editorId,true)}
  ${presenceLine}
  <p class="p-bio">No bio yet</p></div>
  <button class="btn ghost" onclick="closeSheet()">Close</button>`,true);
@@ -3764,8 +3758,8 @@ function renderProfile(){
  <input type="file" id="dpInput" accept="image/*" style="display:none" onchange="changeDP(this)">
  <div class="p-name">${esc(profile.fullName||user.name)}</div>
  ${profile.username?`<div class="p-user">${esc(profile.username)}</div>`:""}
+ ${user.role==="editor"&&devBadgeHTML(user.uid)?`<div>${devBadgeHTML(user.uid)}</div>`:""}
  <div><span class="p-pill">${user.role==="editor"?"VIDEO EDITOR":"CLIENT"}</span></div>
- ${user.role==="editor"?devCircleHTML(user.uid,true):""}
  ${profile.bio?`<p class="p-bio">${esc(profile.bio)}</p>`:'<p class="p-bio" style="color:#8a8a8a">No bio yet</p>'}
  ${user.role==="editor"?`<div class="skill-chips">${profile.skills.map(s=>`<span class="chip">${esc(s)}</span>`).join("")}
  ${profile.software.map(s=>`<span class="chip red">${esc(s)}</span>`).join("")}</div>
