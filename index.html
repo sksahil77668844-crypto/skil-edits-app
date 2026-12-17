@@ -146,7 +146,19 @@ nav button.on{color:#f43f4e}
 .chat-rec .rec-cancel{background:#262626;color:#fff}.chat-rec .rec-send{background:#f43f4e;color:#fff;margin-left:auto}
 .msg{position:relative;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .msg.has-react{margin-bottom:20px}
-.msg-react{position:absolute;right:8px;bottom:-13px;background:#262626;border:1px solid #3a3a3a;border-radius:999px;padding:1px 7px;font-size:14px;line-height:1.5;box-shadow:0 3px 10px rgba(0,0,0,.45)}
+.msg-react{position:absolute;right:8px;bottom:-13px;background:#262626;color:#fff;border:1px solid #3a3a3a;border-radius:999px;padding:1px 7px;font-size:14px;line-height:1.5;box-shadow:0 3px 10px rgba(0,0,0,.45);cursor:pointer;font-family:inherit}
+.react-pop-bg{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:160;display:flex;align-items:flex-end;justify-content:center}
+.react-pop{background:#fff;color:#111;width:min(560px,100vw);max-height:72vh;overflow-y:auto;border-radius:24px 24px 0 0;padding:10px 22px calc(20px + env(safe-area-inset-bottom));box-shadow:0 -14px 44px rgba(0,0,0,.55)}
+.react-pop-handle{width:44px;height:5px;border-radius:99px;background:#d4d4d4;margin:2px auto 14px}
+.react-pop h3{font-size:18px;margin:0 0 8px}
+.react-pop-row{display:flex;align-items:center;gap:14px;padding:13px 0;border-bottom:1px solid #eee}
+.react-pop-row:last-of-type{border-bottom:0}
+.react-pop-id{flex:1;min-width:0}
+.react-pop-id b{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.react-pop-id span{display:block;color:#737373;font-size:12.5px;margin-top:2px;word-break:break-all}
+.react-pop-emoji{font-size:30px;line-height:1;flex:0 0 auto}
+button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
+.react-pop-hint{color:#737373;font-size:13px;text-align:center;margin-top:10px}
 .msg-quote{background:rgba(0,0,0,.28);border-left:3px solid rgba(255,255,255,.75);border-radius:8px;padding:6px 9px;margin-bottom:7px;font-size:12.5px;opacity:.95;word-break:break-word}
 .msg-quote b{display:block;font-size:11px;letter-spacing:.4px;opacity:.85;margin-bottom:1px}
 .msg-pin-ic{font-size:11px;opacity:.9}
@@ -1083,7 +1095,7 @@ function paintChat(){
   const side=(m.from===user.uid||m.from==="me")?"me":"them";
   const key="m"+idx;const mk=msgKey(m);chatMsgRegistry[mk]=m;
   const reacts=Object.values(acts.reactions[mk]||{}).filter(Boolean);
-  const reactHTML=reacts.length?`<span class="msg-react">${reacts.join("")}</span>`:"" ;
+  const reactHTML=reacts.length?`<button type="button" class="msg-react" data-mk="${esc(mk)}" aria-label="Reactions" onclick="openReactionPopup(event,this)">${esc(reacts.join(""))}</button>`:"" ;
   const quote=m.replyTo?`<div class="msg-quote"><b>Reply</b>${esc(m.replyTo.preview||"")}</div>`:"" ;
   const pinIc=acts.pinned[mk]?` <span class="msg-pin-ic">📌</span>`:"" ;
   const cls=`msg ${side}${reacts.length?" has-react":""}`;
@@ -1125,6 +1137,7 @@ let lpTimer=null,lpFired=false;
 function bindLongPress(){
  document.querySelectorAll("#chatBody .msg").forEach(el=>{
   el.addEventListener("pointerdown",e=>{
+   if(e.target.closest(".msg-react"))return;
    lpFired=false;clearTimeout(lpTimer);
    lpTimer=setTimeout(()=>{lpFired=true;openMsgMenu(el.dataset.mk)},450);
   });
@@ -1163,6 +1176,45 @@ function reactMsg(emoji){
  const cur=(chatActions(chatId).reactions[mk]||{})[user.uid]||"" ;
  closeMsgMenu();
  sendMsgAction("reaction",mk,{emoji:cur===emoji?"":emoji});
+}
+/* Message par diye emoji par click: neeche popup, ID ke saamne emoji.
+   Apne emoji par click karte hi popup aur apna emoji dono hat jate hain. */
+let reactionPopupKey=null;
+function reactionIdentity(uid){
+ const m=chatMeta[chatId]||{};
+ if(user&&uid===user.uid)return{name:(profile&&profile.fullName)||user.name||"You",username:cleanUsername(profile&&profile.username),id:uid};
+ if(uid===DEMO_UID)return{name:"Demo Account",username:"demo",id:uid};
+ if(uid===m.clientId)return{name:m.clientName||"Client",username:cleanUsername(m.clientUsername),id:uid};
+ if(uid===m.editorId){const e=findEditor(uid);return{name:(e&&e.name)||m.editorName||"Video Editor",username:cleanUsername((e&&e.username)||m.editorUsername),id:uid}}
+ return{name:"User",username:"",id:uid};
+}
+function closeReactionPopup(){const o=document.querySelector(".react-pop-bg");if(o)o.remove();reactionPopupKey=null}
+function openReactionPopup(e,el){
+ if(e){e.preventDefault();e.stopPropagation()}
+ const mk=el&&el.dataset?el.dataset.mk:"";if(!mk)return;
+ const entries=Object.entries(chatActions(chatId).reactions[mk]||{}).filter(([,emoji])=>emoji);
+ if(!entries.length)return;
+ entries.sort(([a],[b])=>(a===(user&&user.uid)?-1:b===(user&&user.uid)?1:0));
+ closeReactionPopup();closeMsgMenu();reactionPopupKey=mk;
+ const o=document.createElement("div");o.className="react-pop-bg";
+ o.innerHTML=`<div class="react-pop" role="dialog" aria-label="Reactions">
+  <div class="react-pop-handle"></div><h3>Reactions</h3>
+  ${entries.map(([uid,emoji])=>{
+   const who=reactionIdentity(uid),own=!!(user&&uid===user.uid);
+   const primary=who.username?"@"+who.username:who.name;
+   const idLine=(who.username?who.name+" • ":"")+"ID: "+who.id;
+   return`<div class="react-pop-row"><div class="react-pop-id"><b>${esc(primary)}</b><span>${esc(idLine)}</span></div>${own?`<button type="button" class="react-pop-emoji" aria-label="Remove your reaction" onclick="removeOwnReaction()">${esc(emoji)}</button>`:`<span class="react-pop-emoji">${esc(emoji)}</span>`}</div>`;
+  }).join("")}
+  ${entries.some(([uid])=>user&&uid===user.uid)?`<div class="react-pop-hint">Tap your emoji to remove it.</div>`:""}
+ </div>`;
+ o.addEventListener("click",ev=>{if(ev.target===o)closeReactionPopup()});
+ document.body.appendChild(o);
+}
+function removeOwnReaction(){
+ const mk=reactionPopupKey;if(!mk||!user)return;
+ const cur=(chatActions(chatId).reactions[mk]||{})[user.uid]||"";
+ closeReactionPopup();
+ if(cur)sendMsgAction("reaction",mk,{emoji:""});
 }
 function replyMsg(){
  const m=chatMsgRegistry[menuMsgKey];if(!m)return;
