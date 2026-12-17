@@ -4845,8 +4845,8 @@ function compressPortfolioOnce(f,target){
   const url=URL.createObjectURL(f);
   const v=document.createElement("video");
   v.src=url;v.playsInline=true;v.preload="auto";v.volume=0;
-  let done=false,lastPct=-1;
-  const finish=b=>{if(done)return;done=true;try{v.pause()}catch(e){}URL.revokeObjectURL(url);resolve(b)};
+  let done=false,lastPct=-1,ac=null,audioSrc=null;
+  const finish=b=>{if(done)return;done=true;try{v.pause()}catch(e){}try{if(ac)ac.close()}catch(e){}URL.revokeObjectURL(url);resolve(b)};
   v.onerror=()=>finish(null);
   v.onloadedmetadata=async()=>{
    try{
@@ -4859,11 +4859,23 @@ function compressPortfolioOnce(f,target){
     const stream=c.captureStream(24);
     try{
      const AC=window.AudioContext||window.webkitAudioContext;
-     if(AC){const ac=new AC();const sn=ac.createMediaElementSource(v);const dest=ac.createMediaStreamDestination();const g=ac.createGain();g.gain.value=0;sn.connect(dest);sn.connect(g);g.connect(ac.destination);dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));await ac.resume()}
+     /* Awaaz alag se decode karke recorder mein bhejo. Pehle video ka
+        volume 0 tha aur awaaz usi band volume wale video se li ja rahi
+        thi, isiliye save hui portfolio video dono taraf bina awaaz
+        chalti thi. Decode wale raste mein video khaamosh chal sakta hai
+        (autoplay bhi nahi rukega, phone par awaaz bhi nahi bajegi) aur
+        asal awaaz recorder mein jayegi. Decode na ho to video ko
+        volume 1 par seedha recorder se jodo - speaker se kabhi nahi. */
+     if(AC){ac=new AC();const dest=ac.createMediaStreamDestination();
+      let decoded=null;
+      if(f.size<=60000000&&dur<=240){try{decoded=await ac.decodeAudioData(await f.arrayBuffer())}catch(e){decoded=null}}
+      if(decoded){audioSrc=ac.createBufferSource();audioSrc.buffer=decoded;audioSrc.connect(dest)}
+      else{const sn=ac.createMediaElementSource(v);sn.connect(dest);v.muted=false;v.volume=1}
+      dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));await ac.resume()}
     }catch(e){}
-    const bps=Math.max(80000,Math.min(850000,Math.floor(target*8/Math.max(dur,1))-32000));
+    const bps=Math.max(80000,Math.min(850000,Math.floor(target*8/Math.max(dur,1))-64000));
     const mime=["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm","video/mp4"].find(m=>{try{return MediaRecorder.isTypeSupported(m)}catch(e){return false}});
-    const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:bps,audioBitsPerSecond:32000}:{videoBitsPerSecond:bps});
+    const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:bps,audioBitsPerSecond:64000}:{videoBitsPerSecond:bps});
     const parts=[];
     rec.ondataavailable=e=>{if(e.data&&e.data.size)parts.push(e.data)};
     rec.onerror=()=>finish(null);
@@ -4874,7 +4886,9 @@ function compressPortfolioOnce(f,target){
       const pct=Math.min(99,Math.round(v.currentTime/dur*100));
       if(pct>=lastPct+10){lastPct=pct;toast("Preparing portfolio video... "+pct+"% — please keep the app open.")}}};
     v.onended=()=>{cancelAnimationFrame(raf);try{rec.stop()}catch(e){finish(null)}};
-    rec.start(500);draw();await v.play();
+    rec.start(500);draw();
+    try{await v.play()}catch(e){v.muted=true;v.volume=0;await v.play()}
+    if(audioSrc){try{audioSrc.start(0,Math.min(v.currentTime||0,Math.max(0,(audioSrc.buffer?audioSrc.buffer.duration:0)-0.1)))}catch(e){}}
     setTimeout(()=>{if(!done)try{rec.stop()}catch(e){finish(null)}},(dur+20)*1000);
    }catch(e){finish(null)}
   };
