@@ -1153,14 +1153,68 @@ function setBusy(b){
 }
 function fbReady(){if(fbAuth)return true;authError("Please check your internet connection and reload the page.");return false}
 
+function googleProvider(){const pr=new firebase.auth.GoogleAuthProvider();pr.setCustomParameters({prompt:"select_account"});return pr}
 async function googleLogin(){
  if(!$("termsBox").checked)return authError("Please accept the Terms above before continuing with Google.");
  if(!fbReady())return;
+ /* APK ke andar WebView mein phone ke Google accounts nahi dikhte,
+    isliye Google sign-in Chrome mein khulega jahan phone par login
+    saare email choose karne ko milenge. Choose karne ke baad login
+    deep link se wapas app ke andar aa jayega. */
+ if(window.SkilNative&&typeof SkilNative.openGoogleSignIn==="function"){
+  setBusy(true);authStatus("Choose your Google account...");
+  try{SkilNative.openGoogleSignIn()}catch(e){setBusy(false);authError("Google sign-in could not open. Please try again.")}
+  return;
+ }
  setBusy(true);
- try{await authPersistenceReady;await fbAuth.signInWithPopup(new firebase.auth.GoogleAuthProvider())}
+ try{await authPersistenceReady;await fbAuth.signInWithPopup(googleProvider())}
  catch(e){authError(fbErr(e))}
  finally{setBusy(false)}
 }
+/* Chrome se choose kiya gaya Google account app ke andar login karega */
+window.__skilGoogleCredential=async function(idToken,accessToken){
+ if(!fbReady())return;
+ setBusy(true);authStatus("Signing you in...");
+ try{
+  await authPersistenceReady;
+  const cred=firebase.auth.GoogleAuthProvider.credential(idToken||null,accessToken||null);
+  await fbAuth.signInWithCredential(cred);
+ }catch(e){authError(fbErr(e))}
+ finally{setBusy(false)}
+};
+window.__skilGoogleCancelled=function(){setBusy(false);authError("Google sign-in was cancelled. Please try again.")};
+/* Ye page Chrome mein ?googleSignIn=1 ke saath khula hai (APK se):
+   phone ke Google accounts ki list dikhao, choose hone par login
+   app ko wapas bhejo. Normal website khulne par kuch nahi hoga. */
+(function(){
+ try{
+  const q=new URLSearchParams(location.search);
+  const returning=sessionStorage.getItem("skilGoogleReturn")==="1";
+  if(q.get("googleSignIn")!=="1"&&!returning)return;
+  if(window.SkilNative)return;/* APK WebView mein ye flow nahi */
+  if(!fbAuth)return;
+  const box=$("authStatus");
+  if(returning){
+   sessionStorage.removeItem("skilGoogleReturn");
+   if(box){box.textContent="Returning to SKIL Edits app...";box.style.display="block"}
+   fbAuth.getRedirectResult().then(function(r){
+    const c=r&&r.credential;
+    if(c&&(c.idToken||c.accessToken)){
+     location.href="skiledits://google-auth?idToken="+encodeURIComponent(c.idToken||"")+"&accessToken="+encodeURIComponent(c.accessToken||"");
+    }else if(box){box.textContent="Google sign-in was cancelled. Please go back to the SKIL Edits app and try again."}
+   }).catch(function(e){
+    if(box)box.textContent="Google sign-in could not finish. Please go back to the SKIL Edits app and try again.";
+   });
+  }else{
+   sessionStorage.setItem("skilGoogleReturn","1");
+   if(box){box.textContent="Choose your Google account...";box.style.display="block"}
+   authPersistenceReady.then(function(){return fbAuth.signInWithRedirect(googleProvider())}).catch(function(e){
+    sessionStorage.removeItem("skilGoogleReturn");
+    if(box)box.textContent="Google sign-in could not open. Please go back to the SKIL Edits app and try again.";
+   });
+  }
+ }catch(e){}
+})();
 async function forgotPassword(){
  const email=$("loginEmail").value.trim().toLowerCase();
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)){$("loginEmail").focus();return authError("Please enter your email above, then tap Forgot password.")}
