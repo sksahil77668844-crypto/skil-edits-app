@@ -260,6 +260,54 @@ textarea{min-height:86px;resize:vertical}
 .dev-golden-pkg-form .btn:not(.ghost){background:linear-gradient(135deg,#f59e0b,#facc15 55%,#d97706);color:#241600;box-shadow:0 8px 24px rgba(245,158,11,.34),inset 0 1px 0 rgba(255,255,255,.62)}
 .dev-golden-pkg-form .btn.ghost{background:rgba(41,27,4,.78);border:1px solid rgba(253,224,71,.55);color:#fde68a}
 
+/* Sirf Sahil (App Developer) ki Messages list wali chat row ka golden theme.
+   Ye class sirf isDeveloperChat(tid) par lagti hai - matlab thread ka
+   editor Sahil ho. Isliye har client ke Messages mein Sahil wala
+   account golden dikhega, Sahil ki taraf bhi uski chats golden
+   dikhengi, aur kisi dusre editor/client ki row normal black rahegi. */
+.conv.dev-golden-conv{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(420px 190px at 50% -60px,rgba(253,224,71,.46),transparent 68%),radial-gradient(300px 180px at 0% 112%,rgba(217,119,6,.26),transparent 72%),radial-gradient(270px 170px at 108% 96%,rgba(250,204,21,.20),transparent 70%),linear-gradient(155deg,#3a2705 0%,#201505 40%,#120c03 70%,#090601 100%);border:1.5px solid rgba(253,224,71,.92);box-shadow:0 0 0 1px rgba(255,244,191,.26),0 0 0 5px rgba(245,158,11,.07),0 12px 34px rgba(245,158,11,.26),0 4px 16px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,251,214,.6),inset 0 -20px 42px rgba(0,0,0,.36)}
+.conv.dev-golden-conv::before{content:"";position:absolute;inset:-45% -65%;z-index:0;pointer-events:none;background:linear-gradient(112deg,transparent 42%,rgba(255,248,196,.05) 47%,rgba(255,236,153,.18) 50%,rgba(255,248,196,.05) 53%,transparent 58%);transform:translateX(-58%) rotate(2deg);animation:devGoldenSheen 5.5s ease-in-out infinite}
+.conv.dev-golden-conv::after{content:"\265B";position:absolute;top:-20px;right:8px;z-index:0;pointer-events:none;font-size:78px;line-height:1;font-weight:900;color:rgba(253,224,71,.10);text-shadow:0 0 24px rgba(245,158,11,.16);transform:rotate(12deg)}
+.conv.dev-golden-conv>*{position:relative;z-index:1}
+.conv.dev-golden-conv .avatar{box-shadow:0 0 0 2px #171106,0 0 0 4px rgba(253,224,71,.95),0 0 0 7px rgba(245,158,11,.16),0 0 24px rgba(245,158,11,.55)}
+.conv.dev-golden-conv .conv-name{color:#fde047;text-shadow:0 2px 10px rgba(245,158,11,.35)}
+.conv.dev-golden-conv .presence{color:#d6c08a}
+.conv.dev-golden-conv .presence.online,.conv.dev-golden-conv .presence.activity{color:#4ade80}
+.conv.dev-golden-conv .conv-last{color:#e7d7a8}
+.conv.dev-golden-conv .conv-date{color:#d6c08a}
+.conv.dev-golden-conv .conv-req{color:#fde047}
+.conv.dev-golden-conv .conv-req-msg{color:#fff3c4}
+.conv.dev-golden-conv .conv-actions .btn:not(.danger){background:linear-gradient(135deg,#f59e0b,#facc15 55%,#d97706);color:#241600;box-shadow:0 8px 24px rgba(245,158,11,.32),inset 0 1px 0 rgba(255,255,255,.6)}
+.conv.dev-golden-conv .conv-actions .btn.danger{background:rgba(69,10,10,.72);border:1px solid rgba(244,63,78,.55);color:#fda4af}
+.msg-menu-card.dev-golden-menu{background:linear-gradient(160deg,#332207,#1d1304);border:1.5px solid rgba(253,224,71,.8);color:#fff7dd;box-shadow:0 16px 44px rgba(0,0,0,.62),0 0 28px rgba(245,158,11,.22)}
+.msg-menu-card.dev-golden-menu button{color:#fff7dd}
+.msg-menu-card.dev-golden-menu button.danger{color:#fda4af}
+@media(prefers-reduced-motion:reduce){.conv.dev-golden-conv::before{animation:none}}
+/* Sirf Sahil (App Developer) ke saath wali call ka golden theme.
+   Normal call ho ya video call, Sahil ko call kare ya Sahil call
+   kare - dono taraf call screen Sahil ke profile theme jaisi
+   golden rahegi. Kisi dusre editor/client ki call normal black
+   hi rahegi. Ye class sirf isDeveloperChat(callState.tid) par
+   lagti hai, pehchan asli account ID se hai. */
+.call-wrap.dev-golden-call{background:radial-gradient(620px 340px at 50% -90px,rgba(253,224,71,.46),transparent 68%),radial-gradient(460px 300px at 0% 108%,rgba(217,119,6,.28),transparent 72%),radial-gradient(420px 270px at 108% 94%,rgba(250,204,21,.22),transparent 70%),linear-gradient(160deg,#3a2705 0%,#201505 40%,#120c03 70%,#090601 100%)}
+.call-wrap.dev-golden-call::after{content:"\265B";position:absolute;top:64px;right:8px;z-index:2;pointer-events:none;font-size:132px;line-height:1;font-weight:900;color:rgba(253,224,71,.09);text-shadow:0 0 30px rgba(245,158,11,.16);transform:rotate(12deg)}
+.call-wrap.dev-golden-call .call-head{background:linear-gradient(to bottom,rgba(32,21,5,.82),rgba(32,21,5,0))}
+.call-wrap.dev-golden-call h2{background:linear-gradient(92deg,#fff7cc 0%,#fde047 34%,#f59e0b 58%,#fff3b0 82%,#d97706 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 12px rgba(245,158,11,.35))}
+.call-wrap.dev-golden-call .call-status{color:#fde68a;text-shadow:0 0 14px rgba(250,204,21,.35),0 2px 12px rgba(0,0,0,.85)}
+.call-wrap.dev-golden-call .call-remote-dp,.call-wrap.dev-golden-call .call-voice-bg{background:radial-gradient(circle at 50% 38%,rgba(253,224,71,.30) 0,rgba(58,39,5,.72) 42%,rgba(18,12,3,.96) 78%,#090601 100%)}
+.call-wrap.dev-golden-call .call-remote-dp img,.call-wrap.dev-golden-call .call-voice-bg img,.call-wrap.dev-golden-call .call-remote-dp .avatar,.call-wrap.dev-golden-call .call-voice-bg .avatar{border:3px solid rgba(253,224,71,.95);animation:devGoldenPulse 2.8s ease-in-out infinite}
+.call-wrap.dev-golden-call .call-remote-dp span{color:#fde68a}
+.call-wrap.dev-golden-call .call-videos video.local{border:2px solid rgba(253,224,71,.9);box-shadow:0 12px 34px rgba(0,0,0,.55),0 0 26px rgba(245,158,11,.4)}
+.call-wrap.dev-golden-call .call-local-dp{background:linear-gradient(160deg,rgba(58,39,5,.94),rgba(24,16,4,.94));border:2px solid rgba(253,224,71,.9);box-shadow:0 12px 34px rgba(0,0,0,.55),0 0 26px rgba(245,158,11,.4)}
+.call-wrap.dev-golden-call .call-local-dp img,.call-wrap.dev-golden-call .call-local-dp .avatar{box-shadow:0 0 0 2px #171106,0 0 0 4px rgba(253,224,71,.95),0 0 20px rgba(245,158,11,.55)}
+.call-wrap.dev-golden-call .call-btns{background:rgba(32,21,5,.84);border:1.5px solid rgba(253,224,71,.72);box-shadow:0 16px 44px rgba(0,0,0,.6),0 0 34px rgba(245,158,11,.28),inset 0 1px 0 rgba(255,251,214,.4)}
+.call-wrap.dev-golden-call .call-ctl span{color:#fde68a}
+.call-wrap.dev-golden-call .call-btns button{background:rgba(41,27,4,.92);border:1px solid rgba(253,224,71,.55);color:#fde68a;box-shadow:inset 0 1px 0 rgba(255,244,191,.25),0 4px 16px rgba(245,158,11,.22)}
+.call-wrap.dev-golden-call .call-btns button.on{background:linear-gradient(135deg,#f59e0b,#facc15 55%,#d97706);border-color:#fff7cc;color:#241600;box-shadow:0 8px 24px rgba(245,158,11,.4),inset 0 1px 0 rgba(255,255,255,.62)}
+.call-wrap.dev-golden-call .call-btns button.end{background:#e11d48;border-color:rgba(255,255,255,.35);color:#fff}
+.call-wrap.dev-golden-call .call-btns button.accept{background:#16a34a;border-color:rgba(255,255,255,.35);color:#fff}
+@media(prefers-reduced-motion:reduce){.call-wrap.dev-golden-call .call-remote-dp img,.call-wrap.dev-golden-call .call-voice-bg img,.call-wrap.dev-golden-call .call-remote-dp .avatar,.call-wrap.dev-golden-call .call-voice-bg .avatar{animation:none}}
+
 .client-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:18px 0 4px}
 .client-stat{background:#1a1a1a;border:1px solid #2b2b2b;border-radius:16px;padding:13px 6px 11px}
 .client-stat .v{font-size:24px;font-weight:900;line-height:1}
@@ -2695,7 +2743,7 @@ function renderMessages(){
   const d=new Date(r.lastAt||Date.now()).toLocaleDateString("en-IN",{day:"numeric",month:"short"});
   const reqLine=r.state!=="primary"&&order?`<div class="conv-req">${isEd?"Hire request":"Request sent — waiting for editor"} • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}</div><div class="conv-req-msg">${esc(hireRequestText(order))}</div>`:"";
   const actions=r.state==="request"&&isEd?`<div class="conv-actions"><button class="btn" onclick="event.stopPropagation();acceptHireRequest('${id}')">Accept</button><button class="btn danger" onclick="event.stopPropagation();declineHireRequest('${id}')">Decline</button></div>`:"";
-  return`<div class="conv" data-tid="${esc(id)}" onclick="openChat('${id}')">${av}
+  return`<div class="conv${isDeveloperChat(id)?" dev-golden-conv":""}" data-tid="${esc(id)}" onclick="openChat('${id}')">${av}
   <div style="flex:1;min-width:0"><div class="conv-name">${esc(otherName)}${!isEd?devBadgeHTML(m.editorId,"small"):""}</div><div class="presence${on?" online":""}">● ${on?"Online":"Offline"}</div>${reqLine?"":`<div class="conv-last"${act?' style="color:#22c55e;font-weight:700"':""}>${esc(lastText||(last&&last.type==="video"?"🎥 Video":last&&last.type==="voice"?"🎙️ Voice message":last&&last.type==="file"?"📄 "+(last.name||"File"):last&&last.image?"📷 Photo":""))}</div>`}${reqLine}${actions}</div>
   <div class="conv-meta"><div class="conv-date">${d}</div>${pinned?'<div class="conv-pin" title="Pinned">📌</div>':""}</div></div>`;
  }).join(""):(msgTab==="requests"
@@ -2747,7 +2795,7 @@ function openConvMenu(tid){
  const pinned=isConvPinned(tid);
  const o=document.createElement("div");
  o.className="msg-menu-bg conv-menu-bg";
- o.innerHTML=`<div class="msg-menu-card">
+ o.innerHTML=`<div class="msg-menu-card${isDeveloperChat(tid)?" dev-golden-menu":""}">
   <div class="conv-menu-name">${esc(otherName)}</div>
   <button onclick="togglePinConv()"><span class="mi">📌</span>${pinned?"Unpin":"Pin"}</button>
   <button class="danger" onclick="deleteConvChat()"><span class="mi">🗑</span>Delete</button>
@@ -3616,7 +3664,11 @@ function showCallUI(name,status,incoming){
  const vTr=callState&&callState.localStream?callState.localStream.getVideoTracks()[0]:null;
  const muted=!!(aTr&&!aTr.enabled), camOff=!(vTr&&vTr.enabled), spk=!callState||callState.speakerOn!==false;
  const otherPhoto=callState?callOtherPhoto(callState.tid):"";
- w.innerHTML=`<div class="call-wrap">
+ /* Call screen ka golden theme sirf Sahil wali call par: chahe
+    client Sahil ko call kare ya Sahil client ko, dono taraf
+    golden; dusre editor/client ki call normal black. */
+ const goldenCall=!!(callState&&isDeveloperChat(callState.tid));
+ w.innerHTML=`<div class="call-wrap${goldenCall?" dev-golden-call":""}">
   ${video?`<div class="call-videos">
    <video class="remote" id="remoteVid" autoplay playsinline></video>
    <div class="call-remote-dp" id="remoteDP">${callDPHTML(otherPhoto,name)}</div>
