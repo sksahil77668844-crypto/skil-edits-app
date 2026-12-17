@@ -3941,8 +3941,7 @@ function openEditProfile(fromSettings){
  <label>Starting price (₹)</label><input id="pfPrice" type="number" min="0" placeholder="249" value="${profile.price}">
  <label>Skills</label><div class="pick-chips" id="skillPick"></div>
  <label>Software expertise</label><div class="pick-chips" id="softPick"></div>`:""}
- <button class="btn" onclick="saveProfile()">Save profile</button>
- <button class="btn ghost" onclick="${editProfileFromSettings?"openSettings()":"closeSheet()"}">Cancel</button>`);
+ <button class="btn" onclick="saveProfile()">Save profile</button>`);
  paintPicks();
 }
 function paintPicks(){if(!$("skillPick"))return;
