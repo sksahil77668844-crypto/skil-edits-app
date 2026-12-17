@@ -163,8 +163,15 @@ textarea{min-height:86px;resize:vertical}
 .prev-order .po-status.active,.prev-order .po-status.accepted,.prev-order .po-status.delivered{background:#241016;color:#fb7185}
 .prev-orders-empty{background:#141414;border:1px solid #262626;border-radius:18px;padding:20px 16px;text-align:center;color:#8a8a8a;font-size:14px}
 .port-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
-.port-media{width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;margin:8px 0;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.port-card{background:#161616;border:1px solid #262626;border-radius:18px;overflow:hidden;margin-bottom:14px}
+.port-media{position:relative;width:100%;aspect-ratio:16/9;background:linear-gradient(180deg,#3a3a3a,#0a0a0a);overflow:hidden;display:flex;align-items:center;justify-content:center}
 .port-media video{width:100%;height:100%;object-fit:contain;display:block;background:#000}
+.port-media img{width:100%;height:100%;object-fit:contain;display:block}
+.port-title{padding:13px 16px;font-weight:700;font-size:15px}
+.port-play{position:absolute;inset:0;width:100%;height:100%;background:transparent;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.port-play span{width:74px;height:74px;border-radius:50%;background:rgba(255,255,255,.92);color:#111;display:flex;align-items:center;justify-content:center;font-size:30px;padding-left:6px;box-shadow:0 8px 28px rgba(0,0,0,.5)}
+.port-play:active span{transform:scale(.94)}
+.port-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;background:rgba(0,0,0,.45)}
 .port-head .btn{width:auto;margin:0;padding:9px 14px;background:#1c1c1c;border:1px solid #333;box-shadow:none;font-size:13px}
 .profile-topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
 .settings-btn{width:46px;height:46px;border-radius:50%;border:1px solid #333;background:#1c1c1c;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
@@ -986,24 +993,50 @@ const PORTFOLIO_BUDGET=620000;
 function publicPortfolio(){
  let used=0;const out=[];
  for(const w of (works||[])){
-  const item={id:w.id,title:w.title||"",fileName:w.fileName||"",mediaType:w.mediaType||""};
-  if(w.mediaData&&used+w.mediaData.length<=PORTFOLIO_BUDGET){item.mediaData=w.mediaData;used+=w.mediaData.length}
+  const item={id:w.id,title:w.title||"",mediaType:w.mediaType||"",chunks:w.chunks||0,size:w.size||0};
+  if(!w.chunks&&w.mediaData&&used+w.mediaData.length<=PORTFOLIO_BUDGET){item.mediaData=w.mediaData;used+=w.mediaData.length}
   out.push(item);
  }
  return out;
 }
-function portfolioHTML(list,own){
+function portfolioHTML(list,own,editorId){
  if(!list||!list.length)return '<p class="sub" style="margin-bottom:16px">No portfolio video</p>';
  return list.map(w=>{
-  let media="";
-  const m=own?sessionMedia[w.id]:null;
+  const m=sessionMedia[w.id];
   const src=m?m.url:(w.mediaData||"");
   const type=m?m.type:(w.mediaType||"");
+  let media="";
   if(src&&type.startsWith("video"))media=`<div class="port-media"><video src="${src}" controls playsinline preload="metadata"></video></div>`;
-  else if(src)media=`<img src="${src}" style="width:100%;border-radius:12px;margin:8px 0">`;
-  else if(w.fileName)media=`<p class="sub">${esc(w.fileName)}</p>`;
-  return `<div class="req"><b>${esc(w.title)}</b>${media}</div>`;
+  else if(src)media=`<div class="port-media"><img src="${src}" alt=""></div>`;
+  else if(w.chunks)media=`<div class="port-media" id="portMedia_${esc(w.id)}"><button class="port-play" aria-label="Play portfolio video" onclick="playPortfolioVideo('${esc(editorId||"")}','${esc(w.id)}',${w.chunks},'${esc(type||"video/mp4")}')"><span>▶</span></button></div>`;
+  else media=`<div class="port-media"><div class="port-loading" style="position:static;background:transparent;color:#9a9a9a;font-size:13px;padding:16px;text-align:center">Video preview is not available yet.</div></div>`;
+  return `<div class="port-card">${media}<div class="port-title">${esc(w.title)}</div></div>`;
  }).join("");
+}
+/* Portfolio video chunks Firestore se laakar wahi card mein chalao,
+   reference ki tarah play dabate hi video khule. */
+async function playPortfolioVideo(editorId,workId,total,mime){
+ const box=document.getElementById("portMedia_"+workId);
+ if(!box)return;
+ if(sessionMedia[workId]){box.innerHTML=`<video src="${sessionMedia[workId].url}" controls playsinline autoplay></video>`;return}
+ if(!fbDb||!editorId){toast("Video could not load. Please check your internet and try again.");return}
+ box.innerHTML='<div class="port-loading">Loading video... 0%</div>';
+ try{
+  const parts=[];
+  for(let i=0;i<total;i++){
+   const d=await fbDb.collection("editors").doc(editorId).collection("portfolioChunks").doc(workId+"_"+i).get();
+   if(!d.exists)throw new Error("missing-chunk");
+   parts.push(b64ToBytes(d.data().data));
+   const el=box.querySelector(".port-loading");if(el)el.textContent="Loading video... "+Math.round((i+1)/total*100)+"%";
+  }
+  const url=URL.createObjectURL(new Blob(parts,{type:mime||"video/mp4"}));
+  sessionMedia[workId]={url:url,type:mime||"video/mp4"};
+  box.innerHTML=`<video src="${url}" controls playsinline autoplay></video>`;
+ }catch(e){
+  console.warn("Portfolio video:",e&&e.code||e);
+  box.innerHTML=`<button class="port-play" aria-label="Play portfolio video" onclick="playPortfolioVideo('${esc(editorId)}','${esc(workId)}',${total},'${esc(mime||"video/mp4")}')"><span>▶</span></button>`;
+  toast("Video could not load. Please try again.");
+ }
 }
 function publicEditorDoc(){
  return{role:"editor",uid:user.uid,name:profile.fullName||user.name||"Editor",username:profile.username||"",
@@ -1827,7 +1860,7 @@ function viewEditor(id){
  </div>
  ${pkgs.length?`<h2 style="margin:4px 0 14px">Packages</h2>${pkgs.map((pk,i)=>pkgHTML(pk,user&&user.role==="client"&&!own?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire · ₹${pk.price}</button>`:"")).join("")}`:""}
  <h2 style="margin:26px 0 12px">Portfolio</h2>
- ${portfolioHTML(pf,own)}`,true);
+ ${portfolioHTML(pf,own,e.id)}`,true);
 }
 function pkgHTML(p,actions){
  return`<div class="pkg"><h3>${esc(p.name)}</h3><div class="price"><small>PRICE</small>₹${p.price}</div>
@@ -3844,8 +3877,7 @@ function renderProfile(){
  <button class="btn" style="width:auto;padding:12px 26px;margin:16px auto 0;font-size:14px" onclick="openEditProfile()">✎ Edit profile</button>
  </div>`;
  const isEd=user.role==="editor";$("portHead").style.display=isEd?"flex":"none";$("portSub").style.display=isEd?"block":"none";$("workList").style.display=isEd?"block":"none";
- $("workList").innerHTML=works.length?works.map((w,i)=>{const m=sessionMedia[w.id];const src=m?m.url:(w.mediaData||"");const mt=m?m.type:(w.mediaType||"");const media=src?(mt.startsWith("video")?`<div class="port-media"><video src="${src}" controls playsinline preload="metadata"></video></div>`:`<img src="${src}" style="width:100%;border-radius:12px;margin:8px 0">`):(w.fileName?`<p>${esc(w.fileName)}</p>`:"" );return `<div class="req"><b>${esc(w.title)}</b>${media}${w.link?`<p>${esc(w.link)}</p>`:""}
- <button class="btn danger" style="padding:11px" onclick="delWork(${i})">Delete</button></div>`}).join("")
+ $("workList").innerHTML=works.length?works.map((w,i)=>portfolioHTML([w],true,user.uid)+`<button class="btn danger" style="padding:11px;margin:-4px 0 14px" onclick="delWork(${i})">Delete</button>`).join("")
  :'<p class="sub" style="margin-bottom:16px">No portfolio work added yet.</p>';
 }
 function changeDP(inp){const f=inp.files[0];inp.value="";if(!f)return;const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{const c=document.createElement("canvas");const m=Math.min(1,400/Math.max(img.width,img.height));c.width=img.width*m;c.height=img.height*m;c.getContext("2d").drawImage(img,0,0,c.width,c.height);profile.photo=c.toDataURL("image/jpeg",.85);try{store.set("profile",profile);if(user&&user.uid)store.set("profile_"+user.uid,profile)}catch(e){}renderProfile();syncOwnToCloud();toast("Profile photo updated ✅")};img.src=r.result};r.readAsDataURL(f)}
@@ -3867,15 +3899,32 @@ function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Plea
  if(!f){done();return}
  if(f.type.startsWith("image/")){
   const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{try{const c=document.createElement("canvas");const m=Math.min(1,640/Math.max(img.width,img.height));c.width=Math.round(img.width*m);c.height=Math.round(img.height*m);c.getContext("2d").drawImage(img,0,0,c.width,c.height);w.mediaData=c.toDataURL("image/jpeg",.72)}catch(e){}done()};img.onerror=done;img.src=r.result};r.onerror=done;r.readAsDataURL(f);
- }else if(f.type.startsWith("video/")&&f.size<=450000){
-  const r=new FileReader();r.onload=()=>{w.mediaData=r.result;done()};r.onerror=done;r.readAsDataURL(f);
- }else{
-  /* Badi portfolio video doc mein embed nahi ho sakti; title sync
-     hoga, preview Storage chalu hone par aayega. */
-  done();toast("Portfolio added. Large video preview will show after large-file storage is active.");
- }
+ }else if(f.type.startsWith("video/")){
+  /* Portfolio video chunks mein Firestore jayegi, taaki client
+     play dabakar wahi video dekh sake. File naam bankar nahi rahegi. */
+  w.size=f.size;
+  uploadPortfolioVideo(w,f).then(ok=>{
+   if(ok){done();toast("Portfolio video added ✅ Everyone can play it now.");}
+   else if(f.size<=450000){const r=new FileReader();r.onload=()=>{w.mediaData=r.result;done()};r.onerror=done;r.readAsDataURL(f);}
+   else{done();toast("Portfolio added, but the video could not upload. Please add it again.");}
+  });
+ }else{done()}
 }
-function delWork(i){const w=works[i];if(w&&sessionMedia[w.id]){URL.revokeObjectURL(sessionMedia[w.id].url);delete sessionMedia[w.id]}works.splice(i,1);saveMyWorks();renderProfile();syncOwnToCloud()}
+async function uploadPortfolioVideo(w,f){
+ if(!fbDb||!user||!user.uid)return false;
+ const RAW=450000,total=Math.max(1,Math.ceil(f.size/RAW));
+ try{
+  for(let i=0;i<total;i++){
+   const buf=await f.slice(i*RAW,(i+1)*RAW).arrayBuffer();
+   await fbDb.collection("editors").doc(user.uid).collection("portfolioChunks").doc(w.id+"_"+i)
+    .set({workId:w.id,index:i,total:total,uid:user.uid,data:bytesToB64(new Uint8Array(buf))});
+   toast("Uploading portfolio video... "+Math.round((i+1)/total*100)+"%");
+  }
+  w.chunks=total;return true;
+ }catch(e){console.warn("Portfolio upload:",e&&e.code||e);return false}
+}
+function delWork(i){const w=works[i];if(w&&sessionMedia[w.id]){URL.revokeObjectURL(sessionMedia[w.id].url);delete sessionMedia[w.id]}works.splice(i,1);saveMyWorks();renderProfile();syncOwnToCloud();
+ if(w&&w.chunks&&fbDb&&user&&user.uid)for(let k=0;k<w.chunks;k++)fbDb.collection("editors").doc(user.uid).collection("portfolioChunks").doc(w.id+"_"+k).delete().catch(()=>{});}
 let pickSkills=new Set(),pickSoftware=new Set();
 let editProfileFromSettings=false;
 function openEditProfile(fromSettings){
