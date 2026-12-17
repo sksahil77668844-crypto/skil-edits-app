@@ -953,16 +953,43 @@ window.addEventListener("error",function(ev){const lp=$("loginPage");if(lp&&!lp.
 function cloudNote(t){const e=$("cloudNote");if(e)e.textContent=t||""}
 function cloudFail(e){cloudReady=false;cloudNote("Online sync is not active yet. Your data is saved on this device for now.");console.warn("Firestore:",e&&e.code||e)}
 function stopCloud(){clearInterval(presenceInt);cloudUnsubs.forEach(u=>{try{u()}catch(e){}});cloudUnsubs=[];Object.values(chatUnsubs).forEach(u=>{try{u()}catch(e){}});chatUnsubs={}}
+/* Portfolio client ko bhi dikhe: title hamesha sync hoga, photo aur
+   chhoti video editors doc ke andar embed hogi (doc ki 1 MB seema ke
+   andar budget rakh kar). Badi video ke liye Storage chalu hona
+   chahiye; tab tak client ko title dikhega, preview nahi. */
+const PORTFOLIO_BUDGET=620000;
+function publicPortfolio(){
+ let used=0;const out=[];
+ for(const w of (works||[])){
+  const item={id:w.id,title:w.title||"",fileName:w.fileName||"",mediaType:w.mediaType||""};
+  if(w.mediaData&&used+w.mediaData.length<=PORTFOLIO_BUDGET){item.mediaData=w.mediaData;used+=w.mediaData.length}
+  out.push(item);
+ }
+ return out;
+}
+function portfolioHTML(list,own){
+ if(!list||!list.length)return '<p class="sub" style="margin-bottom:16px">No portfolio work added yet.</p>';
+ return list.map(w=>{
+  let media="";
+  const m=own?sessionMedia[w.id]:null;
+  const src=m?m.url:(w.mediaData||"");
+  const type=m?m.type:(w.mediaType||"");
+  if(src&&type.startsWith("video"))media=`<video src="${src}" controls playsinline preload="metadata" style="width:100%;border-radius:12px;margin:8px 0"></video>`;
+  else if(src)media=`<img src="${src}" style="width:100%;border-radius:12px;margin:8px 0">`;
+  else if(w.fileName)media=`<p class="sub">${esc(w.fileName)}</p>`;
+  return `<div class="req"><b>${esc(w.title)}</b>${media}</div>`;
+ }).join("");
+}
 function publicEditorDoc(){
  return{role:"editor",uid:user.uid,name:profile.fullName||user.name||"Editor",username:profile.username||"",
  photo:profile.photo||"",cat:profile.spec||"",about:profile.bio||"",price:profile.price||"",
  available:!!profile.available,skills:profile.skills||[],software:profile.software||[],
- exp:profile.exp||"",packages:packages||[],seenAt:Date.now(),updatedAt:Date.now()};
+ exp:profile.exp||"",packages:packages||[],portfolio:publicPortfolio(),seenAt:Date.now(),updatedAt:Date.now()};
 }
 async function syncOwnToCloud(){
  if(!fbDb||!user||!profile)return;
  try{
-  const own={role:user.role||"",profile:profile,packages:user.role==="editor"?packages:[],updatedAt:Date.now()};
+  const own={role:user.role||"",profile:profile,packages:user.role==="editor"?packages:[],works:user.role==="editor"?works:[],updatedAt:Date.now()};
   await fbDb.collection("users").doc(user.uid).set(own,{merge:true});
   if(user.role==="editor")await fbDb.collection("editors").doc(user.uid).set(publicEditorDoc());
   else if(user.role==="client")await fbDb.collection("editors").doc(user.uid).delete().catch(()=>{});
@@ -984,7 +1011,7 @@ function startCloud(){
   if(doc.exists){const x=doc.data();
    if(x.profile&&(!profile||!profile.bio&&!profile.username)){profile={...profile,...x.profile};store.set("profile_"+user.uid,profile);store.set("profile",profile)}
    if(x.role&&!user.role){user.role=x.role;store.set("role_"+user.uid,x.role);store.set("user",user)}
-   mergeChatListPrefsFromCloud(x);
+   if(Array.isArray(x.works)&&x.works.length&&!works.length){works=x.works;saveMyWorks()}mergeChatListPrefsFromCloud(x);
   }else{
    mergeChatListPrefsFromCloud(null);
   }
@@ -1751,19 +1778,27 @@ function findEditor(id){return allEditors().find(e=>e.id===id)}
 function viewEditor(id){
  const e=findEditor(id);if(!e)return;
  const skills=e.skills||[],software=e.software||[],pkgs=e.packages||[];
- openSheet(`<div class="sheet-head"><h2>Profile</h2><button class="sheet-x" aria-label="Close profile" onclick="closeSheet()">✕</button></div><div style="text-align:center;margin-top:18px">${e.photo?`<img class="p-photo" src="${e.photo}">`:`<div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">${esc((e.name||"E")[0])}</div>`}
- <div class="p-name" style="margin-top:16px">${esc(e.name)}</div>
- ${cleanUsername(e.username)?`<div class="p-user">@${esc(cleanUsername(e.username))}</div>`:""}
+ const own=!!(user&&e.id===user.uid);
+ const pf=own?works:(e.portfolio||[]);
+ /* Client ko editor ka account bilkul waisa dikhe jaisa editor ko
+    apni Profile par dikhta hai: wahi card, wahi order, wahi chips.
+    Neeche Close button nahi hai, band karne ke liye upar X hai.
+    Contact ke neeche Portfolio, uske neeche Packages. */
+ openSheet(`<div class="sheet-head"><h2>Profile</h2><button class="sheet-x" aria-label="Close profile" onclick="closeSheet()">✕</button></div>
+ <div class="profile-card" style="margin-top:16px">
+ ${e.photo?`<img class="p-photo" src="${e.photo}" alt="">`:`<div class="avatar" style="width:104px;height:104px;font-size:42px;margin:0 auto">${esc((e.name||"E")[0])}</div>`}
+ <div class="p-name" style="margin-top:12px">${esc(e.name)}</div>
+ ${cleanUsername(e.username)?`<div class="p-user">${esc(cleanUsername(e.username))}</div>`:""}
  ${devBadgeHTML(e.id)?`<div>${devBadgeHTML(e.id)}</div>`:""}
  <div><span class="p-pill">VIDEO EDITOR</span></div>
- ${e.cat?`<div class="p-user">${esc(e.cat)}</div>`:""}
- ${e.rating?`<div class="ed-rate" style="margin-top:8px">★ ${e.rating} <span>(${e.reviews} reviews)</span></div>`:""}
- <p class="p-bio">${esc(e.about||"No bio yet")}</p>
- ${skills.length||software.length?`<div class="skill-chips">${skills.map(s=>`<span class="chip">${esc(s)}</span>`).join("")}${software.map(s=>`<span class="chip red">${esc(s)}</span>`).join("")}</div>`:""}
- <p class="sub">${startPrice(e)?`Price: <b style="color:#fff">₹${startPrice(e)}</b> &nbsp;•&nbsp; `:""}${isEditorOnline(e)?"🟢 Online":"⚫ Offline"}</p></div>
- ${user&&user.role==="client"&&e.id!==user.uid?`<button class="btn" onclick="closeSheet();openChat('${e.id}')">💬 Contact</button>`:user&&e.id===user.uid?`<button class="btn" onclick="closeSheet();showTab('services')">Manage my packages</button>`:'<p class="sub" style="text-align:center">Only clients can start a conversation with an editor.</p>'}
- ${pkgs.length?`<h2 style="margin:26px 0 14px">Packages</h2>${pkgs.map((p,i)=>pkgHTML(p,user&&user.role==="client"&&e.id!==user.uid?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire this package — ₹${p.price}</button>`:"")).join("")}`:""}
- <button class="btn ghost" onclick="closeSheet()">Close</button>`,true);
+ ${e.about?`<p class="p-bio">${esc(e.about)}</p>`:'<p class="p-bio" style="color:#8a8a8a">No bio yet</p>'}
+ ${skills.length||software.length?`<div class="skill-chips">${skills.map(x=>`<span class="chip">${esc(x)}</span>`).join("")}${software.map(x=>`<span class="chip red">${esc(x)}</span>`).join("")}</div>`:""}
+ <p class="sub" style="margin-top:12px;color:${isEditorOnline(e)?"#22c55e":"#8a8a8a"};font-weight:700">● ${isEditorOnline(e)?"Online":"Offline"}</p>
+ ${user&&user.role==="client"&&!own?`<button class="btn" onclick="closeSheet();openChat('${e.id}')">💬 Contact</button>`:own?`<button class="btn" onclick="closeSheet();showTab('services')">Manage my packages</button>`:'<p class="sub" style="text-align:center;margin-top:14px">Only clients can start a conversation with an editor.</p>'}
+ </div>
+ <h2 style="margin:4px 0 12px">Portfolio</h2>
+ ${portfolioHTML(pf,own)}
+ ${pkgs.length?`<h2 style="margin:26px 0 14px">Packages</h2>${pkgs.map((pk,i)=>pkgHTML(pk,user&&user.role==="client"&&!own?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire this package — ₹${pk.price}</button>`:"")).join("")}`:""}`,true);
 }
 function pkgHTML(p,actions){
  return`<div class="pkg"><h3>${esc(p.name)}</h3><div class="price"><small>PRICE</small>₹${p.price}</div>
@@ -2458,8 +2493,7 @@ function openChatProfile(){
   <div><span class="p-pill">CLIENT</span></div>
   ${cleanUsername(m.clientUsername)?`<div class="p-user">@${esc(cleanUsername(m.clientUsername))}</div>`:""}
   ${presenceLine}
-  <p class="p-bio">${esc(m.clientBio||"No bio yet")}</p></div>
-  <button class="btn ghost" onclick="closeSheet()">Close</button>`,true);
+  <p class="p-bio">${esc(m.clientBio||"No bio yet")}</p></div>`,true);
   return;
  }
  const e=findEditor(m.editorId);
@@ -2471,8 +2505,7 @@ function openChatProfile(){
  ${devBadgeHTML(m.editorId)?`<div>${devBadgeHTML(m.editorId)}</div>`:""}
  <div><span class="p-pill">VIDEO EDITOR</span></div>
  ${presenceLine}
- <p class="p-bio">No bio yet</p></div>
- <button class="btn ghost" onclick="closeSheet()">Close</button>`,true);
+ <p class="p-bio">No bio yet</p></div>`,true);
 }
 function toggleAttachMenu(){const m=$("attachMenu");if(m)m.classList.toggle("hidden")}
 function closeAttachMenu(){const m=$("attachMenu");if(m)m.classList.add("hidden")}
@@ -3767,7 +3800,7 @@ function renderProfile(){
  <button class="btn" style="width:auto;padding:12px 26px;margin:16px auto 0;font-size:14px" onclick="openEditProfile()">✎ Edit profile</button>
  </div>`;
  const isEd=user.role==="editor";$("portHead").style.display=isEd?"flex":"none";$("portSub").style.display=isEd?"block":"none";$("workList").style.display=isEd?"block":"none";
- $("workList").innerHTML=works.length?works.map((w,i)=>{const m=sessionMedia[w.id];const media=m?(m.type.startsWith("video")?`<video src="${m.url}" controls playsinline style="width:100%;border-radius:12px;margin:8px 0"></video>`:`<img src="${m.url}" style="width:100%;border-radius:12px;margin:8px 0">`):(w.fileName?`<p>${esc(w.fileName)}</p>`:"" );return `<div class="req"><b>${esc(w.title)}</b>${media}${w.link?`<p>${esc(w.link)}</p>`:""}
+ $("workList").innerHTML=works.length?works.map((w,i)=>{const m=sessionMedia[w.id];const src=m?m.url:(w.mediaData||"");const mt=m?m.type:(w.mediaType||"");const media=src?(mt.startsWith("video")?`<video src="${src}" controls playsinline preload="metadata" style="width:100%;border-radius:12px;margin:8px 0"></video>`:`<img src="${src}" style="width:100%;border-radius:12px;margin:8px 0">`):(w.fileName?`<p>${esc(w.fileName)}</p>`:"" );return `<div class="req"><b>${esc(w.title)}</b>${media}${w.link?`<p>${esc(w.link)}</p>`:""}
  <button class="btn danger" style="padding:11px" onclick="delWork(${i})">Delete</button></div>`}).join("")
  :'<p class="sub" style="margin-bottom:16px">No portfolio work added yet.</p>';
 }
@@ -3782,10 +3815,23 @@ function openWork(){pendingWorkFile=null;
 }
 function pickWorkFile(inp){const f=inp.files[0];if(!f)return;pendingWorkFile=f;$("workFileName").textContent=f.name}
 function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Please enter a title.");
- const id="w"+Date.now();const w={id:id,title:t,fileName:pendingWorkFile?pendingWorkFile.name:""};
- if(pendingWorkFile)sessionMedia[id]={url:URL.createObjectURL(pendingWorkFile),type:pendingWorkFile.type};
- works.unshift(w);try{saveMyWorks()}catch(e){}pendingWorkFile=null;closeSheet();renderProfile();toast("Portfolio work added ✅")}
-function delWork(i){const w=works[i];if(w&&sessionMedia[w.id]){URL.revokeObjectURL(sessionMedia[w.id].url);delete sessionMedia[w.id]}works.splice(i,1);saveMyWorks();renderProfile()}
+ const id="w"+Date.now();const f=pendingWorkFile;
+ const w={id:id,title:t,fileName:f?f.name:"",mediaType:f?f.type:""};
+ if(f)sessionMedia[id]={url:URL.createObjectURL(f),type:f.type};
+ works.unshift(w);pendingWorkFile=null;closeSheet();renderProfile();toast("Portfolio work added ✅");
+ const done=()=>{try{saveMyWorks()}catch(e){}renderProfile();syncOwnToCloud()};
+ if(!f){done();return}
+ if(f.type.startsWith("image/")){
+  const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{try{const c=document.createElement("canvas");const m=Math.min(1,640/Math.max(img.width,img.height));c.width=Math.round(img.width*m);c.height=Math.round(img.height*m);c.getContext("2d").drawImage(img,0,0,c.width,c.height);w.mediaData=c.toDataURL("image/jpeg",.72)}catch(e){}done()};img.onerror=done;img.src=r.result};r.onerror=done;r.readAsDataURL(f);
+ }else if(f.type.startsWith("video/")&&f.size<=450000){
+  const r=new FileReader();r.onload=()=>{w.mediaData=r.result;done()};r.onerror=done;r.readAsDataURL(f);
+ }else{
+  /* Badi portfolio video doc mein embed nahi ho sakti; title sync
+     hoga, preview Storage chalu hone par aayega. */
+  done();toast("Portfolio added. Large video preview will show after large-file storage is active.");
+ }
+}
+function delWork(i){const w=works[i];if(w&&sessionMedia[w.id]){URL.revokeObjectURL(sessionMedia[w.id].url);delete sessionMedia[w.id]}works.splice(i,1);saveMyWorks();renderProfile();syncOwnToCloud()}
 let pickSkills=new Set(),pickSoftware=new Set();
 let editProfileFromSettings=false;
 function openEditProfile(fromSettings){
