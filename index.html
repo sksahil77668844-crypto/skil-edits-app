@@ -860,7 +860,7 @@ setInterval(()=>{
  if(chatId){updateChatPresence();renderActivityBubble()}
  const tab=$("tab-messages");
  if(tab&&!tab.classList.contains("hidden")){
-  const sig=Object.keys(chatMeta).map(id=>id+":"+otherActivity(id)).join(",");
+  const sig=Object.keys(chatMeta).map(id=>id+":"+otherActivity(id)+":"+(isOtherOnline(id)?1:0)).join(",");
   if(sig!==activityListSig){activityListSig=sig;renderMessages()}
  }
 },1000);
@@ -1107,14 +1107,6 @@ function savePackage(){
  store.set("packages",packages);if(user)store.set("packages_"+user.uid,packages);closeSheet();showTab("services");syncOwnToCloud();toast("Package published successfully 🎉");
 }
 function threadIdFor(clientId,editorId){return clientId+"__"+editorId}
-function clientIdLine(m){
- const un=m.clientUsername?("@"+String(m.clientUsername).replace(/^@/,"")+" • "):"";
- return un+"ID: "+m.clientId;
-}
-function editorIdLine(m){
- const un=m.editorUsername?("@"+String(m.editorUsername).replace(/^@/,"")+" • "):"";
- return un+"ID: "+m.editorId;
-}
 /* Conversation sirf client shuru kar sakta hai; editor ko tabhi dikhegi jab client ne message/hire kiya ho. */
 function ensureClientThread(e){
  if(!user||user.role!=="client"||!e||e.role!=="editor"||e.id===user.uid)return null;
@@ -1427,11 +1419,11 @@ function renderMessages(){
   const lastText=act==="typing"?"typing...":act==="recording"?"🎙️ recording...":last.type==="callLog"?callLogText(last):editedText(chatActions(id),last);
   const isEd=user.role==="editor";
   const otherName=isEd?m.clientName:m.editorName;
-  const idLine=isEd?clientIdLine(m):editorIdLine(m);
+  const on=isOtherOnline(id);
   const av=isEd?`<div class="avatar">${esc(String(otherName||"C").trim()[0]||"C")}</div>`:avatarHTML(findEditor(m.editorId)||{name:otherName});
   const d=new Date(last.at).toLocaleDateString("en-IN",{day:"numeric",month:"short"});
   return`<div class="conv" onclick="openChat('${id}')">${av}
-  <div style="min-width:0"><div class="conv-name">${esc(otherName)}</div><div class="small">${esc(idLine)}</div><div class="conv-last"${act?' style="color:#22c55e;font-weight:700"':""}>${esc(lastText||(last.type==="video"?"🎥 Video":last.type==="voice"?"🎙️ Voice message":last.type==="file"?"📄 "+(last.name||"File"):last.image?"📷 Photo":""))}</div></div>
+  <div style="min-width:0"><div class="conv-name">${esc(otherName)}</div><div class="presence${on?" online":""}">● ${on?"Online":"Offline"}</div><div class="conv-last"${act?' style="color:#22c55e;font-weight:700"':""}>${esc(lastText||(last.type==="video"?"🎥 Video":last.type==="voice"?"🎙️ Voice message":last.type==="file"?"📄 "+(last.name||"File"):last.image?"📷 Photo":""))}</div></div>
   <div class="conv-date">${d}</div></div>`;
  }).join(""):'<div class="empty"><div class="ic">💬</div><h3>No messages</h3></div>';
 }
