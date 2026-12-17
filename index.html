@@ -1298,7 +1298,7 @@ async function login(){
  }catch(e){authError(fbErr(e))}
  setBusy(false);
 }
-async function logout(){clearMyActivity();stopCloud();try{if(fbAuth)await fbAuth.signOut()}catch(e){}store.set("user",null);user=null;location.reload()}
+async function logout(){clearMyActivity();stopCloud();try{if(window.SkilNative&&SkilNative.stopNotifications)SkilNative.stopNotifications()}catch(e){}try{if(fbAuth)await fbAuth.signOut()}catch(e){}store.set("user",null);user=null;location.reload()}
 function downloadMyData(){
  const myChatIds=Object.keys(chatMeta||{}).filter(id=>typeof canAccessThread==="function"&&canAccessThread(id));
  const myMessages={},myChatMeta={};myChatIds.forEach(id=>{myMessages[id]=chats[id]||[];myChatMeta[id]=chatMeta[id]});
@@ -1945,6 +1945,16 @@ async function cloudPushMsg(tid,msg,skipEnsure){
  }
 }
 let appEntered=false,currentTab="home";
+/* App band / home screen par ho tab bhi message aur call ka popup:
+   APK ke andar wali background service ko login ki jaankari do,
+   woh naye message/call par phone par notification degi. */
+function startNativeNotifications(){
+ try{
+  if(!window.SkilNative||typeof SkilNative.startNotifications!=="function")return;
+  if(!user||!user.uid||!user.role||!fbAuth||!fbAuth.currentUser)return;
+  SkilNative.startNotifications(user.uid,user.role,fbAuth.currentUser.refreshToken||"",firebaseConfig.apiKey,firebaseConfig.projectId);
+ }catch(e){}
+}
 function enterApp(){
  loadMyPrivateData();
  hideSplash();$("loginPage").classList.add("hidden");$("rolePage").classList.add("hidden");$("appPage").classList.remove("hidden");$("bottomNav").classList.remove("hidden");
@@ -1961,6 +1971,7 @@ function enterApp(){
     account turant dikhe, cloud ka wait na ho. */
  try{renderMessages()}catch(e){}
  try{renderDiscover()}catch(e){}
+ startNativeNotifications();
  startCloud();
 }
 function showTab(t){
@@ -5037,7 +5048,7 @@ function settingsNotifications(){
  ${supported&&perm==="default"?`<button class="btn" onclick="enableNotifications()">Turn on notifications</button>`:""}
  ${supported&&perm==="denied"?`<div class="info-text"><h3>How to allow notifications</h3><ul><li>Tap the lock / tune icon beside the address bar in Chrome.</li><li>Open Site settings, then Notifications.</li><li>Choose Allow, then come back and tap Send test notification.</li></ul></div>`:""}
  <button class="btn ${supported&&perm==="default"?"ghost":""}" onclick="testNotification()">Send test notification</button>
- <p class="small" style="margin-top:12px">Notifications work while the app is open or running in the background. If the app is fully closed, notifications cannot arrive yet.</p>`);
+ <p class="small" style="margin-top:12px">In the installed SKIL Edits app, new messages and calls will pop up on your home screen even when the app is closed. Keep notifications allowed for SKIL Edits in your phone settings.</p>`);
 }
 async function enableNotifications(){
  if(!("Notification" in window))return toast("Notifications are not supported in this browser.");
@@ -5162,7 +5173,7 @@ function supportAnswer(q){
  if(/package|service|price|launch/.test(t))return "To launch a package: open Services, then + New package. Choose Basic, Standard, Premium or a custom name, add your Price, write what is included, delivery days and revisions, then tap Create package. Your package will appear in Explore with full details. On the Home page only editor accounts are shown, not packages.";
  if(/payment|pay|qr|scanner|paise|paisa|money/.test(t))return "Payment is direct between client and editor. The editor sends a payment QR code photo in chat, the client scans and pays, then sends the screenshot in chat. If the screenshot is sent in chat, the payment record appears automatically in Settings, then Payment History. If no screenshot is sent, payment confirmation appears in chat 1 minute after the editor sends the edited video in chat. If both client and editor tap Yes, the client is asked to send the payment screenshot and the record is added after the screenshot — it cannot be added or edited by hand. SKIL Edits does not hold your money.";
  if(/client|hire|order|kaam|work/.test(t))return "Clients find editors in Explore and hire a package or tap Contact. Only a client can start a conversation, so editors are not disturbed by spam. Keep your profile complete, launch a package, and stay Online so clients message you.";
- if(/notif/.test(t))return "Open Settings, then Notifications, and tap Turn on notifications, then Send test notification. If it says Blocked, tap the lock / tune icon beside the Chrome address bar, then Site settings, then Notifications, then Allow. Notifications work while the app is open or in the background; if the app is fully closed they cannot arrive yet.";
+ if(/notif/.test(t))return "Open Settings, then Notifications, and tap Turn on notifications, then Send test notification. If it says Blocked, tap the lock / tune icon beside the Chrome address bar, then Site settings, then Notifications, then Allow. In the installed app, messages and calls pop up on the home screen even when the app is closed, as long as notifications are allowed for SKIL Edits in phone settings.";
  if(/call|ring/.test(t))return "Calls ring only when the other person's app is open and logged in. If they do not answer in 30 seconds, the call ends and a missed call is saved in chat. Allow microphone and camera permission when Chrome asks. Speaker ON makes the sound loud, OFF makes it soft like an earpiece.";
  if(/file|video send|upload|footage|mb|gb|quality/.test(t))return "In chat, tap + then Videos or Files. You can choose many videos at once; they send one by one in original quality, so quality does not break. Files sends the video as a document with its original name and size. Keep the app open while a large video is sending.";
  if(/login|password|otp|sign/.test(t))return "Log in with Google, or with your email and your SKIL Edits password — never your Gmail password. Forgot it? Use Forgot password on the login page and a reset link will come to your email. Once logged in, the same link opens straight inside. If you delete the app or clear all data, you will log in again with email.";
