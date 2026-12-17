@@ -972,6 +972,9 @@ function msgKey(m){return m.cid||m.id||m._id||((m.at||0)+"_"+(m.from||"")+"_"+(m
 /* Edit sirf apne type kiye hue text message par hoga: dusre ke message par
    nahi, aur voice/photo/video/file par bhi nahi. */
 function isEditableText(m){return !!m&&!m.type&&!isChatImage(m.image)&&!!String(m.text||"").trim()}
+/* Save sirf dusre ke voice/video/photo/file par aayega.
+   Text chat par Save kabhi nahi, chahe apna ho ya dusre ka. */
+function canSaveMsg(m,mine){return !!m&&!mine&&(isChatImage(m.image)||m.type==="voice"||m.type==="video"||m.type==="file")}
 function editedText(acts,m){
  const e=acts&&acts.edited?acts.edited[msgKey(m)]:undefined;
  return e!==undefined?e:(m.text||"");
@@ -1185,7 +1188,7 @@ function openMsgMenu(mk){
  <div class="msg-menu-card" id="msgMenuCard">
   <button onclick="replyMsg()"><span class="mi">↩</span>Reply</button>
   ${mine&&isEditableText(m)?`<button onclick="editMsg()"><span class="mi">✏️</span>Edit</button>`:""}
-  ${mine?`<button onclick="saveMsg()"><span class="mi">⬇</span>Save</button>`:""}
+  ${canSaveMsg(m,mine)?`<button onclick="saveMsg()"><span class="mi">⬇</span>Save</button>`:""}
   <button onclick="pinMsg()"><span class="mi">📌</span>${isPinned?"Unpin":"Pin"}</button>
   <button onclick="deleteMsgForYou()"><span class="mi">🗑</span>Delete for you</button>
   ${mine?`<button class="danger" onclick="deleteMsgForAll()"><span class="mi">🗑</span>Delete for all</button>`:""}
@@ -1290,15 +1293,12 @@ function deleteMsgForAll(){
 }
 function saveMsg(){
  const m=chatMsgRegistry[menuMsgKey];closeMsgMenu();if(!m)return;
+ const mine=(m.from===user.uid||m.from==="me");
+ if(!canSaveMsg(m,mine))return;
  if(isChatImage(m.image))return downloadItem({kind:"image",src:m.image,name:"photo",mime:"",size:0});
- if(m.type==="video"||m.type==="file"||m.type==="voice"){
-  const src=chatVideoSrc(chatId,m);
-  if(!src)return toast("This is still loading. Please wait and try again.");
-  return downloadItem({kind:m.type,src:src,name:m.name||m.type,mime:m.mime||m.videoMime||"",size:m.size||0});
- }
- const text=editedText(chatActions(chatId),m);
- if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(text).then(()=>toast("Saved ✅")).catch(()=>toast("Saved ✅"));
- else toast("Saved ✅");
+ const src=chatVideoSrc(chatId,m);
+ if(!src)return toast("This is still loading. Please wait and try again.");
+ return downloadItem({kind:m.type,src:src,name:m.name||m.type,mime:m.mime||m.videoMime||"",size:m.size||0});
 }
 function mediaFileName(item){
  let name=String(item.name||item.kind||"file").replace(/[\\/:*?"<>|]/g,"_").trim()||"file";
