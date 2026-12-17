@@ -153,6 +153,10 @@ textarea{min-height:86px;resize:vertical}
 .ed-pkgs .pkg{background:#101010;margin-bottom:10px}
 .pkg .price small{display:block;font-size:12px;letter-spacing:1.2px;color:#a3a3a3;font-weight:800;margin-bottom:2px}
 .support-msgs{display:flex;flex-direction:column;gap:9px;margin:14px 0;max-height:46vh;overflow-y:auto;padding-right:2px}
+.sheet.full{display:flex;flex-direction:column}
+.sheet.full .support-msgs{flex:1;max-height:none;min-height:180px}
+.sheet.full .support-row{margin-top:auto;padding-top:12px}
+.sheet.full .support-row textarea{min-height:76px}
 .support-msg{max-width:86%;padding:11px 13px;border-radius:16px;line-height:1.5;font-size:14px;white-space:pre-line}
 .support-msg.bot{background:#1f1f1f;border:1px solid #2e2e2e;align-self:flex-start;border-bottom-left-radius:6px}
 .support-msg.me{background:linear-gradient(135deg,#ff2e4d,#f43f4e);align-self:flex-end;border-bottom-right-radius:6px}
@@ -559,6 +563,54 @@ let requests=store.get("requests",[]);
 let favs=store.get("favs",[]);
 let works=store.get("works",[]);
 ["s1","s2","s3","s4","me","demo-check"].forEach(id=>delete chats[id]);delete chatMeta["demo-check"];favs=favs.filter(id=>id!=="me");store.set("chats",chats);store.set("chatMeta",chatMeta);store.set("favs",favs);
+/* ===== Privacy: har user ko sirf apna data =====
+   Orders, Payment History, favourites aur portfolio phone par bhi
+   account (uid) ke hisaab se alag save honge. Ek hi phone/browser
+   par dusra account login kare to pehle wale ke orders ya payment
+   history kabhi nahi dikhegi. Cloud par bhi orders sirf usi
+   client/editor ko milte hain jinka order hai (Firestore rules). */
+function isMyOrder(r){
+ if(!r||!user||!user.uid)return false;
+ if(user.role==="client")return r.clientId===user.uid;
+ if(user.role==="editor")return r.editorId===user.uid;
+ return r.clientId===user.uid||r.editorId===user.uid;
+}
+function myOrders(){return (requests||[]).filter(isMyOrder)}
+function saveMyRequests(){
+ requests=myOrders();
+ if(user&&user.uid)store.set("requests_"+user.uid,requests);
+ store.set("requests",requests);
+}
+function loadMyPrivateData(){
+ if(!user||!user.uid){requests=[];favs=[];works=[];return}
+ const ownReq=store.get("requests_"+user.uid,null);
+ if(Array.isArray(ownReq)){
+  requests=ownReq.filter(isMyOrder);
+ }else{
+  /* Purana shared local data: har order ko uske client aur editor
+     dono ke alag account-box mein daal do, phir sirf apne dikhao.
+     Isse account badalne par kisi ka local order gayab bhi nahi
+     hoga aur dusre ko dikhega bhi nahi. */
+  const legacy=store.get("requests",[])||[];
+  const uids=new Set();
+  legacy.forEach(r=>{if(r&&r.clientId)uids.add(r.clientId);if(r&&r.editorId)uids.add(r.editorId)});
+  uids.forEach(uid=>{
+   if(!Array.isArray(store.get("requests_"+uid,null)))
+    store.set("requests_"+uid,legacy.filter(r=>r&&(r.clientId===uid||r.editorId===uid)));
+  });
+  requests=legacy.filter(isMyOrder);
+ }
+ const ownFavs=store.get("favs_"+user.uid,null);
+ favs=(Array.isArray(ownFavs)?ownFavs:[]).filter(id=>id!=="me");
+ const ownWorks=store.get("works_"+user.uid,null);
+ works=Array.isArray(ownWorks)?ownWorks:[];
+ saveMyRequests();
+ store.set("favs_"+user.uid,favs);store.set("favs",favs);
+ store.set("works_"+user.uid,works);store.set("works",works);
+}
+function saveMyFavs(){if(user&&user.uid)store.set("favs_"+user.uid,favs);store.set("favs",favs)}
+function saveMyWorks(){if(user&&user.uid)store.set("works_"+user.uid,works);store.set("works",works)}
+loadMyPrivateData();
 /* ===== Messages list: Pin / Delete (sirf apni taraf) =====
    Pin ki hui chat sabse upar rahegi. Delete karne par woh chat aur
    uske purane messages sirf mere Messages se hatenge; dusri taraf
@@ -720,8 +772,8 @@ document.addEventListener("pointerdown",()=>{
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function chooseRole(r){role=r;$("roleClient").classList.toggle("sel",r==="client");$("roleEditor").classList.toggle("sel",r==="editor");$("roleContinue").disabled=false}
 function showRolePage(){hideSplash();role="";$("loginPage").classList.add("hidden");$("appPage").classList.add("hidden");$("bottomNav").classList.add("hidden");$("rolePage").classList.remove("hidden");$("roleClient").classList.remove("sel");$("roleEditor").classList.remove("sel");$("roleContinue").disabled=true;window.scrollTo(0,0)}
-function confirmRole(){if(!role||!user)return;user.role=role;store.set("role_"+user.uid,role);store.set("user",user);loadMyPackages();enterApp();syncOwnToCloud();toast("Welcome, "+user.name+" 👋")}
-function loadMyPackages(){if(!user)return;if(user.role==="editor"){const own=store.get("packages_"+user.uid,null);packages=own!==null?own:store.get("packages",[]);store.set("packages_"+user.uid,packages);store.set("packages",packages)}else{packages=[]}}
+function confirmRole(){if(!role||!user)return;user.role=role;store.set("role_"+user.uid,role);store.set("user",user);loadMyPrivateData();loadMyPackages();enterApp();syncOwnToCloud();toast("Welcome, "+user.name+" 👋")}
+function loadMyPackages(){if(!user)return;if(user.role==="editor"){const own=store.get("packages_"+user.uid,null);packages=Array.isArray(own)?own:[];store.set("packages_"+user.uid,packages);store.set("packages",packages)}else{packages=[]}}
 let authMode="signup";
 function setAuthMode(m){authMode=m;$("authErr").style.display="none";$("authOk").style.display="none";$("authStatus").style.display="none";
  $("signupExtra").classList.toggle("hidden",m==="login");
@@ -804,7 +856,9 @@ async function login(){
 }
 async function logout(){clearMyActivity();stopCloud();try{if(fbAuth)await fbAuth.signOut()}catch(e){}store.set("user",null);user=null;location.reload()}
 function downloadMyData(){
- const data={exportedAt:new Date().toISOString(),account:user,profile:profile,packages:packages,requests:requests,orders:store.get("orders",[]),messages:chats,chatMeta:chatMeta,chatListPrefs:getChatListPrefs(),favourites:favs,portfolio:works,paymentHistory:getPaymentHistory()};
+ const myChatIds=Object.keys(chatMeta||{}).filter(id=>typeof canAccessThread==="function"&&canAccessThread(id));
+ const myMessages={},myChatMeta={};myChatIds.forEach(id=>{myMessages[id]=chats[id]||[];myChatMeta[id]=chatMeta[id]});
+ const data={exportedAt:new Date().toISOString(),account:user,profile:profile,packages:packages,requests:myOrders(),orders:myOrders(),messages:myMessages,chatMeta:myChatMeta,chatListPrefs:getChatListPrefs(),favourites:favs,portfolio:works,paymentHistory:getPaymentHistory()};
  const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="skil-edits-my-data.json";
  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
@@ -860,7 +914,7 @@ function onFbUser(fbUser){
  profile=savedProfile||{fullName:name,username:"",bio:"",spec:"",exp:"",price:"",skills:[],software:[],available:false,photo:""};
  if(!profile.fullName||!profile.fullName.trim()||((googleName||pendingName)&&profile.fullName.trim()===emailName))profile.fullName=name;
  store.set("profile_"+fbUser.uid,profile);store.set("profile",profile);if(user&&user.uid)store.set("profile_"+user.uid,profile);
- if(savedRole){loadMyPackages();enterApp()}else{showRolePage()}
+ loadMyPrivateData();if(savedRole){loadMyPackages();enterApp()}else{showRolePage()}
 }
 if(fbAuth){fbAuth.onAuthStateChanged(onFbUser)}else{hideSplash();$("loginPage").classList.remove("hidden");authError("Please check your internet connection and reload the page.")}
 window.addEventListener("error",function(ev){const lp=$("loginPage");if(lp&&!lp.classList.contains("hidden")&&$("authErr").style.display!=="block")authError("Something went wrong. Please check your internet connection and try again.")});
@@ -914,10 +968,10 @@ function startCloud(){
  /* Orders: client ko apne, editor ko apne naam ke */
  const field=user.role==="editor"?"editorId":"clientId";
  if(user.role)cloudUnsubs.push(fbDb.collection("orders").where(field,"==",user.uid).onSnapshot(snap=>{
-  const cloud=snap.docs.map(d=>({id:d.id,...d.data()}));
-  const localOnly=requests.filter(r=>!r.id);
-  requests=[...cloud,...localOnly].sort((a,b)=>(b.at||0)-(a.at||0));
-  store.set("requests",requests);
+  const cloud=snap.docs.map(d=>({id:d.id,...d.data()})).filter(isMyOrder);
+  const localOnly=myOrders().filter(r=>!r.id);
+  requests=[...cloud,...localOnly].filter(isMyOrder).sort((a,b)=>(b.at||0)-(a.at||0));
+  saveMyRequests();
   scheduleAllPaymentPopups();
   [...new Set(requests.map(r=>threadIdFor(r.clientId,r.editorId)))].forEach(scanPaymentScreenshots);
   if(!$("tab-home").classList.contains("hidden"))renderHome();
@@ -1096,6 +1150,7 @@ function cloudPushMsg(tid,msg,skipEnsure){
  return fbDb.collection("chats").doc(tid).collection("messages").add(msg);
 }
 function enterApp(){
+ loadMyPrivateData();
  hideSplash();$("loginPage").classList.add("hidden");$("rolePage").classList.add("hidden");$("appPage").classList.remove("hidden");$("bottomNav").classList.remove("hidden");
  const svcBtn=document.querySelector('nav button[data-tab="services"]');
  const ordBtn=document.querySelector('nav button[data-tab="orders"]');
@@ -1193,7 +1248,7 @@ function schedulePaymentPopup(r){
   refreshPaymentUI();
  },remain+250);
 }
-function scheduleAllPaymentPopups(){(requests||[]).forEach(schedulePaymentPopup)}
+function scheduleAllPaymentPopups(){myOrders().forEach(schedulePaymentPopup)}
 function orderDisplayStatus(r){
  const st=orderStatusKey(r);
  if(isPaidCompleted(r))return"Completed";
@@ -1214,7 +1269,7 @@ function threadPair(tid){
 }
 function ordersForThread(tid){
  const pair=threadPair(tid);
- return (requests||[]).filter(r=>r&&r.clientId===pair.clientId&&r.editorId===pair.editorId)
+ return myOrders().filter(r=>r.clientId===pair.clientId&&r.editorId===pair.editorId)
   .sort((a,b)=>(b.at||0)-(a.at||0));
 }
 function pendingOrderForThread(tid){return ordersForThread(tid).find(r=>orderStatusKey(r)==="pending")||null}
@@ -1242,7 +1297,7 @@ function isRequestThread(tid){const st=threadRequestState(tid);return st==="requ
 function updateOrderRecord(req,patch){
  if(!req)return;
  Object.assign(req,patch,{updatedAt:Date.now()});
- store.set("requests",requests);
+ saveMyRequests();
  cloudUpdateOrder(req,req.status,patch);
 }
 function completePaymentOrder(r,basis,proofMsg){
@@ -1285,8 +1340,8 @@ function scanPaymentScreenshots(tid){
  const pair=threadPair(tid);
  const acts=typeof chatActions==="function"?chatActions(tid):{deletedAll:{}};
  let changed=false;
- const usedProof=new Set((requests||[]).map(r=>r&&r.paymentScreenshotMsgId).filter(Boolean));
- (requests||[]).filter(r=>r&&r.clientId===pair.clientId&&r.editorId===pair.editorId&&
+ const usedProof=new Set(myOrders().map(r=>r&&r.paymentScreenshotMsgId).filter(Boolean));
+ myOrders().filter(r=>r.clientId===pair.clientId&&r.editorId===pair.editorId&&
   ["delivered","payment_sent","completed"].includes(orderStatusKey(r))&&!isPaidCompleted(r))
  .forEach(r=>{
   const proof=(chats[tid]||[]).find(m=>isPaymentScreenshotMsg(r,m)&&!acts.deletedAll[msgKey(m)]&&!usedProof.has(msgKey(m)));
@@ -1329,7 +1384,7 @@ function declineHireRequest(tid){
  if(!$("tab-home").classList.contains("hidden"))renderHome();
 }
 function orderAction(i,action){
- const r=requests[i];if(!r||!user)return;
+ const r=requests[i];if(!r||!user||!isMyOrder(r))return;
  const st=orderStatusKey(r);
  const tid=threadIdFor(r.clientId,r.editorId);
  if(action==="start"&&user.role==="editor"&&st==="accepted"){
@@ -1418,9 +1473,9 @@ function orderMatches(r){
 }
 function setOrderFilter(f){orderFilter=f;renderOrders()}
 function renderOrders(){
- $("orderCount").textContent=requests.length+" orders";
+ $("orderCount").textContent=myOrders().length+" orders";
  $("orderChips").innerHTML=ORDER_FILTERS.map(f=>`<button class="chip ${f===orderFilter?"sel":""}" onclick="setOrderFilter('${f}')">${f}</button>`).join("");
- const list=requests.map((r,i)=>({r:r,i:i})).filter(x=>orderMatches(x.r));
+ const list=requests.map((r,i)=>({r:r,i:i})).filter(x=>isMyOrder(x.r)&&orderMatches(x.r));
  $("orderList").innerHTML=list.length?list.map(({r,i})=>`
   <div class="req" style="margin-bottom:12px"><b>${esc(r.pkg||"Video editing order")}</b> <b style="color:#f43f4e">₹${r.price||0}</b>
   <p>Editor: ${esc(r.to||"Video Editor")}<br>Status: ${esc(orderDisplayStatus(r))}</p>
@@ -1463,10 +1518,11 @@ function avatarHTML(e){return e.photo?`<div class="avatar"><img src="${e.photo}"
 function renderHome(){
  const firstName=String(profile.fullName||user.name||"").trim().split(/\s+/)[0]||"";
  $("homeTitle").textContent=(user.role==="client"?"Welcome, ":"Hey, ")+firstName+" 👋";
- const pending=requests.filter(r=>orderStatusKey(r)==="pending").length;
- const active=requests.filter(r=>["accepted","active","delivered","payment_sent"].includes(orderStatusKey(r))||(orderStatusKey(r)==="completed"&&!isPaymentCompleted(r))).length;
- const done=requests.filter(isPaidCompleted).length;
- const earn=requests.filter(isPaidCompleted).reduce((a,r)=>a+(+r.price||0),0);
+ const mine=myOrders();
+ const pending=mine.filter(r=>orderStatusKey(r)==="pending").length;
+ const active=mine.filter(r=>["accepted","active","delivered","payment_sent"].includes(orderStatusKey(r))||(orderStatusKey(r)==="completed"&&!isPaymentCompleted(r))).length;
+ const done=mine.filter(isPaidCompleted).length;
+ const earn=mine.filter(isPaidCompleted).reduce((a,r)=>a+(+r.price||0),0);
  if(user.role==="editor"){
   $("homeSub").textContent="Here is your editor workspace.";
   $("homeStats").innerHTML=`
@@ -1483,7 +1539,7 @@ function renderHome(){
  }else{
   $("homeSub").textContent="Meet editors here. Their packages are in Explore.";
   $("homeStats").innerHTML=`
-   <div class="stat"><div class="k">MY<br>REQUESTS</div><div class="v">${requests.length}</div></div>
+   <div class="stat"><div class="k">MY<br>REQUESTS</div><div class="v">${mine.length}</div></div>
    <div class="stat"><div class="k">ACTIVE ORDERS</div><div class="v">${active}</div></div>
    <div class="stat"><div class="k">COMPLETED</div><div class="v">${done}</div></div>
    <div class="stat"><div class="k">EDITORS</div><div class="v red">${discoverEditors().length}</div></div>`;
@@ -1524,7 +1580,7 @@ function editorCardHTML(e,opts){
  <div class="row2"><button class="btn ghost" onclick="viewEditor('${e.id}')">👁 View Profile</button>
  ${canContact?`<button class="btn" onclick="openChat('${e.id}')">💬 Contact</button>`:own?`<button class="btn" onclick="showTab('services')">My packages</button>`:""}</div></div>`;
 }
-function toggleFav(id){favs=favs.includes(id)?favs.filter(x=>x!==id):[...favs,id];store.set("favs",favs);if(!$("tab-discover").classList.contains("hidden"))renderDiscover();if(!$("tab-home").classList.contains("hidden"))renderHome()}
+function toggleFav(id){favs=favs.includes(id)?favs.filter(x=>x!==id):[...favs,id];saveMyFavs();if(!$("tab-discover").classList.contains("hidden"))renderDiscover();if(!$("tab-home").classList.contains("hidden"))renderHome()}
 function renderCats(){$("catChips").innerHTML=CATS.map(c=>`<button class="chip ${c===cat?"sel":""}" onclick="cat='${c}';renderCats();renderDiscover()">${c}</button>`).join("")}
 function toggleAvailOnly(){availOnly=!availOnly;$("availOnly").classList.toggle("on",availOnly);renderDiscover()}
 function renderDiscover(){
@@ -1568,8 +1624,8 @@ function hirePkg(edId,i){
  const e=findEditor(edId);if(!e||e.role!=="editor")return;
  const p=e.packages[i];if(!p)return;
  const req={from:profile.fullName||user.name,clientId:user.uid,clientUsername:profile.username||"",to:e.name,editorId:e.id,pkg:p.name,price:p.price,status:"pending",paymentStatus:"pending",at:Date.now()};
- requests.unshift(req);store.set("requests",requests);
- cloudCreateOrder(req).then(id=>{if(id){req.id=id;store.set("requests",requests)}});
+ requests.unshift(req);saveMyRequests();
+ cloudCreateOrder(req).then(id=>{if(id){req.id=id;saveMyRequests()}});
  const tid=ensureClientThread(e,{hireRequest:true});
  if(tid)pushMsg(tid,`Hi! I would like to hire your "${p.name}" package (₹${p.price}). ${p.included}`,null,{hireRequest:true});
  closeSheet();toast("Request sent ✅ It is in Messages → Requests. Chat will open after the editor accepts or replies.");
@@ -2196,7 +2252,7 @@ function openChat(id){
  }
  const e=findEditor(id);
  if(!e||e.role!=="editor"){
-  const order=(requests||[]).find(r=>threadIdFor(r.clientId,r.editorId)===id&&orderStatusKey(r)==="pending");
+  const order=myOrders().find(r=>threadIdFor(r.clientId,r.editorId)===id&&orderStatusKey(r)==="pending");
   if(order)return toast(user&&user.role==="editor"?"This hire request is still syncing. Tap Accept in Requests to accept it.":"Request sent. Waiting for the editor to accept or reply.");
   return;
  }
@@ -3421,7 +3477,7 @@ function previousOrderStatus(status){
 }
 function renderPreviousOrders(){
  const box=$("previousOrders");if(!box||!user)return;
- const list=[...(requests||[])].filter(isPaidCompleted).sort((a,b)=>(b.at||0)-(a.at||0));
+ const list=myOrders().filter(isPaidCompleted).sort((a,b)=>(b.at||0)-(a.at||0));
  box.innerHTML=`<section class="prev-orders" aria-label="Previous orders">
   <div class="prev-orders-head"><h2>Previous Orders</h2><span>${list.length} ${list.length===1?"order":"orders"}</span></div>
   ${list.length?list.map(r=>{
@@ -3470,8 +3526,8 @@ function pickWorkFile(inp){const f=inp.files[0];if(!f)return;pendingWorkFile=f;$
 function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Please enter a title.");
  const id="w"+Date.now();const w={id:id,title:t,fileName:pendingWorkFile?pendingWorkFile.name:""};
  if(pendingWorkFile)sessionMedia[id]={url:URL.createObjectURL(pendingWorkFile),type:pendingWorkFile.type};
- works.unshift(w);try{store.set("works",works)}catch(e){}pendingWorkFile=null;closeSheet();renderProfile();toast("Portfolio work added ✅")}
-function delWork(i){const w=works[i];if(w&&sessionMedia[w.id]){URL.revokeObjectURL(sessionMedia[w.id].url);delete sessionMedia[w.id]}works.splice(i,1);store.set("works",works);renderProfile()}
+ works.unshift(w);try{saveMyWorks()}catch(e){}pendingWorkFile=null;closeSheet();renderProfile();toast("Portfolio work added ✅")}
+function delWork(i){const w=works[i];if(w&&sessionMedia[w.id]){URL.revokeObjectURL(sessionMedia[w.id].url);delete sessionMedia[w.id]}works.splice(i,1);saveMyWorks();renderProfile()}
 let pickSkills=new Set(),pickSoftware=new Set();
 let editProfileFromSettings=false;
 function openEditProfile(fromSettings){
@@ -3523,7 +3579,7 @@ function getPaymentHistory(){
  if(!user||!user.uid)return[];
  const isClient=payIsClient();
  const seen=new Set(),out=[];
- [...(requests||[])].filter(isPaidCompleted)
+ myOrders().filter(isPaidCompleted)
   .sort((a,b)=>((b.paymentConfirmedAt||b.completedAt||b.updatedAt||b.at||0)-(a.paymentConfirmedAt||a.completedAt||a.updatedAt||a.at||0)))
   .forEach(r=>{
    const key=r.id||[r.clientId,r.editorId,r.pkg,r.price,r.at].join("|");
@@ -3649,7 +3705,7 @@ function openPrivacyPolicy(){
  <h3>Why we use it</h3>
  <ul><li>To run your account and keep you logged in.</li><li>To show editors with a launched package to clients in Explore, so clients can contact and hire them.</li><li>To deliver messages, files, voice notes and calls between a client and an editor.</li><li>To show Online / Offline and typing or recording status inside the app.</li></ul>
  <h3>Who can see what</h3>
- <p>Client accounts are never shown in the editor directory, and editors cannot message a client first. A conversation starts only when a client messages or hires an editor. Messages and files in a chat are visible only to the two people in that chat.</p>
+ <p>Client accounts are never shown in the editor directory, and editors cannot message a client first. A conversation starts only when a client messages or hires an editor. Messages and files in a chat are visible only to the two people in that chat. Your orders, Previous Orders and Payment History are visible only to you — another client or editor can never see your orders or payment history, and you cannot see theirs.</p>
  <h3>Payments</h3>
  <p>SKIL Edits does not take payment inside the app. An editor can share a payment QR code in chat and the client pays directly. Payment History records are added automatically only after payment is confirmed; they cannot be added or edited by hand.</p>
  <h3>Your choices</h3>
@@ -3721,7 +3777,7 @@ function openSupport(){
  <div class="support-quick">
  ${["Notifications are not coming","How does payment work?","Call is not connecting","How do I send large videos?"].map(q=>`<button onclick="askSupport('${q}')">${q}</button>`).join("")}
  </div>
- <div class="support-row"><textarea id="supportInput" placeholder="Type your problem..."></textarea><button class="btn" onclick="sendSupportProblem()">Send</button></div>`);
+ <div class="support-row"><textarea id="supportInput" placeholder="Type your problem..."></textarea><button class="btn" onclick="sendSupportProblem()">Send</button></div>`,true);
  paintSupport();
 }
 async function sendSupportProblem(){
