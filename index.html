@@ -171,6 +171,14 @@ textarea{min-height:86px;resize:vertical}
 .pay-main{flex:1;min-width:0}.pay-main b{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pay-main small{display:block;color:#8a8a8a;font-size:12.5px;margin-top:3px}
 .pay-amt{font-size:17px;font-weight:900;color:#34d399;flex:0 0 auto}
+.pay-amt.paid{color:#fb7185}
+.pay-avatar{width:52px;height:52px;flex:0 0 52px;border-radius:50%;background:linear-gradient(135deg,#ff2e4d,#7f1d2d);display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:900;color:#fff}
+.pay-status{display:inline-block;margin-top:5px;color:#34d399;font-size:11.5px;font-weight:800}
+.sheet-bg.full{align-items:stretch;background:#0a0a0a}
+.sheet.full{height:100dvh;max-height:none;border-radius:0;border-top:0;padding-top:calc(18px + env(safe-area-inset-top))}
+.payment-confirm{border-color:#14532d;background:linear-gradient(180deg,#10231a,#161616)}
+.payment-confirm .pc-q{font-size:16.5px;font-weight:900;color:#fff;line-height:1.4;margin-top:7px}
+.payment-confirm .pc-status{color:#fbbf24;font-weight:700}
 .pay-del{background:none;border:0;color:#737373;font-size:17px;cursor:pointer;padding:7px 2px;flex:0 0 auto}
 .pay-preview{margin-top:11px}.pay-preview img{width:100%;max-height:300px;object-fit:contain;border-radius:15px;background:#fff;border:1px solid #333}
 .pay-proof-full{width:100%;border-radius:16px;background:#fff;border:1px solid #333;margin-top:12px}
@@ -1215,11 +1223,20 @@ function orderAction(i,action){
   toast("Marked as delivered. Completed will show only after payment is confirmed.");
  }else if(action==="paid"&&user.role==="client"&&st==="delivered"){
   updateOrderRecord(r,{status:"payment_sent",paymentStatus:"sent",paymentSentAt:Date.now()});
+  pushMsg(threadIdFor(r.clientId,r.editorId),"✅ I have paid. Please check and confirm.");
   toast("Payment marked as sent. Please send the payment screenshot in chat.");
+ }else if(action==="clientPaidNo"&&user.role==="client"&&(st==="delivered"||st==="payment_sent")){
+  updateOrderRecord(r,{status:"delivered",paymentStatus:"not_paid",paymentClientAnswerAt:Date.now()});
+  toast("Okay. Please pay the editor and send the payment screenshot in chat.");
+ }else if(action==="paymentNo"&&user.role==="editor"&&(st==="delivered"||st==="payment_sent"||st==="completed")&&!isPaymentCompleted(r)){
+  updateOrderRecord(r,{status:"delivered",paymentStatus:"not_received",paymentNotReceivedAt:Date.now()});
+  pushMsg(threadIdFor(r.clientId,r.editorId),"Payment not received yet. Please check and send the payment screenshot.");
+  toast("Marked as payment not received.");
  }else if(action==="confirmPayment"&&user.role==="editor"&&(st==="delivered"||st==="payment_sent"||st==="completed")&&!isPaymentCompleted(r)){
   const now=Date.now();
   updateOrderRecord(r,{status:"completed",paymentStatus:"completed",paymentConfirmedAt:now,completedAt:now});
-  toast("Payment confirmed ✅ Order completed.");
+  pushMsg(threadIdFor(r.clientId,r.editorId),"✅ Payment received. Thank you!");
+  toast("Payment confirmed ✅ Order completed. Record added to Payment History.");
  }else if(action==="screenshot"&&user.role==="client"){
   const tid=threadIdFor(r.clientId,r.editorId);
   if(chatId!==tid)openChat(tid);
@@ -1230,7 +1247,7 @@ function orderAction(i,action){
  if(!$("tab-orders").classList.contains("hidden"))renderOrders();
  if(!$("tab-messages").classList.contains("hidden"))renderMessages();
  if(!$("tab-profile").classList.contains("hidden"))renderPreviousOrders();
- if(chatId)refreshChatRequestUI();
+ if(chatId&&$("chatBody"))paintChat();else if(chatId)refreshChatRequestUI();
 }
 function orderActionButtons(r,i){
  const st=orderStatusKey(r);if(!user)return"";
@@ -1238,10 +1255,10 @@ function orderActionButtons(r,i){
   if(st==="accepted")return`<div class="row2"><button class="btn" onclick="orderAction(${i},'start')">Start work</button><button class="btn ghost" onclick="orderAction(${i},'deliver')">Mark delivered</button></div>`;
   if(st==="active")return`<button class="btn single" onclick="orderAction(${i},'deliver')">Mark delivered</button>`;
   if((st==="delivered"||st==="payment_sent"||st==="completed")&&!isPaymentCompleted(r))
-   return`<button class="btn single" onclick="orderAction(${i},'confirmPayment')">Confirm payment received ✓</button>`;
+   return`<div class="row2"><button class="btn" onclick="orderAction(${i},'confirmPayment')">Yes, received ✓</button><button class="btn ghost" onclick="orderAction(${i},'paymentNo')">No, not yet</button></div>`;
  }
  if(user.role==="client"){
-  if(st==="delivered")return`<div class="row2"><button class="btn" onclick="orderAction(${i},'paid')">I have paid</button><button class="btn ghost" onclick="orderAction(${i},'screenshot')">Send screenshot</button></div>`;
+  if(st==="delivered")return`<div class="row2"><button class="btn" onclick="orderAction(${i},'paid')">Yes, I have paid</button><button class="btn ghost" onclick="orderAction(${i},'clientPaidNo')">No, not yet</button></div><button class="btn ghost single" style="margin-top:10px" onclick="orderAction(${i},'screenshot')">Send payment screenshot</button>`;
   if(st==="payment_sent")return`<button class="btn ghost single" onclick="orderAction(${i},'screenshot')">Send payment screenshot</button>`;
  }
  return"";
@@ -1958,12 +1975,20 @@ function refreshChatRequestUI(){
    ?(st==="accepted"?"Start the work, then mark it delivered. Completed and Earnings will show only after payment confirmation."
     :st==="active"?"Mark delivered when the work is ready. Completed and Earnings will show only after payment confirmation."
     :"Check the payment screenshot in chat, then confirm payment received. Only then will Completed and Earnings update.")
-   :(st==="delivered"?"Pay the editor, tap I have paid, and send the payment screenshot in chat."
-    :st==="payment_sent"?"Payment screenshot bhej do. Editor confirm karega, tabhi order Completed dikhega."
+   :(st==="delivered"?"Pay the editor, tap Yes, and send the payment screenshot in chat."
+    :st==="payment_sent"?"Please send the payment screenshot. Completed will show only after the editor confirms payment."
     :"Order is in progress. Completed will show only after payment is confirmed.");
-  html=`<div class="order-banner"><b>${esc(order.pkg||"Order")} • ₹${esc(order.price||0)}</b><p>Status: ${esc(orderDisplayStatus(order))}<br>${esc(hint)}</p>${orderActionButtons(order,i)}</div>`;
+  if(["delivered","payment_sent"].includes(st)||(st==="completed"&&!isPaymentCompleted(order))){
+   const amt="₹"+esc(order.price||0),pkg=esc(order.pkg||"Order");
+   const notReceived=order.paymentStatus==="not_received";
+   html=user.role==="editor"
+    ?`<div class="order-banner payment-confirm"><b>💰 Payment confirmation</b><div class="pc-q">Did you receive the payment of ${amt} from ${esc(order.from||"the client")}?</div><p>${pkg} • Check the payment screenshot in this chat. Tap Yes only if the money has reached you. Then the order will show Completed, Earnings will update, and the record will be added to Payment History on both sides.</p>${notReceived?`<p class="pc-status">You marked: payment not received yet.</p>`:""}${orderActionButtons(order,i)}</div>`
+    :`<div class="order-banner payment-confirm"><b>💰 Payment confirmation</b><div class="pc-q">Did the editor receive your payment of ${amt}?</div><p>${pkg} • ${st==="payment_sent"?"Waiting for the editor to confirm. Please send the payment screenshot in this chat.":notReceived?"The editor has not received the payment yet. Please pay and send the payment screenshot in this chat.":"Pay the editor and send the payment screenshot in this chat. Completed will show only after the editor confirms payment."}</p>${orderActionButtons(order,i)}</div>`;
+  }else{
+   html=`<div class="order-banner"><b>${esc(order.pkg||"Order")} • ₹${esc(order.price||0)}</b><p>Status: ${esc(orderDisplayStatus(order))}<br>${esc(hint)}</p>${orderActionButtons(order,i)}</div>`;
+  }
  }else if(order&&isPaidCompleted(order)){
-  html=`<div class="order-banner"><b>${esc(order.pkg||"Order")} • ₹${esc(order.price||0)}</b><p>Status: Completed • Payment confirmed ✓</p></div>`;
+  html=`<div class="order-banner payment-confirm"><b>${esc(order.pkg||"Order")} • ₹${esc(order.price||0)}</b><p>Status: Completed • Payment confirmed ✓<br>Record added to Payment History on both sides.</p></div>`;
  }
  box.innerHTML=html;
  /* Client Requests mein aage message/call nahi kar sakta. Editor
@@ -3338,13 +3363,15 @@ function getPaymentHistory(){
  const isClient=payIsClient();
  const seen=new Set(),out=[];
  [...(requests||[])].filter(isPaidCompleted)
-  .sort((a,b)=>((b.updatedAt||b.at||0)-(a.updatedAt||a.at||0)))
+  .sort((a,b)=>((b.paymentConfirmedAt||b.completedAt||b.updatedAt||b.at||0)-(a.paymentConfirmedAt||a.completedAt||a.updatedAt||a.at||0)))
   .forEach(r=>{
    const key=r.id||[r.clientId,r.editorId,r.pkg,r.price,r.at].join("|");
    if(seen.has(key))return;seen.add(key);
    const ts=r.paymentConfirmedAt||r.completedAt||r.updatedAt||r.at||0;
    const d=ts?new Date(ts):null,pad=n=>String(n).padStart(2,"0");
    out.push({id:String(key),clientName:isClient?(r.to||"Editor"):(r.from||"Client"),
+    payerName:r.from||"Client",payeeName:r.to||"Editor",
+    otherName:isClient?(r.to||"Editor"):(r.from||"Client"),
     amount:+r.price||0,pkg:r.pkg||"",
     date:d?d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()):"",
     createdAt:ts});
@@ -3358,14 +3385,19 @@ function fmtPayDate(d){
  return new Date(+m[1],+m[2]-1,+m[3]).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"});
 }
 function payIsClient(){return !!(user&&user.role==="client")}
+function fmtPayDateTime(ts){
+ if(!ts)return "";
+ return new Date(ts).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})+" • "+
+  new Date(ts).toLocaleTimeString("en-IN",{hour:"numeric",minute:"2-digit"});
+}
 function openPaymentHistory(){
  const isClient=payIsClient();
  const list=getPaymentHistory();
  const total=list.reduce((sum,x)=>sum+(+x.amount||0),0);
  openSheet(`<div class="sheet-head"><h2>Payment History</h2><button class="sheet-x" aria-label="Back to settings" onclick="openSettings()">✕</button></div>
- <p class="sub">${isClient?"Payments you made to editors.":"Payments you received from clients."} Records are added automatically only after payment is confirmed — they cannot be added or edited by hand.</p>
+ <p class="sub">${isClient?"Payments you made to editors.":"Payments you received from clients."} Records are added automatically only after the editor confirms payment in chat — they cannot be added, edited or deleted by hand.</p>
  <div class="pay-total"><small>${isClient?"TOTAL PAID":"TOTAL RECEIVED"}</small><b>${fmtAmount(total)}</b></div>
- ${list.length?list.map(x=>`<div class="pay-item"><div class="pay-no-proof">🧾</div><div class="pay-main"><b>${esc(x.clientName)}</b><small>${fmtPayDate(x.date)}${x.pkg?" • "+esc(x.pkg):""} • Payment confirmed</small></div><div class="pay-amt">${fmtAmount(x.amount)}</div></div>`).join(""):`<div class="empty"><div class="ic">💰</div><h3>No payments yet</h3><p>${isClient?"When payment for your order is confirmed, the payment record will appear here automatically.":"When a client's payment is confirmed, the payment record will appear here automatically."}</p></div>`}`);
+ ${list.length?list.map(x=>`<div class="pay-item"><div class="pay-avatar">${esc(String(x.otherName||"?").trim()[0]||"?")}</div><div class="pay-main"><b>${isClient?"Paid to ":"Received from "}${esc(x.otherName)}</b><small>${esc(fmtPayDateTime(x.createdAt))}${x.pkg?" • "+esc(x.pkg):""}</small><span class="pay-status">✓ Payment confirmed</span></div><div class="pay-amt ${isClient?"paid":""}">${isClient?"−":"+"}${fmtAmount(x.amount)}</div></div>`).join(""):`<div class="empty"><div class="ic">💰</div><h3>No payments yet</h3><p>${isClient?"When the editor confirms your payment in chat, the record will appear here automatically.":"When you confirm a client's payment in chat, the record will appear here automatically."}</p></div>`}`,true);
 }
 function openSettings(){
  const name=(profile&&profile.fullName)||(user&&user.name)||"SKIL Edits";
@@ -3549,7 +3581,7 @@ async function sendSupportProblem(){
  }catch(e){}
  toast("Problem sent");
 }
-function openSheet(html){$("sheetRoot").innerHTML=`<div class="sheet-bg" onclick="if(event.target===this)closeSheet()"><div class="sheet">${html}</div></div>`}
+function openSheet(html,full){$("sheetRoot").innerHTML=`<div class="sheet-bg${full?" full":""}" onclick="if(event.target===this)closeSheet()"><div class="sheet${full?" full":""}">${html}</div></div>`}
 function closeSheet(){$("sheetRoot").innerHTML=""}
 /* Ek baar login ke baad link kholne par seedha andar:
    cached user ho to turant dashboard, Firebase peeche se confirm karega.
