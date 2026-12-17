@@ -1304,6 +1304,61 @@ async function syncOwnToCloud(){
  }catch(e){lastErr=e}
  if(ok){cloudReady=true;cloudNote("")}else if(lastErr)cloudFail(lastErr);
 }
+/* ===== Message fast karne ke liye render/persist scheduler =====
+   Ek hi frame mein kai snapshot aayein to paint/render ek hi baar ho.
+   localStorage par poori chat (photo/chunk data ke saath) har message
+   par likhne se phone atak jata tha aur message late dikhta tha;
+   ab persist thoda ruk kar, bina chunk data ke hoga (cloud se wapas
+   aa jata hai). */
+let paintChatQueued=false,renderMsgsQueued=false,lastChunkPaintAt=0;
+function schedulePaintChat(){
+ if(paintChatQueued)return;paintChatQueued=true;
+ requestAnimationFrame(()=>{paintChatQueued=false;if(chatId&&$("chatBody"))paintChat()});
+}
+function scheduleChunkPaintChat(){
+ const now=Date.now();
+ if(now-lastChunkPaintAt<600)return;lastChunkPaintAt=now;
+ schedulePaintChat();
+}
+function scheduleRenderMessages(){
+ if(renderMsgsQueued)return;renderMsgsQueued=true;
+ requestAnimationFrame(()=>{renderMsgsQueued=false;
+  const t=$("tab-messages");if(t&&!t.classList.contains("hidden"))renderMessages()});
+}
+let persistChatsTimer=null,persistMetaTimer=null;
+function persistChatsNow(){
+ persistChatsTimer=null;
+ try{
+  const copy={};
+  for(const tid in chats){
+   copy[tid]=(chats[tid]||[]).filter(m=>m&&m.type!=="chunk"&&m.type!=="videoChunk").map(m=>{
+    if(m.data&&String(m.data).length>200000){const c={...m};delete c.data;return c}
+    if(m.image&&String(m.image).length>300000){const c={...m};delete c.image;return c}
+    return m;
+   });
+  }
+  const str=JSON.stringify(copy);
+  if(str.length<=3500000)localStorage.setItem("skil5_chats",str);
+ }catch(e){}
+}
+function schedulePersistChats(){
+ if(persistChatsTimer)return;
+ persistChatsTimer=setTimeout(persistChatsNow,800);
+}
+function schedulePersistChatMeta(){
+ if(persistMetaTimer)return;
+ persistMetaTimer=setTimeout(()=>{persistMetaTimer=null;try{store.set("chatMeta",chatMeta)}catch(e){}},800);
+}
+document.addEventListener("visibilitychange",()=>{if(document.hidden){if(persistChatsTimer){clearTimeout(persistChatsTimer);persistChatsNow()}}});
+let editorsMeaningfulSig="";
+function editorDirectorySig(list){
+ return list.map(e=>[e.id,e.name||"",e.username||"",e.bio||"",e.available?1:0,e.price||"",
+  (e.skills||[]).join(","),(e.software||[]).join(","),e.experience||"",e.specialization||"",
+  e.photo?String(e.photo).length+":"+String(e.photo).slice(-24):"",
+  JSON.stringify(e.packages||[]),
+  (e.portfolio||[]).map(w=>(w.id||w.title||"")+"|"+(w.title||"")+"|"+(w.mediaData?String(w.mediaData).length:0)+"|"+(w.chunks||0)).join(",")
+ ].join("~")).join("||");
+}
 function startCloud(){
  stopCloud();
  if(!fbDb||!user)return;
@@ -1312,11 +1367,18 @@ function startCloud(){
   sharedEditors=snap.docs.map(d=>{const x=d.data();return{...x,id:d.id,uid:d.id,role:"editor"}}).filter(e=>e.role==="editor");
   editorsDirectoryLoaded=true;
   cloudReady=true;cloudNote("");
+  /* Har editor ka seenAt heartbeat har 20 second mein snapshot lata hai.
+     Sirf heartbeat badla ho to poori screen dobara mat banao — Online/
+     Offline wala 1-second check khud sambhal lega. Isi bheed se message
+     late dikh raha tha. */
+  const dirSig=editorDirectorySig(sharedEditors);
+  if(dirSig===editorsMeaningfulSig)return;
+  editorsMeaningfulSig=dirSig;
   if(!$("tab-discover").classList.contains("hidden"))renderDiscover();
   if(!$("tab-home").classList.contains("hidden"))renderHome();
   /* Editor ne package delete kiya ho to client ke Explore ke saath-saath
      Messages/Requests aur khuli chat ka Accept/Decline bhi turant hatega. */
-  if(!$("tab-messages").classList.contains("hidden"))renderMessages();
+  scheduleRenderMessages();
   if(!$("tab-orders").classList.contains("hidden"))renderOrders();
   if(chatId)refreshChatRequestUI();
  },cloudFail));
@@ -1382,7 +1444,9 @@ function startCloud(){
  },cloudFail));
  /* Chats jahan main client ya editor hoon */
  if(user.role)cloudUnsubs.push(fbDb.collection("chats").where(field,"==",user.uid).onSnapshot(snap=>{
-  snap.docs.forEach(d=>{
+  let metaMeaningful=false;
+  snap.docChanges().forEach(ch=>{
+   const d=ch.doc;
    cloudChatDocs.add(d.id);
    const m=d.data();if(m.initiatedByRole!=="client")return;
    const prevMeta=chatMeta[d.id]||{};
@@ -1393,16 +1457,67 @@ function startCloud(){
     chatMeta[d.id].requestState=prevMeta.requestState;
     chatMeta[d.id].requestUpdatedAt=prevMeta.requestUpdatedAt;
    }
-   store.set("chatMeta",chatMeta);
-   if(!chatUnsubs[d.id])chatUnsubs[d.id]=fbDb.collection("chats").doc(d.id).collection("messages").orderBy("at").onSnapshot(ms=>{
-    chats[d.id]=ms.docs.map(x=>({...x.data(),_id:x.id}));checkNewMsgNotifications(d.id,chats[d.id]);syncDeliveredVideoFromChat(d.id);scanPaymentScreenshots(d.id);[...(chats[d.id]||[])].sort((a,b)=>((a.at||0)-(b.at||0))||(signalOrder(a)-signalOrder(b))).forEach(m=>handleCallSignal(d.id,m));safePersistChats()
-    if(chatId===d.id&&$("chatBody"))paintChat();
-    if(chatId===d.id){updateChatPresence();renderActivityBubble()}
-    if(!$("tab-messages").classList.contains("hidden"))renderMessages();
-   },cloudFail);
+   /* Sirf seenAt heartbeat badla hai to list dobara mat banao;
+      naam/photo/request/activity badle tabhi render karo. */
+   const actKey=x=>x?((x.kind||"")+"@"+(x.at||0)):"";
+   if(prevMeta.requestState!==chatMeta[d.id].requestState
+    ||prevMeta.clientName!==m.clientName||prevMeta.editorName!==m.editorName
+    ||prevMeta.clientPhoto!==m.clientPhoto||prevMeta.editorPhoto!==m.editorPhoto
+    ||actKey(prevMeta.clientActivity)!==actKey(m.clientActivity)
+    ||actKey(prevMeta.editorActivity)!==actKey(m.editorActivity))metaMeaningful=true;
+   if(!chatUnsubs[d.id]){
+    if(!chats[d.id])chats[d.id]=[];
+    chatUnsubs[d.id]=fbDb.collection("chats").doc(d.id).collection("messages").orderBy("at").onSnapshot(ms=>{
+     /* Poori chat har snapshot par dobara mat banao (badi video ke
+        hazaaron chunk ke saath yahi sabse badi deri thi). Sirf badle
+        hue message jodo/badlo. */
+     const changes=ms.docChanges();
+     if(!changes.length)return;
+     const list=chats[d.id]||(chats[d.id]=[]);
+     const byId=new Map(),byCid=new Map();
+     list.forEach((x,i)=>{if(x._id)byId.set(x._id,i);if(x.cid&&!x._id)byCid.set(x.cid,i)});
+     let meaningful=false;const fresh=[];const signals=[];
+     changes.forEach(c=>{
+      if(c.type==="removed"){
+       const i=byId.get(c.doc.id);
+       if(i!==undefined){list.splice(i,1);byId.clear();byCid.clear();
+        list.forEach((x,j)=>{if(x._id)byId.set(x._id,j);if(x.cid&&!x._id)byCid.set(x.cid,j)})}
+       meaningful=true;return;
+      }
+      const data={...c.doc.data(),_id:c.doc.id};
+      let i=byId.get(c.doc.id);
+      if(i===undefined&&data.cid)i=byCid.get(data.cid);
+      if(i!==undefined){list[i]=data;byId.set(c.doc.id,i)}
+      else{
+       let pos=list.length;
+       while(pos>0&&(list[pos-1].at||0)>(data.at||0))pos--;
+       list.splice(pos,0,data);
+       byId.clear();byCid.clear();
+       list.forEach((x,j)=>{if(x._id)byId.set(x._id,j);if(x.cid&&!x._id)byCid.set(x.cid,j)});
+      }
+      if(data.type==="callSignal")signals.push(data);
+      else if(data.type!=="chunk"&&data.type!=="videoChunk"){meaningful=true;fresh.push(data)}
+     });
+     signals.sort((a,b)=>((a.at||0)-(b.at||0))||(signalOrder(a)-signalOrder(b)))
+      .forEach(m=>handleCallSignal(d.id,m));
+     if(meaningful){
+      checkNewMsgNotifications(d.id,fresh);
+      syncDeliveredVideoFromChat(d.id);scanPaymentScreenshots(d.id);
+      schedulePersistChats();
+      if(chatId===d.id&&$("chatBody"))schedulePaintChat();
+      scheduleRenderMessages();
+     }else if(chatId===d.id&&$("chatBody")){
+      /* Chunk aa rahe hain: download % dikhana hai, lekin har chunk
+         par poori chat paint mat karo. */
+      scheduleChunkPaintChat();
+     }
+     if(chatId===d.id){updateChatPresence();renderActivityBubble()}
+    },cloudFail);
+   }
   });
-  if(chatId){updateChatPresence();renderActivityBubble();refreshChatRequestUI()}
-  if(!$("tab-messages").classList.contains("hidden"))renderMessages();
+  schedulePersistChatMeta();
+  if(chatId){updateChatPresence();renderActivityBubble();if(metaMeaningful)refreshChatRequestUI()}
+  if(metaMeaningful)scheduleRenderMessages();
  },cloudFail));
  startPresence();
 }
@@ -1416,12 +1531,24 @@ async function cloudUpdateOrder(req,status,extra){
 }
 function cloudEnsureThread(tid,includeState){
  if(!fbDb||!chatMeta[tid])return Promise.resolve();
+ /* Chat doc cloud par pehle se hai to har message se pehle poora meta
+    (photo data samet) dobara bhejne ki zaroorat nahi — yahi extra
+    round-trip message ko late kar raha tha. Sirf request state
+    badalna ho to wahi chhota hissa bhejo. */
+ if(cloudChatDocs.has(tid)){
+  if(!includeState)return Promise.resolve();
+  const st={requestState:chatMeta[tid].requestState||"primary",
+   requestUpdatedAt:chatMeta[tid].requestUpdatedAt||Date.now(),
+   hireRequestAt:chatMeta[tid].hireRequestAt||0};
+  return fbDb.collection("chats").doc(tid).set(st,{merge:true}).catch(cloudFail);
+ }
  const meta={...chatMeta[tid]};delete meta.clientSeenAt;delete meta.editorSeenAt;delete meta.clientActivity;delete meta.editorActivity;
  /* Request state sirf wahi bheje jo use badal raha hai (hire/accept/
     decline). Warna ek phone ki purani "request" copy dusre phone ki
     Accept ko kuchal kar editor/client dono ko phir lock kar deti thi. */
  if(!includeState){delete meta.requestState;delete meta.requestUpdatedAt;delete meta.hireRequestAt}
- return fbDb.collection("chats").doc(tid).set(meta,{merge:true}).catch(cloudFail);
+ return fbDb.collection("chats").doc(tid).set(meta,{merge:true})
+  .then(()=>{cloudChatDocs.add(tid)}).catch(cloudFail);
 }
 /* Online/Offline: har banda apne chat doc mein apna "seenAt" heartbeat
    likhta hai (rules participant ko update allow karte hain, isliye rules
@@ -1453,13 +1580,21 @@ function otherActivity(tid){
 function writeActivity(tid,kind){
  if(!fbDb||!user||!user.role||!tid||!chatMeta[tid]||!canAccessThread(tid))return;
  const now=Date.now();
- const meta={...chatMeta[tid]};
- delete meta.clientSeenAt;delete meta.editorSeenAt;delete meta.clientActivity;delete meta.editorActivity;
- delete meta.requestState;delete meta.requestUpdatedAt;delete meta.hireRequestAt;
- meta[mySeenField()]=now;
- meta[myActivityField()]=kind?{kind:kind,at:now}:{kind:"",at:0};
- chatMeta[tid][myActivityField()]=meta[myActivityField()];
- fbDb.collection("chats").doc(tid).set(meta,{merge:true}).catch(()=>{});
+ const act=kind?{kind:kind,at:now}:{kind:"",at:0};
+ chatMeta[tid][myActivityField()]=act;
+ chatMeta[tid][mySeenField()]=now;
+ if(cloudChatDocs.has(tid)){
+  /* Typing ke har signal par poora meta (photo samet) mat bhejo. */
+  const meta={};meta[mySeenField()]=now;meta[myActivityField()]=act;
+  fbDb.collection("chats").doc(tid).set(meta,{merge:true}).catch(()=>{});
+ }else{
+  const meta={...chatMeta[tid]};
+  delete meta.clientSeenAt;delete meta.editorSeenAt;delete meta.clientActivity;delete meta.editorActivity;
+  delete meta.requestState;delete meta.requestUpdatedAt;delete meta.hireRequestAt;
+  meta[mySeenField()]=now;meta[myActivityField()]=act;
+  fbDb.collection("chats").doc(tid).set(meta,{merge:true})
+   .then(()=>{cloudChatDocs.add(tid)}).catch(()=>{});
+ }
 }
 function setMyActivity(kind){
  if(!chatId)return;
@@ -1546,8 +1681,18 @@ function heartbeatPresence(){
    else{m.editorName=profile.fullName||user.name;m.editorUsername=profile.username||"";m.editorPhoto=profile.photo||""}
   }
   m[field]=now;
-  const meta={...m};delete meta.clientSeenAt;delete meta.editorSeenAt;delete meta.clientActivity;delete meta.editorActivity;delete meta.requestState;delete meta.requestUpdatedAt;delete meta.hireRequestAt;meta[field]=now;
-  fbDb.collection("chats").doc(tid).set(meta,{merge:true}).catch(()=>{});
+  if(cloudChatDocs.has(tid)){
+   /* Heartbeat mein sirf seenAt + apni profile jaankari bhejo,
+      poora meta photo samet har 20 second mein nahi. */
+   const meta={};meta[field]=now;
+   if(user.role==="client"){meta.clientName=m.clientName;meta.clientUsername=m.clientUsername;meta.clientPhoto=m.clientPhoto;meta.clientBio=m.clientBio}
+   else{meta.editorName=m.editorName;meta.editorUsername=m.editorUsername;meta.editorPhoto=m.editorPhoto}
+   fbDb.collection("chats").doc(tid).set(meta,{merge:true}).catch(()=>{});
+  }else{
+   const meta={...m};delete meta.clientSeenAt;delete meta.editorSeenAt;delete meta.clientActivity;delete meta.editorActivity;delete meta.requestState;delete meta.requestUpdatedAt;delete meta.hireRequestAt;meta[field]=now;
+   fbDb.collection("chats").doc(tid).set(meta,{merge:true})
+    .then(()=>{cloudChatDocs.add(tid)}).catch(()=>{});
+  }
  });
  updateChatPresence();
 }
@@ -1564,11 +1709,14 @@ async function cloudPushMsg(tid,msg,skipEnsure){
     chalta tha. Editor doc bana nahi sakta (sirf client shuru karta
     hai), isliye client ka doc banana aur editor ka reply dono isi
     ek raste se pakke honge. Ek retry bhi hai. */
- if(!skipEnsure)await cloudEnsureThread(tid);
+ /* Doc pehle se cloud par hai to seedha message bhejo — beech wala
+    extra round-trip hi message late kar raha tha. */
+ if(!skipEnsure&&!cloudChatDocs.has(tid))await cloudEnsureThread(tid);
  try{
   return await fbDb.collection("chats").doc(tid).collection("messages").add(msg);
  }catch(e){
   await new Promise(r=>setTimeout(r,900));
+  cloudChatDocs.delete(tid);
   if(!skipEnsure)await cloudEnsureThread(tid);
   return fbDb.collection("chats").doc(tid).collection("messages").add(msg);
  }
@@ -2363,7 +2511,7 @@ function fmtFileSize(n){n=+n||0;if(n>=1073741824)return (n/1073741824).toFixed(2
 /* Bade media chunks localStorage mein save karne ki koshish mat karo:
    quota lagbhag 5-10 MB hai aur poori chat ko string banane se app atak sakta hai.
    Cloud par data safe rehta hai, wahi se wapas aa jata hai. */
-function safePersistChats(){try{let total=0;for(const tid in chats){for(const m of (chats[tid]||[])){if(m&&m.data)total+=String(m.data).length;if(total>3500000)return}}store.set("chats",chats)}catch(e){}}
+function safePersistChats(){schedulePersistChats()}
 const chatVideoCache={};/* apni bheji video turant dikhane ke liye (cloud par nahi jata) */
 let lastChatMsgAt=0;
 let chatUploadQueue=Promise.resolve();/* multiple bade video ek-ek karke jayenge, saare ek saath nahi */
@@ -2461,7 +2609,7 @@ function pushMsg(tid,text,media,opts){
    if(total>4)toast("Sending "+label+" ("+fmtFileSize(uploadFile.size)+")... Please keep the app open.");
    const worker=async()=>{while(next<total){const i=next++;
      const buf=await uploadFile.slice(i*CHAT_CHUNK_RAW,(i+1)*CHAT_CHUNK_RAW).arrayBuffer();
-     await cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:msg.at,type:"chunk",chunkOf:msg.id,index:i,data:bytesToB64(new Uint8Array(buf))});
+     await cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:msg.at,type:"chunk",chunkOf:msg.id,index:i,data:bytesToB64(new Uint8Array(buf))},true);
      done++;const pct=Math.floor(done/total*100);
      if(total>4&&pct>=lastPct+10&&pct<100){lastPct=pct;toast("Sending "+label+"... "+pct+"% — please keep the app open.")}}};
    await Promise.all([worker(),worker(),worker(),worker()]);
@@ -2470,7 +2618,7 @@ function pushMsg(tid,text,media,opts){
   }
   await cloudPushMsg(tid,msg);
   if(chunks)for(let i=0;i<chunks.length;i++)
-   await cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:msg.at,type:"chunk",chunkOf:msg.id,index:i,data:chunks[i]});
+   await cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:msg.at,type:"chunk",chunkOf:msg.id,index:i,data:chunks[i]},true);
  };
  const runUpload=()=>uploadJob().catch(e=>{cloudFail(e);
   if(media)toast("This could not be sent online. Please check your connection and try again.");});
