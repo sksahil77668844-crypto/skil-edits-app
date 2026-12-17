@@ -151,6 +151,8 @@ textarea{min-height:86px;resize:vertical}
 .prev-order .po-status.active,.prev-order .po-status.accepted,.prev-order .po-status.delivered{background:#241016;color:#fb7185}
 .prev-orders-empty{background:#141414;border:1px solid #262626;border-radius:18px;padding:20px 16px;text-align:center;color:#8a8a8a;font-size:14px}
 .port-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.port-media{width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;margin:8px 0;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.port-media video{width:100%;height:100%;object-fit:contain;display:block;background:#000}
 .port-head .btn{width:auto;margin:0;padding:9px 14px;background:#1c1c1c;border:1px solid #333;box-shadow:none;font-size:13px}
 .profile-topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
 .settings-btn{width:46px;height:46px;border-radius:50%;border:1px solid #333;background:#1c1c1c;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
@@ -985,7 +987,7 @@ function portfolioHTML(list,own){
   const m=own?sessionMedia[w.id]:null;
   const src=m?m.url:(w.mediaData||"");
   const type=m?m.type:(w.mediaType||"");
-  if(src&&type.startsWith("video"))media=`<video src="${src}" controls playsinline preload="metadata" style="width:100%;border-radius:12px;margin:8px 0"></video>`;
+  if(src&&type.startsWith("video"))media=`<div class="port-media"><video src="${src}" controls playsinline preload="metadata"></video></div>`;
   else if(src)media=`<img src="${src}" style="width:100%;border-radius:12px;margin:8px 0">`;
   else if(w.fileName)media=`<p class="sub">${esc(w.fileName)}</p>`;
   return `<div class="req"><b>${esc(w.title)}</b>${media}</div>`;
@@ -3815,7 +3817,7 @@ function renderProfile(){
  <button class="btn" style="width:auto;padding:12px 26px;margin:16px auto 0;font-size:14px" onclick="openEditProfile()">✎ Edit profile</button>
  </div>`;
  const isEd=user.role==="editor";$("portHead").style.display=isEd?"flex":"none";$("portSub").style.display=isEd?"block":"none";$("workList").style.display=isEd?"block":"none";
- $("workList").innerHTML=works.length?works.map((w,i)=>{const m=sessionMedia[w.id];const src=m?m.url:(w.mediaData||"");const mt=m?m.type:(w.mediaType||"");const media=src?(mt.startsWith("video")?`<video src="${src}" controls playsinline preload="metadata" style="width:100%;border-radius:12px;margin:8px 0"></video>`:`<img src="${src}" style="width:100%;border-radius:12px;margin:8px 0">`):(w.fileName?`<p>${esc(w.fileName)}</p>`:"" );return `<div class="req"><b>${esc(w.title)}</b>${media}${w.link?`<p>${esc(w.link)}</p>`:""}
+ $("workList").innerHTML=works.length?works.map((w,i)=>{const m=sessionMedia[w.id];const src=m?m.url:(w.mediaData||"");const mt=m?m.type:(w.mediaType||"");const media=src?(mt.startsWith("video")?`<div class="port-media"><video src="${src}" controls playsinline preload="metadata"></video></div>`:`<img src="${src}" style="width:100%;border-radius:12px;margin:8px 0">`):(w.fileName?`<p>${esc(w.fileName)}</p>`:"" );return `<div class="req"><b>${esc(w.title)}</b>${media}${w.link?`<p>${esc(w.link)}</p>`:""}
  <button class="btn danger" style="padding:11px" onclick="delWork(${i})">Delete</button></div>`}).join("")
  :'<p class="sub" style="margin-bottom:16px">No portfolio work added yet.</p>';
 }
