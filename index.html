@@ -1045,9 +1045,9 @@ function msgKey(m){return m.cid||m.id||m._id||((m.at||0)+"_"+(m.from||"")+"_"+(m
 /* Edit sirf apne type kiye hue text message par hoga: dusre ke message par
    nahi, aur voice/photo/video/file par bhi nahi. */
 function isEditableText(m){return !!m&&!m.type&&!isChatImage(m.image)&&!!String(m.text||"").trim()}
-/* Save sirf dusre ke voice/video/photo/file par aayega.
-   Text chat par Save kabhi nahi, chahe apna ho ya dusre ka. */
-function canSaveMsg(m,mine){return !!m&&!mine&&(isChatImage(m.image)||m.type==="voice"||m.type==="video"||m.type==="file")}
+/* Save apne aur dusre, dono ke voice/video/photo/file par aayega.
+   Text chat par Save kabhi nahi. */
+function canSaveMsg(m,mine){return !!m&&(isChatImage(m.image)||m.type==="voice"||m.type==="video"||m.type==="file")}
 function editedText(acts,m){
  const e=acts&&acts.edited?acts.edited[msgKey(m)]:undefined;
  return e!==undefined?e:(m.text||"");
@@ -1148,11 +1148,11 @@ function openChatUI(title,subtitle,avatar){
  <input type="file" id="chatCamera" accept="image/*" capture="environment" style="display:none" onchange="pickChatFile(this)">
  <input type="file" id="chatPhotos" accept="image/*" multiple style="display:none" onchange="pickChatFile(this)">
  <input type="file" id="chatVideos" accept="video/*,.mkv,.avi,.mov,.m4v,.3gp,.wmv,.flv,.webm,.mpeg,.mpg" multiple style="display:none" onchange="pickChatFile(this)">
- <!-- Files: sirf extensions diye hain, koi image/* ya video/* wildcard nahi.
-      Isse Android camera/gallery chooser ke bajaye seedha file manager
-      (Documents) kholta hai, jahan se video file bhi chun sakte hain. -->
- <input type="file" id="chatFiles" multiple style="display:none" onchange="pickChatFile(this)"
-  accept=".mp4,.mov,.mkv,.avi,.m4v,.3gp,.wmv,.flv,.webm,.mpeg,.mpg,.jpg,.jpeg,.png,.webp,.gif,.bmp,.heic,.heif,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.rtf,.csv,.zip,.rar,.7z,.mp3,.wav,.ogg,.m4a,.aac,.flac,.psd,.ai,.prproj,.aep,.drp,.json,.xml,.html,.apk">
+ <!-- Files: accept bilkul nahi diya. accept mein image/video type ya
+      .mp4 jaisi extension hote hi Android Camera/Camcorder/Photos
+      chooser khol deta hai. Bina accept ke seedha file manager
+      (Documents) khulta hai, wahan se koi bhi file chun sakte hain. -->
+ <input type="file" id="chatFiles" multiple style="display:none" onchange="pickChatFile(this)">
  <input id="chatText" placeholder="Message" onkeydown="if(event.key==='Enter')sendMsg()">
  <button class="mic" id="chatMic" title="Voice message" aria-label="Voice message" onclick="toggleRecord()">${SVG_MIC}</button>
  <button id="chatSend" onclick="sendMsg()">➤</button></div></div>`;
