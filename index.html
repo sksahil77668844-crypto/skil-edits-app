@@ -6,7 +6,6 @@
 <title>SKIL Edits</title>
 <meta name="description" content="SKIL Edits - video editors and clients meet here.">
 <meta name="theme-color" content="#0a0a0a">
-<link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <script>/* App khulte hi sahi page: login yaad hai to seedha app/role,
    nahi hai to login page turant. Black screen / Please wait nahi. */
@@ -15,8 +14,6 @@ if(_bu&&_bu.uid){var _br=_bu.role||JSON.parse(localStorage.getItem("skil5_role_"
 document.documentElement.classList.add(_br?"boot-app":"boot-role")}}catch(e){}</script>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="SKIL Edits">
 <style>
@@ -638,7 +635,7 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 .msg-notif.dev-golden-notif .mn-reply-btn,.msg-notif.dev-golden-notif .mn-close{background:rgba(41,27,4,.88);border:1px solid rgba(253,224,71,.55);color:#fde68a}
 .msg-notif.dev-golden-notif .mn-reply-row input{background:rgba(0,0,0,.38);border:1px solid rgba(253,224,71,.48);color:#fff7dd}
 .msg-notif.dev-golden-notif .mn-send{background:linear-gradient(135deg,#f59e0b,#facc15 55%,#d97706);color:#241600}
-#toast{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);background:#fff;color:#000;padding:13px 22px;border-radius:999px;font-weight:700;z-index:120;display:none;max-width:90vw;text-align:center}
+#toast{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);background:#fff;color:#000;padding:13px 22px;border-radius:999px;font-weight:700;z-index:10050;display:none;max-width:90vw;text-align:center}
 .req{background:#161616;border:1px solid #262626;border-radius:16px;padding:14px;margin-bottom:10px}
 .req b{font-size:15px}.req p{color:#a3a3a3;margin-top:4px;line-height:1.45;font-size:14px}
 
@@ -656,7 +653,7 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 .auth-switch{text-align:center;color:#a3a3a3;margin-top:18px;font-size:15px}
 .auth-switch a{color:#f43f4e;font-weight:800;text-decoration:none;cursor:pointer}
 .forgot-row{text-align:right;margin-top:10px;font-size:14.5px}
-.forgot-row a{color:#f43f4e;font-weight:700;text-decoration:none;cursor:pointer}
+.forgot-row button{color:#f43f4e;font-weight:700;background:none;border:0;font-size:14.5px;cursor:pointer;padding:6px 0 6px 12px}
 
 /* ROLE CHOOSE PAGE */
 #rolePage{min-height:calc(100vh - 32px);display:flex;flex-direction:column;justify-content:center;padding:28px 4px 20px;position:relative}
@@ -683,24 +680,10 @@ html.boot-app #bottomNav{display:block!important}
 html.boot-role #rolePage{display:flex!important}
 .auth-err{display:none;background:#2a0d10;border:1px solid #5b1a20;color:#fb7185;border-radius:13px;padding:12px 14px;font-size:14px;margin-top:14px;line-height:1.45}
 
-/* Install app bar */
-#installBar{position:fixed;left:14px;right:14px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:9990;max-width:532px;margin:0 auto;background:#161616;border:1px solid #f43f4e;border-radius:18px;padding:12px 12px 12px 14px;display:flex;align-items:center;gap:11px;box-shadow:0 14px 44px rgba(0,0,0,.65)}
-#installBar img{width:44px;height:44px;border-radius:12px;object-fit:cover;flex:0 0 auto}
-#installBar .ib-main{flex:1;min-width:0}
-#installBar .ib-main b{display:block;font-size:15px}
-#installBar .ib-main span{display:block;font-size:12px;color:#a3a3a3;margin-top:2px;line-height:1.35}
-#installBtn{flex:0 0 auto;border:0;border-radius:12px;padding:11px 15px;background:linear-gradient(135deg,#ff2e4d,#f43f4e);color:#fff;font-size:14px;font-weight:800;cursor:pointer}
-#installClose{flex:0 0 auto;border:0;background:transparent;color:#a3a3a3;font-size:17px;cursor:pointer;padding:4px 2px}
 </style>
 </head>
 <body>
 
-<div id="installBar" class="hidden">
-<img src="icon.svg" alt="SKIL Edits">
-<div class="ib-main"><b>Install SKIL Edits</b><span>Download the app on your phone. It opens without the browser.</span></div>
-<button id="installBtn" onclick="installApp()">Install</button>
-<button id="installClose" aria-label="Close" onclick="hideInstallBar()">✕</button>
-</div>
 <div class="wrap">
 
 <!-- LOGIN: app khulte hi turant ye page, koi splash/Please wait nahi.
@@ -722,7 +705,7 @@ html.boot-role #rolePage{display:flex!important}
 <label>Password</label>
 <div class="passwrap"><input id="loginPass" type="password" placeholder="Enter 6 digit password" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()"><button class="eye" onclick="togglePass()" aria-label="Show password">👁</button></div>
 <p class="small" style="margin-top:7px">This is your SKIL Edits password. Do not use your Gmail password.</p>
-<p class="forgot-row hidden" id="forgotRow"><a onclick="forgotPassword()">Forgot password?</a></p>
+<p class="forgot-row" id="forgotRow"><button type="button" id="forgotBtn" onclick="forgotPassword()">Forgot password?</button></p>
 <div class="auth-err" id="authStatus" style="background:#0b1e3a;border-color:#1d4ed8;color:#93c5fd;font-weight:700"></div><div class="auth-err" id="authErr" role="alert"></div><div class="auth-err" id="authOk" style="background:#0b241a;border-color:#14532d;color:#34d399"></div>
 <button class="btn" id="authBtn" onclick="login()">Sign up</button>
 <p class="auth-switch" id="authSwitch">Already have an account? <a onclick="setAuthMode('login')">Log in</a></p>
@@ -1124,7 +1107,6 @@ function loadMyPackages(){if(!user)return;if(user.role==="editor"){const own=sto
 let authMode="signup";
 function setAuthMode(m){authMode=m;$("authErr").style.display="none";$("authOk").style.display="none";$("authStatus").style.display="none";
  $("signupExtra").classList.toggle("hidden",m==="login");
- $("forgotRow").classList.toggle("hidden",m!=="login");
  $("authTitle").textContent=m==="login"?"Welcome back":"Create account";
  $("authSub").textContent=m==="login"?"Log in to SKIL Edits.":"Join SKIL Edits in seconds.";
  $("authBtn").textContent=m==="login"?"Log in":"Sign up";
@@ -1215,20 +1197,29 @@ window.__skilGoogleCancelled=function(){setBusy(false);authError("Google sign-in
   }
  }catch(e){}
 })();
+let forgotSending=false;
 async function forgotPassword(){
+ if(forgotSending)return;
  const email=$("loginEmail").value.trim().toLowerCase();
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)){$("loginEmail").focus();return authError("Please enter your email above, then tap Forgot password.")}
  if(!fbReady())return;
- setBusy(true);
+ forgotSending=true;
+ const btn=$("forgotBtn");if(btn){btn.disabled=true;btn.style.opacity=.55}
+ setBusy(true);authStatus("Sending password reset link...");
  try{
+  await authPersistenceReady;
   await fbAuth.sendPasswordResetEmail(email);
-  authOk("Password reset link sent to your email. Please check your inbox and spam folder, set a new password, then log in.");
+  setBusy(false);
+  authOk("Password reset link sent to "+email+". Please check your inbox and spam folder, set a new password, then log in.");
  }catch(e){
+  setBusy(false);
   const c=e&&e.code||"";
   if(c.includes("user-not-found"))authError("No account found with this email. Please check the email or sign up.");
   else authError(fbErr(e));
+ }finally{
+  forgotSending=false;
+  if(btn){btn.disabled=false;btn.style.opacity=1}
  }
- setBusy(false);
 }
 async function login(){
  if(authMode==="signup"&&!$("termsBox").checked)return authError("Please accept the Terms above before creating your account.");
@@ -5009,17 +5000,45 @@ async function testNotification(){
  }
  settingsNotifications();
 }
-async function settingsChangePassword(){
+function settingsChangePassword(){
  const fbUser=fbAuth?fbAuth.currentUser:null;
  const email=(fbUser&&fbUser.email)||(user&&user.email)||"";
- if(!email)return toast("No email is connected to this account.");
- const isGoogle=fbUser&&fbUser.providerData.some(p=>p.providerId==="google.com");
- if(isGoogle)return toast("You signed in with Google. Manage your password in your Google account.");
- if(!confirm("Send a password reset link to "+email+"?"))return;
+ const isGoogle=!!(fbUser&&fbUser.providerData&&fbUser.providerData.some(p=>p.providerId==="google.com"));
+ openSheet(`<div class="sheet-head"><h2>Change password</h2><button class="sheet-x" aria-label="Back to settings" onclick="openSettings()">✕</button></div>
+ ${!email?`<p class="sub">No email is connected to this account.</p>`
+ :isGoogle?`<p class="sub">You signed in with Google (${esc(email)}), so there is no separate SKIL Edits password for this account.</p>
+ <p class="sub" style="margin-top:10px">To change your password, manage it in your Google account. You can keep signing in here with Google.</p>`
+ :`<p class="sub">We will send a secure password reset link to your email:</p>
+ <div class="settings-account" style="margin-top:14px"><b>${esc(email)}</b><span>Open the link in your email and set a new SKIL Edits password.</span></div>
+ <div id="changePassStatus" class="auth-err" role="alert"></div>
+ <button class="btn" id="changePassBtn" onclick="sendChangePasswordLink()">Send password reset link</button>
+ <p class="small" style="margin-top:12px">This is your SKIL Edits password. Do not use your Gmail password.</p>`}`,true);
+}
+let changePassSending=false;
+async function sendChangePasswordLink(){
+ if(changePassSending)return;
+ const fbUser=fbAuth?fbAuth.currentUser:null;
+ const email=(fbUser&&fbUser.email)||(user&&user.email)||"";
+ const box=$("changePassStatus"),btn=$("changePassBtn");
+ const show=(t,ok)=>{if(box){box.textContent=t;box.style.display="block";box.style.background=ok?"#0b241a":"#2a0d10";box.style.borderColor=ok?"#14532d":"#5b1a20";box.style.color=ok?"#34d399":"#fb7185"}};
+ if(!email)return show("No email is connected to this account.",false);
+ if(!fbAuth)return show("Please check your internet connection and try again.",false);
+ changePassSending=true;
+ if(btn){btn.disabled=true;btn.style.opacity=.55;btn.textContent="Sending..."}
+ show("Sending password reset link...",true);
  try{
+  await authPersistenceReady;
   await fbAuth.sendPasswordResetEmail(email);
-  toast("Password reset link sent. Please check your email ✅");
- }catch(e){toast("Could not send the reset link. Please try again.")}
+  show("Password reset link sent to "+email+". Please check your inbox and spam folder, then set your new password.",true);
+  if(btn)btn.textContent="Send again";
+ }catch(e){
+  const c=e&&e.code||"";
+  show(c.includes("user-not-found")?"No account found with this email. Please check the email.":fbErr(e),false);
+  if(btn)btn.textContent="Send password reset link";
+ }finally{
+  changePassSending=false;
+  if(btn){btn.disabled=false;btn.style.opacity=1}
+ }
 }
 function infoSheet(title,body){
  openSheet(`<div class="sheet-head"><h2>${title}</h2><button class="sheet-x" aria-label="Back to settings" onclick="openSettings()">✕</button></div>
@@ -5148,56 +5167,23 @@ function closeSheet(){$("sheetRoot").innerHTML=""}
 </script>
 
 <script>
-/* ===== Installable app (PWA): phone par download/install ===== */
-(function(){
+/* Install popup kahin nahi aayega: na website par, na app ke andar.
+   Browser ka apna install prompt bhi roko, aur purana service
+   worker/cache saaf karo taaki purana Install bar wala version
+   kisi phone par atka na rahe. */
+window.addEventListener("beforeinstallprompt",function(e){e.preventDefault()});
+try{
   if("serviceWorker" in navigator){
-    window.addEventListener("load",function(){
-      navigator.serviceWorker.register("sw.js").catch(function(){});
-    });
+    navigator.serviceWorker.getRegistrations().then(function(regs){
+      regs.forEach(function(r){r.unregister()});
+    }).catch(function(){});
   }
-  var deferredPrompt=null;
-  function isInstalled(){
-    return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone===true;
+  if(window.caches&&caches.keys){
+    caches.keys().then(function(keys){
+      keys.forEach(function(k){caches.delete(k)});
+    }).catch(function(){});
   }
-  window.hideInstallBar=function(){
-    var bar=document.getElementById("installBar");
-    if(bar)bar.classList.add("hidden");
-    try{sessionStorage.setItem("installBarClosed","1")}catch(e){}
-  };
-  function showInstallBar(){
-    /* Sirf asli browser install prompt par dikhao. APK (WebView) mein
-       beforeinstallprompt kabhi nahi aata, isliye APK ke andar ye
-       Install wala popup kabhi nahi dikhega. */
-    if(isInstalled()||!deferredPrompt)return;
-    try{if(sessionStorage.getItem("installBarClosed")==="1")return}catch(e){}
-    var bar=document.getElementById("installBar");
-    if(bar)bar.classList.remove("hidden");
-  }
-  window.installApp=function(){
-    if(deferredPrompt){
-      deferredPrompt.prompt();
-      deferredPrompt.userChoice.then(function(choice){
-        if(choice&&choice.outcome==="accepted")hideInstallBar();
-        deferredPrompt=null;
-      }).catch(function(){deferredPrompt=null});
-      return;
-    }
-    var isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent);
-    if(typeof toast==="function"){
-      toast(isIOS
-        ? "Tap the Share button, then choose 'Add to Home Screen'."
-        : "Tap 'Install app' in the Chrome ⋮ menu to download the app on your phone.");
-    }
-  };
-  window.addEventListener("beforeinstallprompt",function(e){
-    e.preventDefault();
-    deferredPrompt=e;
-    showInstallBar();
-  });
-  window.addEventListener("appinstalled",function(){hideInstallBar()});
-  /* Timer se popup mat dikhao: APK ke andar bhi aa jata tha. Popup sirf
-     browser ke beforeinstallprompt par aayega, APK mein kabhi nahi. */
-})();
+}catch(e){}
 </script>
 </body>
 </html>
