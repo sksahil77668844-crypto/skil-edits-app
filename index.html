@@ -165,7 +165,7 @@ nav button.on{color:#f43f4e}
 .msg-menu-reactions{background:#fff;border-radius:999px;padding:10px 16px;display:flex;gap:14px;align-items:center;box-shadow:0 14px 44px rgba(0,0,0,.55);max-width:94vw}
 .msg-menu-reactions button{background:none;border:0;font-size:29px;cursor:pointer;padding:0;line-height:1}
 .msg-menu-reactions button.plus{color:#555;font-size:30px;font-weight:300}
-.msg-menu-emoji{background:#fff;border-radius:22px;padding:14px;margin-top:12px;display:grid;grid-template-columns:repeat(8,1fr);gap:8px;max-width:94vw;box-shadow:0 14px 44px rgba(0,0,0,.55)}
+.msg-menu-emoji{background:#fff;border-radius:22px;padding:14px;margin-top:12px;display:grid;grid-template-columns:repeat(8,1fr);gap:8px;width:min(380px,94vw);max-height:52vh;overflow-y:auto;box-shadow:0 14px 44px rgba(0,0,0,.55)}
 .msg-menu-emoji button{background:none;border:0;font-size:25px;cursor:pointer;padding:2px;line-height:1.2}
 .msg-menu-card{background:#fff;color:#111;border-radius:24px;margin-top:14px;width:min(330px,94vw);padding:8px 0;box-shadow:0 14px 44px rgba(0,0,0,.55);overflow:hidden}
 .msg-menu-card button{display:flex;align-items:center;gap:16px;width:100%;background:none;border:0;color:#111;font-size:17px;font-weight:500;padding:14px 22px;cursor:pointer;text-align:left}
@@ -1146,8 +1146,8 @@ function openMsgMenu(mk){
   ${["❤️","😂","😮","😢","😡","👍"].map(e=>`<button onclick="reactMsg('${e}')">${e}</button>`).join("")}
   <button class="plus" aria-label="More emojis" onclick="toggleEmojiBox()">+</button></div>
  <div class="msg-menu-emoji hidden" id="emojiBox">
-  ${["🥰","😍","🤣","😊","🙏","🔥","👏","🎉","😎","🤔","😴","🥺","😭","💯","✅","⭐","🫡","🤝","💪","🚀","❤️‍🔥","😅","🙂","😉","🤩","😇","🥳","😱","🤯","👌","🙌","💐"].map(e=>`<button onclick="reactMsg('${e}')">${e}</button>`).join("")}</div>
- <div class="msg-menu-card">
+  ${["😀","😁","😂","🤣","😃","😄","😅","😆","😉","😊","😋","😎","😍","😘","🥰","😗","🙂","🤗","🤩","🤔","🤨","😐","😑","😶","🙄","😏","😣","😥","😮","🤐","😯","😪","😫","🥱","😴","😌","😛","😜","😝","🤤","😒","😓","😔","😕","🙃","🤑","😲","☹️","🙁","😖","😞","😟","😤","😢","😭","😦","😧","😨","😩","🤯","😬","😰","😱","🥵","🥶","😳","🤪","😵","😡","😠","🤬","😷","🤒","🤕","🤢","🤮","🥴","😇","🥳","🥸","🤠","🤡","🤥","🤫","🤭","🧐","🤓","😈","👿","💀","👻","👽","🤖","💩","😺","😸","😹","😻","😼","😽","🙀","😿","😾","❤️","🧡","💛","💚","💙","💜","🖤","🤍","🤎","💔","❤️‍🔥","💕","💞","💓","💗","💖","💘","💝","💟","👍","👎","👏","🙌","🙏","🤝","💪","👌","✌️","🤞","🤟","🤘","👊","✊","👋","🫡","🔥","⭐","🌟","✨","💯","✅","❌","🎉","🎊","🚀","💐","🌹","🍀","☀️","🌙","⚡","🎵","🎬","📸","💰","🏆","🥇","⚽","🏏"].map(e=>`<button onclick="reactMsg('${e}')">${e}</button>`).join("")}</div>
+ <div class="msg-menu-card" id="msgMenuCard">
   <button onclick="replyMsg()"><span class="mi">↩</span>Reply</button>
   ${mine?`<button onclick="saveMsg()"><span class="mi">⬇</span>Save</button>`:""}
   <button onclick="pinMsg()"><span class="mi">📌</span>${isPinned?"Unpin":"Pin"}</button>
@@ -1157,7 +1157,7 @@ function openMsgMenu(mk){
  o.addEventListener("click",e=>{if(e.target===o)closeMsgMenu()});
  document.body.appendChild(o);
 }
-function toggleEmojiBox(){const b=$("emojiBox");if(b)b.classList.toggle("hidden")}
+function toggleEmojiBox(){const b=$("emojiBox");const c=$("msgMenuCard");if(!b)return;const open=b.classList.contains("hidden");b.classList.toggle("hidden",!open);if(c)c.classList.toggle("hidden",open)}
 function reactMsg(emoji){
  const mk=menuMsgKey;if(!mk)return;
  const cur=(chatActions(chatId).reactions[mk]||{})[user.uid]||"" ;
@@ -1247,7 +1247,7 @@ function viewChatImage(img){
  openChatMedia("legacy");
 }
 let pendingChatMedia=null;
-function clearChatPreview(){pendingChatMedia=null;const e=$("chatPreview");if(e)e.innerHTML="";const t=$("chatText");if(t)t.placeholder="Write a message..."}
+function clearChatPreview(){pendingChatMedia=null;const e=$("chatPreview");if(e)e.innerHTML="";const t=$("chatText");if(t)t.placeholder="Message"}
 function showChatPreview(){
  const k=pendingChatMedia.kind;
  const thumb=k==="video"?`<video src="${pendingChatMedia.data}" muted playsinline preload="metadata"></video>`
@@ -1255,9 +1255,8 @@ function showChatPreview(){
   :`<div style="font-size:34px;width:52px;text-align:center">${k==="voice"?"🎙️":"📄"}</div>`;
  const label={video:"Video ready to send",image:"Photo ready to send",voice:"Voice message ready to send",file:(pendingChatMedia.name||"File")+" ready to send"}[k]||"Ready to send";
  $("chatPreview").innerHTML=`<div class="chat-preview">${thumb}
- <div class="cp-text">${label}<span>Add a caption below if you like, then tap send.</span></div>
+ <div class="cp-text">${label}<span>Tap send to send it.</span></div>
  <button title="Remove" aria-label="Remove" onclick="clearChatPreview()">✕</button></div>`;
- $("chatText").placeholder="Add a caption (optional)...";$("chatText").focus();
 }
 /* Photo ko chhota karke bhejo taaki Firestore mein ja sake (QR scanner saaf dikhe, isliye size zyada chhota nahi). */
 async function compressChatImage(file){
@@ -1300,6 +1299,7 @@ async function pickChatFile(inp){
  finally{if(btn)btn.disabled=false}
 }
 function sendMsg(){
+ if(recState){stopRecord(false);return}
  const t=$("chatText").value.trim();if(!t&&!pendingChatMedia)return;
  if(!pushMsg(chatId,t,pendingChatMedia))return toast("Only clients can start a conversation.");
  $("chatText").value="";clearChatPreview();showReplyBar();paintChat();
@@ -1335,7 +1335,9 @@ async function toggleRecord(){
   const blob=new Blob(st.chunks,{type:st.recorder.mimeType||mime||"audio/webm"});
   if(blob.size>CHAT_VIDEO_MAX)return toast("This voice message is too large. Please record a shorter one.");
   const r=new FileReader();
-  r.onload=()=>{pendingChatMedia={kind:"voice",data:r.result,mime:blob.type||"audio/webm",name:"voice-message",size:blob.size,duration:Math.round(dur)};showChatPreview()};
+  r.onload=()=>{const media={kind:"voice",data:r.result,mime:blob.type||"audio/webm",name:"voice-message",size:blob.size,duration:Math.round(dur)};
+   if(!pushMsg(chatId,"",media))return toast("Only clients can start a conversation.");
+   showReplyBar();paintChat()};
   r.onerror=()=>toast("Could not read the voice message. Please try again.");
   r.readAsDataURL(blob);
  };
@@ -1345,7 +1347,7 @@ async function toggleRecord(){
  if(bar)bar.innerHTML=`<div class="chat-rec"><span class="dot"></span><span id="recTime">0:00</span>
   <canvas class="rec-wave" id="recWave"></canvas>
   <button class="rec-cancel" onclick="cancelRecord()">Cancel</button>
-  <button class="rec-send" onclick="stopRecord(false)">Stop</button></div>`;
+  <button class="rec-send" onclick="stopRecord(false)">Send</button></div>`;
  /* Waveform: bolo to line uthe-baithe, chup ho to sirf dot dot */
  try{
   const AC=window.AudioContext||window.webkitAudioContext;
