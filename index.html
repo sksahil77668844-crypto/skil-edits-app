@@ -96,6 +96,10 @@ textarea{min-height:86px;resize:vertical}
 .heart.on{color:#f43f4e;border-color:#f43f4e}
 .ed-info{flex:1;min-width:0}
 .ed-about{color:#c9c9c9;margin:12px 0;line-height:1.45;font-size:14px}
+.ed-card.pkg-only .ed-top{align-items:center;margin-bottom:12px}
+.ed-card.pkg-only .avatar{width:44px;height:44px;font-size:18px}
+.ed-card.pkg-only .ed-name{font-size:16px}
+.ed-card.pkg-only .pkg{margin-bottom:0}
 .ed-price-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:13px}
 .ed-price{color:#a3a3a3}.ed-price b{color:#fff;font-size:24px}
 .avail{color:#34d399;border:1px solid #14532d;background:#0b241a;padding:7px 12px;border-radius:999px;font-weight:700;font-size:12px}
@@ -2769,6 +2773,21 @@ function editorCardHTML(e,opts){
  const own=!!(user&&e.id===user.uid);
  const canContact=!!(user&&user.role==="client"&&!own);/* Message sirf client shuru kar sakta hai */
  const pkgs=e.packages||[];
+ /* Explore/Discover mein package hai to sirf package dikhega, aur
+    kiska package hai bas woh: chhota DP + naam + @username.
+    Bio, App Developer badge, Video Editor line, Online/Offline,
+    heart, View Profile/Contact — ye sab package card par nahi.
+    Woh sab Home ke account card aur profile page par rahenge.
+    Search mein bina package wala editor account neeche wale poore
+    card se View Profile/Contact ke saath dikhta rahega. */
+ if(!opts.home&&pkgs.length){
+  return pkgs.map((pk,i)=>`<div class="ed-card pkg-only${isAppDeveloper(e.id)?" dev-golden":""}">
+  <div class="ed-top">${avatarHTML(e)}
+  <div class="ed-info"><div class="ed-name">${esc(e.name)}</div>
+  ${cleanUsername(e.username)?`<div class="ed-cat">@${esc(cleanUsername(e.username))}</div>`:""}</div></div>
+  ${pkgHTML(pk,canContact?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire this package — ₹${pk.price}</button>`:"",e.id)}
+  </div>`).join("");
+ }
  /* Home par sirf editor ka account dikhega, package/price nahi.
     Package poori detail ke saath sirf Explore/Discover mein dikhega. */
  const pkgBlock=opts.home?"":(pkgs.length?`<div class="ed-pkgs">${pkgs.map((pk,i)=>pkgHTML(pk,canContact?`<button class="btn" onclick="hirePkg('${e.id}',${i})">Hire this package — ₹${pk.price}</button>`:"",e.id)).join("")}</div>`:"");
