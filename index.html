@@ -5390,22 +5390,24 @@ function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Plea
     /* Asal kaam se number: file ke bytes padhna 1->5, record ka
        asal samay 5->72, sound verify uske baad. Timer se nakli
        counting bilkul nahi — jiska phone/network tez, uska tez. */
-    const probe=await probeOriginalAudio(f,raw=>pfSet(1+4*raw/100));
-    const origAudio=probe.audio;
-    if(f.size<=500000){blob=f;verified=true;pfSet(72)}
+    /* Badi file pehle padh+decode karna slow tha aur kaam bhi dohra
+       hota tha. Seedha ek hi compress route chalega; awaaz ki jaanch
+       recorded file par hogi. */
+    pfSet(5);
+    if(f.size<=500000){blob=f;verified=true;pfSet(85)}
     else{
-     const cr=await compressPortfolioVideo(f,origAudio,probe.decoded);
+     const cr=await compressPortfolioVideo(f,null,null);
      if(cr&&cr.blob&&!cr.silent){blob=cr.blob;verified=!!cr.verified}
      else failReason=cr&&cr.tooLong
-      ?"This video is too long for the portfolio. Please add a shorter clip of your work."
-      :"Sound could not be saved with this video. Please check your internet and add it once more.";
+      ?"This video is over 2 minutes. Please add a clip under 2 minutes."
+      :"Video could not save this time. Please keep the app open and add it once more.";
     }
    }catch(e){blob=null;failReason="Something went wrong while preparing the video. Please try again."}
    if(blob&&blob.size<=650000){
-    pfSet(Math.max(pfPct,82),"Saving portfolio video...");
-    const base=Math.max(pfPct,82);
+    pfSet(Math.max(pfPct,90),"Saving portfolio video...");
+    const base=Math.max(pfPct,90);
     const dataUrl=await new Promise(res=>{const r=new FileReader();
-     r.onprogress=ev=>{if(ev.lengthComputable)pfSet(base+(90-base)*ev.loaded/Math.max(1,ev.total))};
+     r.onprogress=ev=>{if(ev.lengthComputable)pfSet(base+(94-base)*ev.loaded/Math.max(1,ev.total))};
      r.onload=()=>res(r.result);r.onerror=()=>res("");r.readAsDataURL(blob)});
     if(!dataUrl){pfFail("Video could not save. Please try a shorter video.");return}
     /* Cloud doc mein jagah hai ya nahi pehle pakka karo, warna entry
@@ -5426,20 +5428,20 @@ function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Plea
     if(!works.some(x=>x.id===id))works.unshift(w);
     try{saveMyWorks()}catch(e){}
     renderProfile();
-    pfSet(90,"Uploading to your profile...");
+    pfSet(94,"Uploading to your profile...");
     /* Cloud upload ka number asal network ack se badhega: editors
        doc save = 96, users doc save = 99. Kamzor network par number
        wahi rukega jahan asal kaam ruka hai. Bahut der ho jaye to
        video profile par saved bolkar popup band hoga, sync peeche
        chalta rahega. */
     const synced=await Promise.race([
-     syncOwnToCloud(step=>pfSet(step==="editors"?96:99)).catch(()=>false),
+     syncOwnToCloud(step=>pfSet(step==="editors"?97:99)).catch(()=>false),
      new Promise(res=>setTimeout(()=>res(false),45000))]);
     pfDone(synced?"Everyone can play it with sound now."
      :"Saved on your profile. It will reach clients when internet sync completes.");
     return;
    }
-   if(blob&&blob.size>650000)failReason="This video is too long for the portfolio. Please add a shorter clip of your work.";
+   if(blob&&blob.size>650000)failReason="Video could not save this time. Please keep the app open and add it once more.";
    /* Compress/verify na ho paye to aakhri upaay: asal file chunks
       mein (rules publish hon to asal quality+sound jayega). */
    pfSet(Math.max(pfPct,88),"Saving portfolio video...");
@@ -5616,44 +5618,57 @@ function portfolioBitrates(target,dur){
     bhi budget mein. Floor itna rakho ki file 650 KB seema ke
     andar rahe; bahut lambi video par saaf wajah milegi. */
  const totalBps=Math.floor(target*8/Math.max(dur,1));
- const aBps=Math.max(16000,Math.min(64000,Math.floor(totalBps*0.28)));
- const bps=Math.max(20000,Math.min(850000,totalBps-aBps));
+ const aBps=Math.max(16000,Math.min(32000,Math.floor(totalBps*0.22)));
+ const bps=Math.max(25000,Math.min(600000,totalBps-aBps));
  return{bps:bps,aBps:aBps,estBytes:Math.round((bps+aBps)*dur/8)};
 }
 async function compressPortfolioVideo(f,origAudio,decoded){
  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)return null;
- /* Sirf do raste, ek ke baad ek: pehla canvas+awaaz wala (sabse
-    pakka), woh fail ho tabhi dusra seedha stream wala. Pehle chaar
-    raste poori video chaar baar chalate the — samay bhi zyada,
-    counting bhi uljhi hui. Number asal record samay se badhega:
-    pehla rasta 5->72, dusra (lage to) 72->88. */
- const routes=[
-  cb=>compressPortfolioOnce(f,420000,origAudio,false,cb,decoded),
-  cb=>compressPortfolioDirect(f,420000,origAudio,true,cb)
- ];
- const ranges=[[5,72],[72,88]];
- for(let ri=0;ri<routes.length;ri++){
-  const lo=ranges[ri][0],hi=ranges[ri][1];
-  let r=null;
-  try{r=await routes[ri](raw=>pfSet(lo+(hi-lo)*Math.max(0,Math.min(100,raw))/100))}catch(e){r=null}
-  if(!r||!r.blob)continue;
-  pfSet(Math.max(pfPct,hi),"Checking the sound...");
+ /* Ek hi tez route: chhota canvas (lambi side 426) + 20fps.
+    Asal test: 26.1s ki 1080x1920 journey video 240x426, 70k video
+    + 24k awaaz par 307 KB bani — 650 KB seema ke aadhe se bhi kam.
+    Phone ka recorder bitrate se zyada bana de tab bhi jagah bachi
+    rehti hai. Pehle 640 canvas tha, recorder overshoot karke
+    650 KB paar kar jata tha aur "too long" bolkar reject ho jata
+    tha — 26 second ki reel portfolio ke liye bilkul normal hai. */
+ const dur=await new Promise(res=>{
+  const u=URL.createObjectURL(f);const v=document.createElement("video");
+  v.muted=true;v.preload="metadata";
+  v.onloadedmetadata=()=>{const d=v.duration;URL.revokeObjectURL(u);res(isFinite(d)?d:0)};
+  v.onerror=()=>{URL.revokeObjectURL(u);res(0)};
+  setTimeout(()=>res(0),4000);v.src=u;});
+ if(dur>120)return{blob:null,tooLong:true,silent:false};
+ let r=null;
+ try{r=await compressPortfolioOnce(f,360000,origAudio,false,
+  raw=>pfSet(5+83*Math.max(0,Math.min(100,raw))/100),null,426,20)}catch(e){r=null}
+ if(r&&r.blob){
+  pfSet(Math.max(pfPct,88),"Checking the sound...");
   const v=await verifyRecordedAudio(r.blob,origAudio,r.peak||0);
-  if(!v.ok)continue;/* bina-sound recording kabhi aage mat badhao */
-  if(r.blob.size<=650000)return{blob:r.blob,verified:v.verified,silent:false};
-  /* Verified hai lekin badi hai: ek baar aur chhoti karke dekho. */
-  let r2=null;
-  try{r2=await compressPortfolioOnce(f,300000,origAudio,false,
-   raw=>pfSet(88+4*Math.max(0,Math.min(100,raw))/100),decoded)}catch(e){}
-  if(r2&&r2.blob){
-   const v2=await verifyRecordedAudio(r2.blob,origAudio,r2.peak||0);
-   if(v2.ok&&r2.blob.size<=650000)return{blob:r2.blob,verified:v2.verified,silent:false};
+  if(v.ok&&r.blob.size<=650000)return{blob:r.blob,verified:v.verified,silent:false};
+  if(v.ok){
+   /* Sound theek hai lekin file badi bani: aur chhota karke ek
+      baar phir — reject nahi hoga. */
+   let r2=null;
+   try{r2=await compressPortfolioOnce(f,220000,origAudio,false,
+    raw=>pfSet(88+6*Math.max(0,Math.min(100,raw))/100),null,320,15)}catch(e){}
+   if(r2&&r2.blob){
+    const v2=await verifyRecordedAudio(r2.blob,origAudio,r2.peak||0);
+    if(v2.ok&&r2.blob.size<=650000)return{blob:r2.blob,verified:v2.verified,silent:false};
+   }
+   return null;
   }
-  return{blob:null,tooLong:true,silent:false};
+ }
+ /* Sound wala rasta fail ho tabhi seedha stream wala (WebM). */
+ let r3=null;
+ try{r3=await compressPortfolioDirect(f,300000,origAudio,true,
+  raw=>pfSet(88+6*Math.max(0,Math.min(100,raw))/100))}catch(e){}
+ if(r3&&r3.blob&&r3.blob.size<=650000){
+  const v3=await verifyRecordedAudio(r3.blob,origAudio,r3.peak||0);
+  if(v3.ok)return{blob:r3.blob,verified:v3.verified,silent:false};
  }
  return null;
 }
-function compressPortfolioOnce(f,target,origAudio,forceWebm,onProgress,decodedAudio){
+function compressPortfolioOnce(f,target,origAudio,forceWebm,onProgress,decodedAudio,maxDim,fps){
  return new Promise(resolve=>{
   const url=URL.createObjectURL(f);
   const v=document.createElement("video");
@@ -5665,18 +5680,17 @@ function compressPortfolioOnce(f,target,origAudio,forceWebm,onProgress,decodedAu
   v.onloadedmetadata=async()=>{
    try{
     const dur=isFinite(v.duration)&&v.duration>0?v.duration:30;
-    const scale=Math.min(1,640/Math.max(v.videoWidth||640,v.videoHeight||640));
+    const MD=maxDim||426;const scale=Math.min(1,MD/Math.max(v.videoWidth||MD,v.videoHeight||MD));
     const c=document.createElement("canvas");
     c.width=Math.max(2,Math.round((v.videoWidth||640)*scale/2)*2);
     c.height=Math.max(2,Math.round((v.videoHeight||640)*scale/2)*2);
     const ctx=c.getContext("2d");
-    const stream=c.captureStream(24);
+    const stream=c.captureStream(fps||20);
     ac=ensurePortfolioAC();
     if(ac){
      const dest=ac.createMediaStreamDestination();
      analyser=makePeakAnalyser(ac);
      let decoded=decodedAudio||null;
-     if(!decoded&&f.size<=40000000&&dur<=240){try{decoded=await ac.decodeAudioData(await f.arrayBuffer())}catch(e){decoded=null}}
      if(decoded){
       /* Asal awaaz hai ya nahi, decode hue sound se pakka karo. */
       try{const ch=decoded.getChannelData(0);let p=0;const step=Math.max(1,Math.floor(ch.length/20000));
@@ -6119,7 +6133,7 @@ try{
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="3.1";
+var LATEST_APP_VERSION="3.2";
 var APK_DOWNLOAD_URL="https://drive.usercontent.google.com/download?id=19AKfB6Cl6-kC4SSzUZXGTCkuhDN3ZkQe&export=download&confirm=t";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
