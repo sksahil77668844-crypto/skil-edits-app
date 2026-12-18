@@ -6547,12 +6547,12 @@ function adminTicketCategory(text){
  const t=String(text||"").toLowerCase();
  if(/unlock|payment receiver|scanner/.test(t))return"Payment Receiver";
  if(/scam|fraud|cheat|fake|block/.test(t))return"Scam / Fraud";
- if(/payment|refund|money|paid|upi|phonepe/.test(t))return"Payment / Refund";
+ if(/payment|refund|money|paid|upi|phonepe/.test(t))return"Other problem";
  if(/call|video call|voice/.test(t))return"Call problem";
  if(/login|account|password|ban|delete/.test(t))return"Account problem";
  return"Other problem";
 }
-const ADMIN_CATEGORIES=["Payment Receiver","Scam / Fraud","Payment / Refund","Call problem","Account problem","Other problem"];
+const ADMIN_CATEGORIES=["Payment Receiver","Scam / Fraud","Call problem","Account problem","Other problem"];
 function adminCatOf(t){return t.category||adminTicketCategory(t.text)}
 function showBannedScreen(){
  const deleted=!!(user&&adminData.bans&&adminData.bans[user.uid]&&adminData.bans[user.uid].deleted);
