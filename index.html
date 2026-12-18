@@ -902,6 +902,14 @@ function devBadgeHTML(id,cls){return isAppDeveloper(id)?`<span class="dev-badge$
    wali chat/call normal black hi rahegi - premium sirf Sahil ke
    account se juda hai, naam/photo copy karne se nahi milta. */
 function isDeveloperChat(tid){return isAppDeveloper(threadPair(tid).editorId)}
+/* Warning thread: Admin ka message Customer Support account se aata hai.
+   Ye account aam jagah (Primary/Requests/Home/Explore) kabhi nahi
+   dikhega — uska message sirf Messages > Warning mein aayega. */
+function isWarningThread(tid){
+ const m=chatMeta[tid]||{};
+ return !!(m.warningThread||m.supportThread||m.clientId==="customer-support"||m.editorId==="customer-support"
+  ||String(tid||"").split("__").includes("customer-support"));
+}
 let role="",cat="All categories",availOnly=false,editPkgIdx=-1;
 const store={
  get(k,d){try{const v=localStorage.getItem("skil5_"+k);return v?JSON.parse(v):d}catch(e){return d}},
@@ -2063,7 +2071,8 @@ function startCloud(){
    /* Sirf seenAt heartbeat badla hai to list dobara mat banao;
       naam/photo/request/activity badle tabhi render karo. */
    const actKey=x=>x?((x.kind||"")+"@"+(x.at||0)):"";
-   if(prevMeta.requestState!==chatMeta[d.id].requestState
+   if(prevMeta.warningThread!==chatMeta[d.id].warningThread||prevMeta.lastMsgAt!==m.lastMsgAt
+    ||prevMeta.requestState!==chatMeta[d.id].requestState
     ||prevMeta.clientName!==m.clientName||prevMeta.editorName!==m.editorName
     ||prevMeta.clientPhoto!==m.clientPhoto||prevMeta.editorPhoto!==m.editorPhoto
     ||actKey(prevMeta.clientActivity)!==actKey(m.clientActivity)
@@ -2302,6 +2311,7 @@ function renderActivityBubble(){
 }
 function updateChatPresence(){
  const el=$("chatPresence");if(!el||!chatId)return;
+ if(isWarningThread(chatId)){el.textContent="⚠ Admin • App Developer";el.classList.remove("online","activity");return}
  const kind=otherActivity(chatId);
  if(kind==="typing"){
   el.innerHTML=`typing<span class="tdots"><i></i><i></i><i></i></span>`;
@@ -2492,8 +2502,8 @@ function showTab(t){
  if(t==="home")renderHome();if(t==="discover")renderDiscover();if(t==="messages")renderMessages();if(t==="services")renderPackages();if(t==="orders")renderOrders();if(t==="profile")renderProfile();
 }
 let orderFilter="All";
-let msgTab="primary";/* Messages: Primary | Requests (Instagram jaisa) */
-function setMsgTab(t){msgTab=t==="requests"?"requests":"primary";renderMessages()}
+let msgTab="primary";/* Messages: Primary | Requests | Warning */
+function setMsgTab(t){msgTab=(t==="requests"||t==="warning")?t:"primary";renderMessages()}
 /* ===== Hire request + payment-complete niyam =====
    Hire this package par click = request seedha Messages > Requests
    mein jayegi, Home par nahi aur Primary chat mein bhi nahi.
@@ -2743,6 +2753,7 @@ function editorHasReplied(tid){
  return (chats[tid]||[]).some(m=>m&&m.fromRole==="editor"&&!isHiddenMsg(m)&&m.type!=="callLog");
 }
 function threadRequestState(tid){
+ if(isWarningThread(tid))return"warning";
  const m=chatMeta[tid]||{};
  /* Nayi pending hire request sabse upar hai. Chat pehle se Primary
     mein ho, editor purani chat mein reply kar chuka ho, ya purani
@@ -3813,27 +3824,31 @@ function renderMessages(){
  rows.sort((a,b)=>compareConvRows(a,b,prefs));
  const primaryRows=rows.filter(r=>r.state==="primary");
  const requestRows=rows.filter(r=>r.state==="request");
- const shown=msgTab==="requests"?requestRows:primaryRows;
+ const warningRows=rows.filter(r=>r.state==="warning");
+ const shown=msgTab==="requests"?requestRows:msgTab==="warning"?warningRows:primaryRows;
  const tabs=$("msgTabs");
- if(tabs)tabs.innerHTML=`<button class="msg-tab ${msgTab==="primary"?"sel":""}" onclick="setMsgTab('primary')">Primary</button><button class="msg-tab ${msgTab==="requests"?"sel":""}" onclick="setMsgTab('requests')">Requests${requestRows.length?`<span class="tab-count">${requestRows.length}</span>`:""}</button>`;
- $("convCount").textContent=primaryRows.length+" primary • "+requestRows.length+" requests";
+ if(tabs)tabs.innerHTML=`<button class="msg-tab ${msgTab==="primary"?"sel":""}" onclick="setMsgTab('primary')">Primary</button><button class="msg-tab ${msgTab==="requests"?"sel":""}" onclick="setMsgTab('requests')">Requests${requestRows.length?`<span class="tab-count">${requestRows.length}</span>`:""}</button><button class="msg-tab ${msgTab==="warning"?"sel":""}" onclick="setMsgTab('warning')">Warning${warningRows.length?`<span class="tab-count">${warningRows.length}</span>`:""}</button>`;
+ $("convCount").textContent=primaryRows.length+" primary • "+requestRows.length+" requests • "+warningRows.length+" warning";
  $("convList").innerHTML=shown.length?shown.map(r=>{
   const id=r.id,m=chatMeta[id]||r.syntheticMeta||{},last=r.last,order=r.order;
   const act=last?otherActivity(id):"";
   const lastText=act==="typing"?"typing...":act==="recording"?"🎙️ recording...":last?(last.type==="callLog"?callLogText(last):editedText(chatActions(id),last)):(order?`Hire request: ${order.pkg||"Package"} — ₹${order.price||0}`:"");
   const isEd=user.role==="editor";
-  const otherName=isEd?m.clientName:m.editorName;
-  const on=isOtherOnline(id);
+  const warn=r.state==="warning";
+  const otherName=warn?"Customer Support":(isEd?m.clientName:m.editorName);
+  const on=!warn&&isOtherOnline(id);
   const pinned=!!prefs.pinned[id];
-  const av=isEd?`<div class="avatar">${esc(String(otherName||"C").trim()[0]||"C")}</div>`:avatarHTML(findEditor(m.editorId)||{name:otherName,photo:m.editorPhoto||""});
+  const av=warn?`<div class="avatar">🛟</div>`:isEd?`<div class="avatar">${esc(String(otherName||"C").trim()[0]||"C")}</div>`:avatarHTML(findEditor(m.editorId)||{name:otherName,photo:m.editorPhoto||""});
   const d=new Date(r.lastAt||Date.now()).toLocaleDateString("en-IN",{day:"numeric",month:"short"});
   const reqLine=r.state!=="primary"&&order?`<div class="conv-req">${isEd?"Hire request":"Request sent — waiting for editor"} • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}</div><div class="conv-req-msg">${esc(hireRequestText(order))}</div>`:"";
   const actions=r.state==="request"&&isEd?`<div class="conv-actions"><button class="btn" onclick="event.stopPropagation();acceptHireRequest('${id}')">Accept</button><button class="btn danger" onclick="event.stopPropagation();declineHireRequest('${id}')">Decline</button></div>`:"";
   return`<div class="conv${isDeveloperChat(id)?" dev-golden-conv":""}" data-tid="${esc(id)}" onclick="openChat('${id}')">${av}
-  <div style="flex:1;min-width:0"><div class="conv-name">${esc(otherName)}${!isEd?devBadgeHTML(m.editorId,"small"):""}</div><div class="presence${on?" online":""}">● ${on?"Online":"Offline"}</div>${reqLine?"":`<div class="conv-last"${act?' style="color:#22c55e;font-weight:700"':""}>${esc(lastText||(last&&last.type==="video"?"🎥 Video":last&&last.type==="voice"?"🎙️ Voice message":last&&last.type==="file"?"📄 "+(last.name||"File"):last&&last.image?"📷 Photo":""))}</div>`}${reqLine}${actions}</div>
+  <div style="flex:1;min-width:0"><div class="conv-name">${esc(otherName)}${!isEd?devBadgeHTML(m.editorId,"small"):""}</div>${warn?`<div class="presence">⚠ Admin • App Developer</div>`:`<div class="presence${on?" online":""}">● ${on?"Online":"Offline"}</div>`}${reqLine?"":`<div class="conv-last"${act?' style="color:#22c55e;font-weight:700"':""}>${esc(lastText||(last&&last.type==="video"?"🎥 Video":last&&last.type==="voice"?"🎙️ Voice message":last&&last.type==="file"?"📄 "+(last.name||"File"):last&&last.image?"📷 Photo":""))}</div>`}${reqLine}${actions}</div>
   <div class="conv-meta"><div class="conv-date">${d}</div>${pinned?'<div class="conv-pin" title="Pinned">📌</div>':""}</div></div>`;
  }).join(""):(msgTab==="requests"
   ?'<div class="empty"><div class="ic">📩</div><h3>No requests</h3><p>Hire requests will appear here.</p></div>'
+  :msgTab==="warning"
+  ?'<div class="empty"><div class="ic">⚠</div><h3>No warnings</h3><p>Warnings from Customer Support will appear here.</p></div>'
   :'<div class="empty"><div class="ic">💬</div><h3>No messages</h3></div>');
  bindConvLongPress();
 }
@@ -3929,12 +3944,13 @@ const SVG_FLIP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 const SVG_CLIP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
 function openChatUI(title,subtitle,avatar){
  const goldenChat=isDeveloperChat(chatId);
+ const warnChat=isWarningThread(chatId);
  $("chatRoot").innerHTML=`<div class="chat-wrap${goldenChat?" dev-golden-chat":""}">
  <div class="chat-head"><button class="back" aria-label="Back" onclick="closeChat()">←</button>
  <button class="chat-head-id" aria-label="View profile" onclick="openChatProfile()">${avatar}
  <span style="min-width:0"><span class="conv-name" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(title)}</span><span class="presence" id="chatPresence">● Offline</span></span></button>
- <button class="call-btn" title="Voice call" aria-label="Voice call" onclick="startCall(false)">${SVG_PHONE}</button>
- <button class="call-btn" title="Video call" aria-label="Video call" onclick="startCall(true)">${SVG_VID}</button></div>
+ ${warnChat?"":`<button class="call-btn" title="Voice call" aria-label="Voice call" onclick="startCall(false)">${SVG_PHONE}</button>
+ <button class="call-btn" title="Video call" aria-label="Video call" onclick="startCall(true)">${SVG_VID}</button>`}</div>
  <div class="chat-order" id="chatOrder"></div>
  <div id="chatPin"></div>
  <div class="chat-body" id="chatBody" onclick="closeAttachMenu()"></div>
@@ -3972,7 +3988,9 @@ function refreshChatRequestUI(){
  const order=newestOrder&&(["rejected","cancelled","canceled"].includes(orderStatusKey(newestOrder))||isVoidPendingOrder(newestOrder))?null:latestOrderForThread(chatId);
  const i=order?requests.indexOf(order):-1;
  let html="";
- if(state==="request"){
+ if(state==="warning"){
+  html=`<div class="order-banner payment-confirm"><b>⚠ Warning from Customer Support</b><p>This is an official message from the Admin • App Developer of SKIL Edits. Please follow the rules of the app.</p></div>`;
+ }else if(state==="request"){
   html=user.role==="editor"
    ?`<div class="order-banner"><b>Hire request${order?` • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}`:""}</b>${order?`<p class="hire-msg">${esc(hireRequestText(order))}</p>`:""}<p>Accept this request or reply below. After that, this chat will move to Primary.</p><div class="row2"><button class="btn" onclick="acceptHireRequest('${chatId}')">Accept</button><button class="btn danger" onclick="declineHireRequest('${chatId}')">Decline</button></div></div>`
    :`<div class="order-banner"><b>Request sent${order?` • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}`:""}</b>${order?`<p class="hire-msg">${esc(hireRequestText(order))}</p>`:""}<p>Waiting for the editor to accept or reply. You can chat here after that.</p></div>`;
@@ -4020,13 +4038,13 @@ function refreshChatRequestUI(){
  box.innerHTML=html;
  /* Client Requests mein aage message/call nahi kar sakta. Editor
     reply karke accept kar sakta hai, isliye uska input khula rahega. */
- const locked=state==="request"&&user.role==="client";
+ const locked=state==="warning"||(state==="request"&&user.role==="client");
  ["chatText","chatAttach","chatMic","chatSend"].forEach(id=>{const el=$(id);if(el)el.disabled=locked});
  /* Editor request par bhi call kar sakta hai (call = reply, chat
     Primary ho jayegi). Client ko Accept/reply ka wait karna hai. */
  document.querySelectorAll(".call-btn").forEach(b=>b.disabled=state!=="primary"&&user.role!=="editor");
  const inp=$("chatText");
- if(inp)inp.placeholder=locked?"Waiting for editor to accept...":"Message";
+ if(inp)inp.placeholder=state==="warning"?"You cannot reply to a warning":locked?"Waiting for editor to accept...":"Message";
 }
 /* Chat header par naam/photo dabane se saamne wale ki profile khulti hai. */
 function openChatProfile(){
@@ -4766,6 +4784,7 @@ async function pickChatFile(inp){
  }finally{if(btn)btn.disabled=false}
 }
 function sendMsg(){
+ if(chatId&&isWarningThread(chatId))return toast("You cannot reply to a warning.");
  if(user&&user.role==="client"&&chatId&&isRequestThread(chatId))return toast("Waiting for the editor to accept or reply.");
  if(recState){stopRecord(false);return}
  clearMyActivity();
@@ -4800,6 +4819,7 @@ function closeChat(){clearMyActivity();cancelRecord(true);clearChatPreview();pen
 let recState=null;
 function fmtDur(sec){sec=Math.max(0,Math.round(sec));return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0")}
 async function toggleRecord(){
+ if(chatId&&isWarningThread(chatId))return toast("You cannot reply to a warning.");
  if(user&&user.role==="client"&&chatId&&isRequestThread(chatId))return toast("Waiting for the editor to accept or reply.");
  if(recState){stopRecord(false);return}
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||typeof MediaRecorder==="undefined")
@@ -5470,6 +5490,7 @@ async function startCall(video){
  const tid=chatId;
  /* Conversation client ne shuru ki ho to uske andar editor aur client,
     dono ek dusre ko voice/video call kar sakte hain. */
+ if(tid&&isWarningThread(tid))return toast("Calls are not available on a warning.");
  if(!tid||!canAccessThread(tid))return toast("Open a conversation first to make a call.");
  if(threadRequestState(tid)!=="primary"){
   /* Editor ka call bhi uska reply hai: request accept hokar chat
@@ -6782,9 +6803,9 @@ async function adminOpenChat(chatDocId){
 function adminSupportMsgForm(uid,role){
  if(!isAdmin())return;
  openSheet(`${adminHead("Message as Customer Support","adminOpenAccount('"+uid+"')")}
- <p class="sub">This message will go from the Customer Support account. Your real account will not be shown.</p>
+ <p class="sub">This warning will go from the Customer Support account and will appear in Messages → Warning. Your real account will not be shown.</p>
  <textarea id="adminSupportText" placeholder="Type message or warning..." style="width:100%;min-height:110px;border-radius:14px;padding:12px;background:#161616;color:#fff;border:1px solid #333;font:inherit"></textarea>
- <button class="btn" style="margin-top:12px" onclick="adminSendSupportMsg('${uid}','${role}')">Send</button>`,true);
+ <button class="btn" id="adminSupportSend" style="margin-top:12px" onclick="adminSendSupportMsg('${uid}','${role}')">Send warning</button>`,true);
  const t=$("adminSupportText");if(t)t.focus();
 }
 async function adminSendSupportMsg(uid,role){
@@ -6793,16 +6814,20 @@ async function adminSendSupportMsg(uid,role){
  if(!text)return toast("Please type the message first.");
  const a=adminData.accounts.find(x=>x.uid===uid)||{};
  const tid=role==="editor"?"customer-support__"+uid:uid+"__customer-support";
+ const now=Date.now();
  const meta=role==="editor"
-  ?{clientId:"customer-support",clientName:"Customer Support",clientUsername:"",clientPhoto:"",clientBio:"Admin • App Developer",editorId:uid,editorName:a.name||"Editor",editorUsername:a.username||"",editorPhoto:"",initiatedByRole:"client",initiatedByUid:"customer-support",createdAt:Date.now()}
-  :{clientId:uid,clientName:a.name||"Client",clientUsername:a.username||"",clientPhoto:"",clientBio:a.bio||"",editorId:"customer-support",editorName:"Customer Support",editorUsername:"",editorPhoto:"",initiatedByRole:"client",initiatedByUid:uid,createdAt:Date.now()};
+  ?{clientId:"customer-support",clientName:"Customer Support",clientUsername:"",clientPhoto:"",clientBio:"Admin • App Developer",editorId:uid,editorName:a.name||"Editor",editorUsername:a.username||"",editorPhoto:"",editorBio:"",initiatedByRole:"client",initiatedByUid:"customer-support",warningThread:true,supportThread:true,requestState:"warning",createdAt:now,lastMsgAt:now}
+  :{clientId:uid,clientName:a.name||"Client",clientUsername:a.username||"",clientPhoto:"",clientBio:a.bio||"",editorId:"customer-support",editorName:"Customer Support",editorUsername:"",editorPhoto:"",editorBio:"Admin • App Developer",initiatedByRole:"client",initiatedByUid:uid,warningThread:true,supportThread:true,requestState:"warning",createdAt:now,lastMsgAt:now};
+ const btn=$("adminSupportSend");if(btn){btn.disabled=true;btn.textContent="Sending..."}
  try{
   await fbDb.collection("chats").doc(tid).set(meta,{merge:true});
-  await fbDb.collection("chats").doc(tid).collection("messages").add({from:"customer-support",text:text,at:Date.now(),type:"text",support:true});
-  await fbDb.collection("chats").doc(tid).set({lastMsgAt:Date.now()},{merge:true});
-  toast("Message sent as Customer Support");
+  await fbDb.collection("chats").doc(tid).collection("messages").add({cid:"w"+now+Math.random().toString(36).slice(2,9),from:"customer-support",fromRole:"support",text:text,at:now,type:"text",support:true,warning:true});
+  toast("Warning sent as Customer Support");
   adminOpenAccount(uid);
- }catch(e){toast("Could not send. Please publish the new Firestore rules first.")}
+ }catch(e){
+  if(btn){btn.disabled=false;btn.textContent="Send warning"}
+  toast(e&&e.code==="permission-denied"?"Could not send. Please publish the new Firestore rules first.":"Could not send. Please check your internet and try again.");
+ }
 }
 function openSheet(html,full,extraCls){stopPortfolioVideos();$("sheetRoot").innerHTML=`<div class="sheet-bg${full?" full":""}${extraCls?" "+extraCls:""}" onclick="if(event.target===this)closeSheet()"><div class="sheet${full?" full":""}">${html}</div></div>`}
 function closeSheet(){stopPortfolioVideos();$("sheetRoot").innerHTML=""}
@@ -6856,7 +6881,7 @@ try{
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="4.1";
+var LATEST_APP_VERSION="4.2";
 var APK_DOWNLOAD_URL="https://drive.usercontent.google.com/download?id=19AKfB6Cl6-kC4SSzUZXGTCkuhDN3ZkQe&export=download&confirm=t";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");

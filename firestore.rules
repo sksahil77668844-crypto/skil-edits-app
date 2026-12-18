@@ -61,8 +61,11 @@ service cloud.firestore {
         allow read: if isAdmin() || (signedIn()
           && (get(/databases/$(database)/documents/chats/$(chatId)).data.clientId == request.auth.uid
               || get(/databases/$(database)/documents/chats/$(chatId)).data.editorId == request.auth.uid));
+        // Warning thread one-way hai: sirf admin (Customer Support)
+        // bhej sakta hai, saamne wala reply nahi kar sakta.
         allow create: if isAdmin() || (signedIn()
           && request.resource.data.from == request.auth.uid
+          && get(/databases/$(database)/documents/chats/$(chatId)).data.get('warningThread', false) != true
           && (get(/databases/$(database)/documents/chats/$(chatId)).data.clientId == request.auth.uid
               || get(/databases/$(database)/documents/chats/$(chatId)).data.editorId == request.auth.uid));
         allow update, delete: if isAdmin();
