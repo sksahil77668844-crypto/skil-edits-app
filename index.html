@@ -928,8 +928,13 @@ let works=store.get("works",[]);
    par dusra account login kare to pehle wale ke orders ya payment
    history kabhi nahi dikhegi. Cloud par bhi orders sirf usi
    client/editor ko milte hain jinka order hai (Firestore rules). */
+/* Trial khatm: is time se pehle ke saare order/request/earnings/
+   completed/history zero. Asli account/profile/package nahi udega.
+   Iske baad ke naye order normal chalenge. */
+const TRIAL_RESET_BEFORE=1797586330908;
 function isMyOrder(r){
  if(!r||!user||!user.uid)return false;
+ if(r.trialReset||(r.at&&r.at<TRIAL_RESET_BEFORE))return false;
  if(user.role==="client")return r.clientId===user.uid;
  if(user.role==="editor")return r.editorId===user.uid;
  return r.clientId===user.uid||r.editorId===user.uid;
@@ -2016,6 +2021,10 @@ function startCloud(){
  /* Orders: client ko apne, editor ko apne naam ke */
  const field=user.role==="editor"?"editorId":"clientId";
  if(user.role)cloudUnsubs.push(fbDb.collection("orders").where(field,"==",user.uid).onSnapshot(snap=>{
+  /* Trial wale purane order cloud mein bhi band kar do taaki dusre
+     phone par bhi zero dikhe. Delete rules band hai, isliye
+     trialReset nishan lagta hai aur woh kahin gina nahi jata. */
+  snap.docs.forEach(d=>{const x=d.data();if(x&&!x.trialReset&&x.at&&x.at<TRIAL_RESET_BEFORE)d.ref.update({trialReset:true}).catch(()=>{})});
   const cloud=snap.docs.map(d=>({id:d.id,...d.data()})).filter(isMyOrder);
   const localOnly=myOrders().filter(r=>!r.id);
   requests=[...cloud,...localOnly].filter(isMyOrder).sort((a,b)=>(b.at||0)-(a.at||0));
@@ -6650,7 +6659,7 @@ try{
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="3.8";
+var LATEST_APP_VERSION="3.9";
 var APK_DOWNLOAD_URL="https://drive.usercontent.google.com/download?id=19AKfB6Cl6-kC4SSzUZXGTCkuhDN3ZkQe&export=download&confirm=t";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
