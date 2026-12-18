@@ -6881,8 +6881,8 @@ try{
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="4.2";
-var APK_DOWNLOAD_URL="https://drive.usercontent.google.com/download?id=19AKfB6Cl6-kC4SSzUZXGTCkuhDN3ZkQe&export=download&confirm=t";
+var LATEST_APP_VERSION="4.3";
+var APK_DOWNLOAD_URL="https://sksahil77668844-crypto.github.io/skil-developer-website/";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
   for(var i=0;i<Math.max(a.length,b.length);i++){
@@ -6912,12 +6912,12 @@ function skilShowUpdatePopup(latest){
       +'<p style="color:#737373;font-size:12px;margin:0 0 10px">Latest version '+latest+'</p>'
       +'<p style="color:#4ade80;font-size:13px;font-weight:700;line-height:1.5;margin:0 0 18px">Your data and login will stay safe. No need to log in again.</p>'
       +'<button id="skilUpdateBtn" style="display:block;width:100%;padding:15px;border:0;border-radius:14px;background:linear-gradient(135deg,#ff2e4d,#f43f4e);color:#fff;font-size:16px;font-weight:800;cursor:pointer;box-shadow:0 8px 28px rgba(244,63,78,.35)">Update now</button>'
-      +'<p id="skilUpdateNote" style="color:#737373;font-size:12px;line-height:1.5;margin:14px 0 0">Tap Update now. Chrome will open and download the update. Then open the downloaded file to install it.</p>'
+      +'<p id="skilUpdateNote" style="color:#737373;font-size:12px;line-height:1.5;margin:14px 0 0">Tap Update now. Our website will open in Chrome. Tap Download there to get the update.</p>'
       +'</div>';
     document.body.appendChild(box);
     document.getElementById("skilUpdateBtn").addEventListener("click",function(){
       var note=document.getElementById("skilUpdateNote");
-      if(note)note.textContent="Opening Chrome to download the update. After the download finishes, open the downloaded file to install it.";
+      if(note)note.textContent="Opening our website in Chrome. Tap Download there, then open the downloaded file to install it.";
       /* Download app ke WebView ke andar mat karo — wahan Google
          Drive ka virus-scan page atak jata hai aur download hota
          nahi. Hamesha bahar Chrome browser mein kholo, wahan se
