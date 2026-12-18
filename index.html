@@ -892,6 +892,8 @@ const CATS=["All categories","YouTube Video Editing","Instagram Reels","Wedding 
    sakta, aur Edit profile mein iska koi option bhi nahi hai. */
 const APP_DEVELOPER_UID_PREFIX="WZNXXk";
 function isAppDeveloper(id){return typeof id==="string"&&id.startsWith(APP_DEVELOPER_UID_PREFIX)}
+let bannedUids=new Set();
+function isAdmin(){return !!(user&&isAppDeveloper(user.uid))}
 function devBadgeHTML(id,cls){return isAppDeveloper(id)?`<span class="dev-badge${cls?" "+cls:""}">&lt;/&gt; App Developer</span>`:""}
 /* Golden premium dono taraf dikhega jab thread ka editor Sahil
    ho: har client ko Sahil ka account/chat/call golden dikhega,
@@ -1912,10 +1914,35 @@ function editorDirectorySig(list){
 function startCloud(){
  stopCloud();
  if(!fbDb||!user)return;
+ /* Admin counts ke liye minimal account record (naam/role/username).
+    Private chat/data ismein kabhi nahi jata. */
+ fbDb.collection("accounts").doc(user.uid).set({uid:user.uid,role:user.role||"",name:(profile&&profile.fullName)||user.name||"",username:(profile&&profile.username)||"",updatedAt:Date.now()},{merge:true}).catch(()=>{});
+ /* Ban list: ban wala editor Explore/Home mein nahi dikhega,
+    aur ban wala khud app use nahi kar payega. */
+ cloudUnsubs.push(fbDb.collection("bans").onSnapshot(snap=>{
+  bannedUids=new Set(snap.docs.filter(d=>d.data()&&d.data().banned).map(d=>d.id));
+  sharedEditors=sharedEditors.filter(e=>!bannedUids.has(e.id));
+  if(user&&bannedUids.has(user.uid)&&!isAdmin())showBannedScreen();
+  if(!$("tab-discover").classList.contains("hidden"))renderDiscover();
+  if(!$("tab-home").classList.contains("hidden"))renderHome();
+ },()=>{}));
+ /* Admin unlock: Payment Receiver record unlock ho to client ko
+    download mil jaye, chahe editor ne unlock na kiya ho. */
+ ["clientId","editorId"].forEach(f=>{
+  cloudUnsubs.push(fbDb.collection("paymentReceiverRecords").where(f,"==",user.uid).onSnapshot(snap=>{
+   let changed=false;
+   snap.docs.forEach(d=>{const r=d.data();if(r&&r.unlocked&&r.chatId&&r.msgKey){
+    if(!chats[r.chatId])chats[r.chatId]=[];
+    const has=(chats[r.chatId]||[]).some(m=>m.type==="msgAction"&&m.action==="prUnlock"&&m.target===r.msgKey&&m.from===r.editorId);
+    if(!has){chats[r.chatId].push({type:"msgAction",action:"prUnlock",target:r.msgKey,from:r.editorId,at:r.unlockedAt||Date.now(),adminUnlock:!!r.adminUnlocked});changed=true}
+   }});
+   if(changed){Object.keys(chats).forEach(t=>syncPaymentReceiverUnlocks(t));if(chatId)paintChat();refreshPaymentUI()}
+  },()=>{}));
+ });
  /* Public editor directory - dusre phone ke editors/packages */
  cloudUnsubs.push(fbDb.collection("editors").onSnapshot(snap=>{
   const firstDir=!editorsDirectoryLoaded;
-  sharedEditors=snap.docs.map(d=>{const x=d.data();return{...x,id:d.id,uid:d.id,role:"editor"}}).filter(e=>e.role==="editor");
+  sharedEditors=snap.docs.map(d=>{const x=d.data();return{...x,id:d.id,uid:d.id,role:"editor"}}).filter(e=>e.role==="editor"&&!bannedUids.has(e.id));
   editorsDirectoryLoaded=true;
   cloudReady=true;cloudNote("");
   /* Apna portfolio cloud directory mein video ke saath hai aur
@@ -4110,6 +4137,17 @@ function sendPaymentReceiver(){
   mime:f.type||(isVid?"video/mp4":"application/octet-stream"),name:f.name,size:f.size,
   paymentReceiver:true,prAmount:amount,prScanner:scanner});
  if(!ok)return toast("This could not be sent. Please try again.");
+ /* Admin Panel ke liye Payment Receiver record (private chat nahi,
+    sirf editor/client/amount/unlock haalat). */
+ try{
+  const sent=(chats[tid]||[])[(chats[tid]||[]).length-1];
+  const pair=threadPair(tid),meta=chatMeta[tid]||{};
+  if(sent&&fbDb)fbDb.collection("paymentReceiverRecords").doc(tid+"_"+msgKey(sent)).set({
+   chatId:tid,msgKey:msgKey(sent),editorId:pair.editorId,clientId:pair.clientId,
+   editorName:meta.editorName||(profile&&profile.fullName)||"Video Editor",
+   clientName:meta.clientName||"Client",amount:amount,fileName:f.name,
+   unlocked:false,at:Date.now()},{merge:true}).catch(()=>{});
+ }catch(e){}
  paintChat();
  /* Safed popup nahi: file card par gol ring + % dikhega. */
 }
@@ -4191,6 +4229,7 @@ function unlockPaymentReceiver(){
  if(!m||!m.paymentReceiver||!(m.from===user.uid||m.from==="me")||user.role!=="editor")return closeMsgMenu();
  closeMsgMenu();
  sendMsgAction("prUnlock",mk,{prAmount:+m.prAmount||0});
+ if(fbDb)fbDb.collection("paymentReceiverRecords").doc(chatId+"_"+mk).set({unlocked:true,unlockedAt:Date.now()},{merge:true}).catch(()=>{});
  completePaymentReceiverOrder(chatId,m,mk);
  refreshPaymentUI();
  toast("Unlocked 🔓 The client can download the video now. Payment History is updated.");
@@ -6293,6 +6332,7 @@ function openSettings(){
  <button class="settings-item" onclick="settingsNotifications()"><span class="si">🔔</span><span class="sm"><b>Notifications</b><small>${esc(notificationStatusText())}</small></span><span class="chev">›</span></button>
  <button class="settings-item" onclick="settingsChangePassword()"><span class="si">🔑</span><span class="sm"><b>Change password</b><small>Send a secure password reset link to your email</small></span><span class="chev">›</span></button>
  <button class="settings-item" onclick="openPaymentHistory()"><span class="si">💰</span><span class="sm"><b>Payment History</b><small>${user&&user.role==="client"?"Payments you made to editors":"Payments received from clients"}</small></span><span class="chev">›</span></button>
+ ${isAdmin()?`<button class="settings-item" onclick="openAdminPanel()"><span class="si">👑</span><span class="sm"><b>Admin Panel</b><small>Support, Payment Receiver, accounts and bans</small></span><span class="chev">›</span></button>`:""}
  <button class="settings-item" onclick="openSupport()"><span class="si">🆘</span><span class="sm"><b>Support</b><small>Help, answers and send a complaint</small></span><span class="chev">›</span></button>
  </div>
  <div class="settings-list">
@@ -6474,8 +6514,89 @@ async function sendSupportProblem(){
  }catch(e){}
  try{
   if(fbDb&&user)await fbDb.collection("users").doc(user.uid).set({supportRequests:firebase.firestore.FieldValue.arrayUnion(rec)},{merge:true});
+  if(fbDb&&user)await fbDb.collection("supportTickets").add({...rec,uid:user.uid,username:(profile&&profile.username)||"",paymentReceiver:/unlock|payment|scanner/i.test(text)});
  }catch(e){}
  toast("Problem sent");
+}
+
+/* ===== Admin Panel: sirf Sahil ke real account par.
+   Private chat kabhi nahi dikhta — sirf Support complaints,
+   Payment Receiver records, counts aur ban/unban. ===== */
+let adminData={tickets:[],records:[],accounts:[],bans:{},orders:null,denied:false};
+function showBannedScreen(){
+ openSheet(`<div class="sheet-head"><h2>Account banned</h2></div>
+ <p class="sub">Your account has been banned for breaking the rules of SKIL Edits. You cannot use the app with this account.</p>
+ <button class="btn danger" onclick="logout()">Log out</button>`,true);
+}
+async function openAdminPanel(){
+ if(!isAdmin())return;
+ openSheet(`<div class="sheet-head"><h2>Admin Panel</h2><button class="sheet-x" aria-label="Back to settings" onclick="openSettings()">✕</button></div>
+ <p class="sub">Loading...</p>`,true);
+ adminData={tickets:[],records:[],accounts:[],bans:{},orders:null,denied:false};
+ const grab=async(q)=>{try{const sn=await q.get();return sn.docs.map(d=>({id:d.id,...d.data()}))}catch(e){adminData.denied=true;return[]}};
+ if(fbDb){
+  const [tickets,records,accounts,bans,orders]=await Promise.all([
+   grab(fbDb.collection("supportTickets").orderBy("at","desc").limit(100)),
+   grab(fbDb.collection("paymentReceiverRecords").orderBy("at","desc").limit(100)),
+   grab(fbDb.collection("accounts").limit(500)),
+   grab(fbDb.collection("bans")),
+   grab(fbDb.collection("orders").limit(500))]);
+  adminData.tickets=tickets;adminData.records=records;adminData.accounts=accounts;
+  adminData.orders=orders.length||null;
+  bans.forEach(b=>{adminData.bans[b.id]=b});
+ }
+ paintAdminPanel();
+}
+function adminBanBtn(uid,name){
+ if(!uid||isAppDeveloper(uid))return"";
+ const banned=!!(adminData.bans[uid]&&adminData.bans[uid].banned);
+ return banned
+  ?`<button class="btn ghost" style="width:auto;padding:8px 14px" onclick="adminSetBan('${uid}',false)">Unban</button>`
+  :`<button class="btn danger" style="width:auto;padding:8px 14px" onclick="adminSetBan('${uid}',true)">Ban</button>`;
+}
+async function adminSetBan(uid,ban){
+ if(!isAdmin()||!fbDb||isAppDeveloper(uid))return;
+ if(ban&&!confirm("Ban this account? The user will not be able to use the app."))return;
+ try{
+  await fbDb.collection("bans").doc(uid).set({banned:ban,at:Date.now(),by:user.uid},{merge:true});
+  adminData.bans[uid]={banned:ban};
+  toast(ban?"Account banned":"Account unbanned");
+  paintAdminPanel();
+ }catch(e){toast("Could not update. Please publish the new Firestore rules first.")}
+}
+async function adminUnlockRecord(id){
+ if(!isAdmin()||!fbDb)return;
+ if(!confirm("Unlock this video for the client?"))return;
+ try{
+  await fbDb.collection("paymentReceiverRecords").doc(id).set({unlocked:true,adminUnlocked:true,unlockedAt:Date.now()},{merge:true});
+  const r=adminData.records.find(x=>x.id===id);if(r){r.unlocked=true;r.adminUnlocked=true}
+  toast("Unlocked 🔓 The client can download the video now.");
+  paintAdminPanel();
+ }catch(e){toast("Could not unlock. Please publish the new Firestore rules first.")}
+}
+function paintAdminPanel(){
+ if(!isAdmin())return;
+ const editors=sharedEditors.length;
+ const pkgs=sharedEditors.reduce((n,e)=>n+((e.packages||[]).length),0);
+ const clients=adminData.accounts.filter(a=>a.role==="client").length;
+ const prTickets=adminData.tickets.filter(t=>t.paymentReceiver);
+ const otherTickets=adminData.tickets.filter(t=>!t.paymentReceiver);
+ const ticketHTML=t=>`<div class="pay-item"><div class="pay-main"><b>${esc(t.name||"User")} • ${esc(t.role==="editor"?"Editor":"Client")}</b><small>${esc(fmtPayDateTime(t.at))}</small><span>${esc(t.text||"")}</span></div>${adminBanBtn(t.uid,t.name)}</div>`;
+ const recHTML=r=>`<div class="pay-item"><div class="pay-main"><b>${esc(r.editorName||"Editor")} → ${esc(r.clientName||"Client")} • ₹${esc(r.amount||0)}</b><small>${esc(fmtPayDateTime(r.at))} • ${r.unlocked?(r.adminUnlocked?"Unlocked by Admin":"Unlocked"):"🔒 Locked"}</small></div>
+  <div style="display:flex;flex-direction:column;gap:6px">${r.unlocked?"":`<button class="btn" style="width:auto;padding:8px 14px" onclick="adminUnlockRecord('${r.id}')">Unlock</button>`}${adminBanBtn(r.editorId,r.editorName)}</div></div>`;
+ const accHTML=a=>`<div class="pay-item"><div class="pay-main"><b>${esc(a.name||"User")}${a.username?" @"+esc(a.username):""}</b><small>${a.role==="editor"?"Editor":"Client"}${adminData.bans[a.uid]&&adminData.bans[a.uid].banned?" • 🚫 Banned":""}</small></div>${adminBanBtn(a.uid,a.name)}</div>`;
+ openSheet(`<div class="sheet-head"><h2>Admin Panel</h2><button class="sheet-x" aria-label="Back to settings" onclick="openSettings()">✕</button></div>
+ ${adminData.denied?`<p class="sub">⚠ Some data could not load. Please publish the new Firestore rules in Firebase Console, then open Admin Panel again.</p>`:""}
+ <div class="pay-total"><small>EDITORS • CLIENTS • PACKAGES • ORDERS</small><b>${editors} • ${clients} • ${pkgs} • ${adminData.orders===null?"—":adminData.orders}</b></div>
+ <h3 style="margin:18px 0 8px">Payment Receiver complaints (${prTickets.length})</h3>
+ ${prTickets.length?prTickets.map(ticketHTML).join(""):`<p class="sub">No Payment Receiver complaints.</p>`}
+ <h3 style="margin:18px 0 8px">Support complaints (${otherTickets.length})</h3>
+ ${otherTickets.length?otherTickets.map(ticketHTML).join(""):`<p class="sub">No support complaints.</p>`}
+ <h3 style="margin:18px 0 8px">Payment Receiver records (${adminData.records.length})</h3>
+ ${adminData.records.length?adminData.records.map(recHTML).join(""):`<p class="sub">No Payment Receiver records yet.</p>`}
+ <h3 style="margin:18px 0 8px">Accounts (${adminData.accounts.length})</h3>
+ ${adminData.accounts.length?adminData.accounts.map(accHTML).join(""):`<p class="sub">Accounts will appear here as users open the updated app.</p>`}
+ <p class="settings-note">Private chats are never shown here. Only Support complaints and Payment Receiver records.</p>`,true);
 }
 function openSheet(html,full,extraCls){stopPortfolioVideos();$("sheetRoot").innerHTML=`<div class="sheet-bg${full?" full":""}${extraCls?" "+extraCls:""}" onclick="if(event.target===this)closeSheet()"><div class="sheet${full?" full":""}">${html}</div></div>`}
 function closeSheet(){stopPortfolioVideos();$("sheetRoot").innerHTML=""}
@@ -6529,7 +6650,7 @@ try{
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="3.7";
+var LATEST_APP_VERSION="3.8";
 var APK_DOWNLOAD_URL="https://drive.usercontent.google.com/download?id=19AKfB6Cl6-kC4SSzUZXGTCkuhDN3ZkQe&export=download&confirm=t";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
