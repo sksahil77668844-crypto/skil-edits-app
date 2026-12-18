@@ -3247,19 +3247,32 @@ function storageSafeName(n){return String(n||"file").replace(/[^A-Za-z0-9._-]+/g
    jayegi, beech mein net kate to wahi se aage badhegi (SDK sambhalta hai).
    Path chats/{chatId}/{uid}/{msgId}-naam hai; Storage rules sirf usi chat
    ke client/editor ko read/write dengi (storage.rules dekho). */
+let chatStorageUnavailable=false;
 function uploadToFirebaseStorage(tid,msg,file,label){
  return new Promise((resolve,reject)=>{
-  if(!fbStorage||!user||!user.uid)return reject(new Error("storage-not-ready"));
+  if(chatStorageUnavailable||!fbStorage||!user||!user.uid)return reject(new Error("storage-not-ready"));
   const path="chats/"+tid+"/"+user.uid+"/"+msg.id+"-"+storageSafeName(file.name||msg.name);
   const ref=fbStorage.ref(path);
   const task=ref.put(file,{contentType:file.type||msg.mime||"application/octet-stream",
    customMetadata:{chatId:tid,from:user.uid,msgId:msg.id}});
-  let lastPct=-1;
+  let lastPct=-1,settled=false;
   toast("Sending "+label+" ("+fmtFileSize(file.size)+")... Please keep the app open.");
+  /* Storage chalu na ho to SDK der tak retry karta rehta tha aur
+     video atki lagti thi. 8 second mein koi progress na aaye to
+     chunk wale raste par turant gir jao, aur is session mein
+     dobara Storage try mat karo. */
+  const stallTimer=setTimeout(()=>{
+   if(settled||lastPct>=0)return;
+   settled=true;chatStorageUnavailable=true;
+   try{task.cancel()}catch(e){}
+   reject(new Error("storage-stalled"));
+  },8000);
   task.on("state_changed",snap=>{
    const pct=snap.totalBytes?Math.floor(snap.bytesTransferred/snap.totalBytes*100):0;
    if(pct>=lastPct+5&&pct<100){lastPct=pct;toast("Sending "+label+"... "+pct+"% — please keep the app open.")}
-  },reject,async()=>{
+  },e=>{if(settled)return;settled=true;clearTimeout(stallTimer);
+   chatStorageUnavailable=true;reject(e)},async()=>{
+   if(settled)return;settled=true;clearTimeout(stallTimer);
    try{const url=await ref.getDownloadURL();resolve({path:path,url:url})}
    catch(e){reject(e)}
   });
@@ -3347,9 +3360,17 @@ function pushMsg(tid,text,media,opts){
    if(total>4)toast("Sending "+label+" ("+fmtFileSize(uploadFile.size)+")... Please keep the app open.");
    const worker=async()=>{while(next<total){const i=next++;
      const buf=await uploadFile.slice(i*CHAT_CHUNK_RAW,(i+1)*CHAT_CHUNK_RAW).arrayBuffer();
-     await cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:msg.at,type:"chunk",chunkOf:msg.id,index:i,data:bytesToB64(new Uint8Array(buf))},true);
+     /* Ek hissa network par fail ho jaye to poori video fail nahi
+        hogi: wahi hissa 3 baar phir try hoga. Asal file ke hisse
+        ja rahe hain, quality bilkul nahi phategi. */
+     let sent=false,lastErr=null;
+     for(let attempt=0;attempt<3&&!sent;attempt++){
+      try{await cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:msg.at,type:"chunk",chunkOf:msg.id,index:i,data:bytesToB64(new Uint8Array(buf))},true);sent=true}
+      catch(e){lastErr=e;await new Promise(r=>setTimeout(r,1200*(attempt+1)))}
+     }
+     if(!sent)throw lastErr||new Error("chunk-failed");
      done++;const pct=Math.floor(done/total*100);
-     if(total>4&&pct>=lastPct+10&&pct<100){lastPct=pct;toast("Sending "+label+"... "+pct+"% — please keep the app open.")}}};
+     if(total>4&&pct>=lastPct+5&&pct<100){lastPct=pct;toast("Sending "+label+"... "+pct+"% — please keep the app open.")}}};
    await Promise.all([worker(),worker(),worker(),worker()]);
    if(total>4)toast((media.kind==="video"?"Video":"File")+" sent ✅");
    return;
@@ -5793,8 +5814,15 @@ async function uploadPortfolioVideo(w,f){
  const put=async i=>{
   const slice=f.slice(i*RAW,Math.min(f.size,(i+1)*RAW));
   const buf=await slice.arrayBuffer();
-  await col.doc(w.id+"_"+i).set({workId:w.id,index:i,total:total,uid:user.uid,
-   data:bytesToB64(new Uint8Array(buf))});
+  let sent=false,lastErr=null;
+  for(let attempt=0;attempt<3&&!sent;attempt++){
+   try{await col.doc(w.id+"_"+i).set({workId:w.id,index:i,total:total,uid:user.uid,
+    data:bytesToB64(new Uint8Array(buf))});sent=true}
+   catch(e){lastErr=e;
+    if(e&&(e.code==="permission-denied"||String(e.message||"").includes("permission")))throw e;
+    await new Promise(r=>setTimeout(r,1200*(attempt+1)))}
+  }
+  if(!sent)throw lastErr||new Error("chunk-failed");
   uploadedBytes+=slice.size;
   /* Number asal upload hue bytes se: 2 -> 94. */
   pfSet(2+92*uploadedBytes/Math.max(1,f.size),
