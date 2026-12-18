@@ -2494,6 +2494,12 @@ function paymentEditorAnswer(r){
 function hasPaymentProof(r){return !!r&&(!!r.paymentProofAt||r.paymentCompletionBasis==="screenshot"||r.paymentCompletionBasis==="paymentReceiver")}
 function isPaymentCompleted(r){
  if(!r)return false;
+ /* Payment Receiver wala order unlock se pehle kabhi complete nahi
+    gina jayega — purana test order completed dikh raha ho tab bhi
+    Earnings, Completed, Previous Orders aur Payment History mein
+    kuch nahi judega. Unlock par hi basis paymentReceiver banta hai,
+    tabhi ye sab judega. */
+ if((r.paymentReceiverFlow||r.paymentReceiverMsgId)&&r.paymentCompletionBasis!=="paymentReceiver")return false;
  if(hasPaymentProof(r))return true;
  /* Dono Yes ke baad client se screenshot manga jata hai; screenshot
     (proof) aane se pehle Completed/History/Earnings nahi judenge.
@@ -2522,10 +2528,16 @@ function isEditorVideoMsg(r,m){
  return !since||(m.at||0)>=since;
 }
 function applyDeliveredVideo(r,msg){
- if(!r||!msg||isPaidCompleted(r))return false;
- if(!["accepted","active","delivered","payment_sent","completed"].includes(orderStatusKey(r)))return false;
+ if(!r||!msg)return false;
  const at=msg.at||Date.now(),key=msgKey(msg);
- if(r.deliveredVideoMsgId===key&&deliveredVideoAt(r)===at)return false;
+ /* Wahi Payment Receiver unlock hokar complete ho chuka hai to use
+    dobara mat kholo. Lekin purana order pehle se completed dikh raha
+    ho aur naya Payment Receiver aaya ho, to unlock tak woh complete
+    nahi gina jayega — order wapas delivered par aayega. */
+ if(msg.paymentReceiver&&r.paymentReceiverMsgId===key&&r.paymentCompletionBasis==="paymentReceiver")return false;
+ if(!msg.paymentReceiver&&isPaidCompleted(r))return false;
+ if(!["accepted","active","delivered","payment_sent","completed"].includes(orderStatusKey(r)))return false;
+ if(r.deliveredVideoMsgId===key&&deliveredVideoAt(r)===at&&(!msg.paymentReceiver||r.paymentReceiverFlow))return false;
  /* Video se pehle Orders/Home par diye gaye Yes/No ka koi matlab nahi:
     edited video aate hi woh purane jawab saaf ho jayenge, popup chat
     mein video ke baad hi aayega. */
@@ -2533,7 +2545,12 @@ function applyDeliveredVideo(r,msg){
   (!(+r.paymentClientAnswerAt>=at)||!(+r.paymentEditorAnswerAt>=at));
  const patch={status:"delivered",deliveredAt:at,deliveredVideoAt:at,
   deliveredVideoMsgId:key,paymentStatus:"pending",paymentScreenshotRequestedAt:0};
- if(msg.paymentReceiver){patch.paymentReceiverFlow=true;patch.paymentReceiverAmount=+msg.prAmount||0;patch.paymentReceiverMsgId=key}
+ if(msg.paymentReceiver){patch.paymentReceiverFlow=true;patch.paymentReceiverAmount=+msg.prAmount||0;patch.paymentReceiverMsgId=key;
+  /* Unlock se pehle purani completion ke nishan hata do, taaki
+     Earnings/History unlock ke baad hi judein. */
+  patch.paymentProofAt=0;patch.paymentCompletionBasis="";patch.paymentConfirmedAt=0;patch.completedAt=0;
+  patch.paymentClientAnswer="";patch.paymentEditorAnswer="";patch.paymentClientAnswerAt=0;patch.paymentEditorAnswerAt=0;
+  if(+msg.prAmount)patch.price=+msg.prAmount}
  if(staleAnswers)Object.assign(patch,{paymentClientAnswer:"",paymentEditorAnswer:"",
   paymentClientAnswerAt:0,paymentEditorAnswerAt:0});
  updateOrderRecord(r,patch);
@@ -2542,7 +2559,7 @@ function applyDeliveredVideo(r,msg){
 }
 function markOrderDeliveredByVideo(tid,msg){
  if(!user||user.role!=="editor")return null;
- const order=ordersForThread(tid).find(r=>!isPaidCompleted(r)&&isEditorVideoMsg(r,msg));
+ const order=ordersForThread(tid).find(r=>isEditorVideoMsg(r,msg)&&(!isPaidCompleted(r)||msg.paymentReceiver));
  if(!order||!applyDeliveredVideo(order,msg))return null;
  if(!msg.paymentReceiver)scanPaymentScreenshots(tid);
  refreshPaymentUI();
@@ -2555,14 +2572,15 @@ function syncDeliveredVideoFromChat(tid){
  const acts=typeof chatActions==="function"?chatActions(tid):{deletedAll:{}};
  const used=new Set(myOrders().map(r=>r&&r.deliveredVideoMsgId).filter(Boolean));
  const waiting=myOrders().filter(r=>r.clientId===pair.clientId&&r.editorId===pair.editorId&&
-  !isPaidCompleted(r)&&!deliveredVideoAt(r)&&
-  ["accepted","active","delivered","payment_sent","completed"].includes(orderStatusKey(r)))
+  ["accepted","active","delivered","payment_sent","completed"].includes(orderStatusKey(r))&&
+  ((!isPaidCompleted(r)&&!deliveredVideoAt(r))||isPaidCompleted(r)))
   .sort((a,b)=>(a.at||0)-(b.at||0));
  if(!waiting.length)return false;
  let changed=false;
  (chats[tid]||[]).slice().sort((a,b)=>(a.at||0)-(b.at||0)).forEach(m=>{
-  if(used.has(msgKey(m))||acts.deletedAll[msgKey(m)])return;
-  const order=waiting.find(r=>!deliveredVideoAt(r)&&isEditorVideoMsg(r,m));
+  if(acts.deletedAll[msgKey(m)])return;
+  if(used.has(msgKey(m))&&!m.paymentReceiver)return;
+  const order=waiting.find(r=>isEditorVideoMsg(r,m)&&((!isPaidCompleted(r)&&!deliveredVideoAt(r))||m.paymentReceiver));
   if(order&&applyDeliveredVideo(order,m)){used.add(msgKey(m));changed=true}
  });
  if(changed){scanPaymentScreenshots(tid);refreshPaymentUI()}
@@ -2733,6 +2751,9 @@ function updateOrderRecord(req,patch){
 }
 function completePaymentOrder(r,basis,proofMsg,extra){
  if(!r||isPaidCompleted(r))return false;
+ /* Payment Receiver order sirf unlock se complete hoga, screenshot
+    ya kisi aur raste se nahi. */
+ if((r.paymentReceiverFlow||r.paymentReceiverMsgId)&&basis!=="paymentReceiver")return false;
  const now=Date.now();
  const proofAt=proofMsg&&proofMsg.at?proofMsg.at:now;
  const patch={status:"completed",paymentStatus:"completed",
@@ -6457,7 +6478,7 @@ try{
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="3.5";
+var LATEST_APP_VERSION="3.6";
 var APK_DOWNLOAD_URL="https://drive.usercontent.google.com/download?id=19AKfB6Cl6-kC4SSzUZXGTCkuhDN3ZkQe&export=download&confirm=t";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
