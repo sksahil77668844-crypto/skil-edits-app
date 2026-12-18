@@ -6299,6 +6299,8 @@ let supportMsgs=[];
 function supportAnswer(q){
  const t=String(q||"").toLowerCase();
  if(/package|service|price|launch/.test(t))return "To launch a package: open Services, then + New package. Choose Basic, Standard, Premium or a custom name, add your Price, write what is included, delivery days and revisions, then tap Create package. Your package will appear in Explore with full details. On the Home page only editor accounts are shown, not packages.";
+ if(/not unlocked|unlock nahi|video not unlocked/.test(t))return "Your complaint is noted. Please also write the editor name, amount and payment time in the box below and tap Send, so your complaint is saved with your account. Keep your payment screenshot safe in chat as proof. The editor unlocks the video from the Payment Receiver file after payment.";
+ if(/did not pay|payment not received|not received|without payment/.test(t))return "Your complaint is noted. Please also write the client name and amount in the box below and tap Send, so your complaint is saved with your account. Do not unlock the video until payment is received in your account.";
  if(/payment|pay|qr|scanner|paise|paisa|money/.test(t))return "Payment is direct between client and editor. The editor sends a payment QR code photo in chat, the client scans and pays, then sends the screenshot in chat. If the screenshot is sent in chat, the payment record appears automatically in Settings, then Payment History. If no screenshot is sent, payment confirmation appears in chat 1 minute after the editor sends the edited video in chat. If both client and editor tap Yes, the client is asked to send the payment screenshot and the record is added after the screenshot — it cannot be added or edited by hand. SKIL Edits does not hold your money.";
  if(/client|hire|order|kaam|work/.test(t))return "Clients find editors in Explore and hire a package or tap Contact. Only a client can start a conversation, so editors are not disturbed by spam. Keep your profile complete, launch a package, and stay Online so clients message you.";
  if(/notif/.test(t))return "Open Settings, then Notifications, and tap Turn on notifications, then Send test notification. If it says Blocked, tap the lock / tune icon beside the Chrome address bar, then Site settings, then Notifications, then Allow. Background popups and background sound are off, so messages show inside the app while you are using it.";
@@ -6322,12 +6324,24 @@ function askSupport(q){
  paintSupport();
  const inp=$("supportInput");if(inp)inp.value="";
 }
+function supportComplaint(q){
+ const text=String(q||"").trim();if(!text)return;
+ supportMsgs.push({me:true,text:text});
+ supportMsgs.push({me:false,text:supportAnswer(text)});
+ paintSupport();
+ const inp=$("supportInput");
+ if(inp){inp.value=text+": ";inp.focus()}
+ toast("Write the details and tap Send to save your complaint.");
+}
 function openSupport(){
  if(!supportMsgs.length)supportMsgs=[{me:false,text:"Hi, I am SKIL Support. Tap a problem below, or type your problem in the box and tap Send."}];
  openSheet(`<div class="sheet-head"><h2>Support</h2><button class="sheet-x" aria-label="Back to settings" onclick="openSettings()">✕</button></div>
  <p class="sub">Get help instantly, or send us your problem.</p>
  <div class="support-msgs" id="supportMsgs"></div>
  <div class="support-quick">
+ ${(user&&user.role==="editor"
+   ?["Client watched the video but did not pay","Payment not received","Client is asking to unlock without payment"]
+   :["Payment done but video not unlocked","Editor is not replying after payment","Payment scanner issue"]).map(q=>`<button onclick="supportComplaint('${q}')">⚠ ${q}</button>`).join("")}
  ${["Notifications are not coming","How does payment work?","Call is not connecting","How do I send large videos?"].map(q=>`<button onclick="askSupport('${q}')">${q}</button>`).join("")}
  </div>
  <div class="support-row"><textarea id="supportInput" placeholder="Type your problem..."></textarea><button class="btn" onclick="sendSupportProblem()">Send</button></div>`,true);
