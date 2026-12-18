@@ -4060,6 +4060,13 @@ function openPrScanner(amount,scanner){
 }
 function prDownloadClick(key){
  const item=chatMediaRegistry[key];if(!item)return;
+ /* Unlock ki haalat click ke time par dobara jaancho: editor ne
+    unlock kar diya ho to scanner bilkul nahi aayega, video seedha
+    gallery mein download hoga. Unlock se pehle scanner hi khulega. */
+ if(item.paymentReceiver&&item.tid&&item.mk){
+  const m=(chats[item.tid]||[]).find(x=>x.id===item.msgId);
+  item.prLocked=m?prLockedForMe(item.tid,m,item.mk):item.prLocked;
+ }
  if(item.prLocked)return openPrScanner(item.prAmount,item.prScanner);
  downloadItem(item);
 }
@@ -4208,7 +4215,7 @@ function paintChat(){
    const src=ready?(chatVideoCache[m.id]||chatVideoSrc(chatId,m)):"";
    const prLocked=prLockedForMe(chatId,m,mk);
    chatMediaRegistry[key]={kind:"file",src:src,name:m.name||"file",mime:m.mime||"application/octet-stream",size:m.size||0,msgId:m.id,tid:chatId,
-    paymentReceiver:!!m.paymentReceiver,prLocked:prLocked,prAmount:+m.prAmount||0,prScanner:m.prScanner||""};
+    paymentReceiver:!!m.paymentReceiver,prLocked:prLocked,prAmount:+m.prAmount||0,prScanner:m.prScanner||"",mk:mk};
    /* Files se bheja video/photo document bankar dikhega. Pehle gol circle
       dabane par woh sirf app ke andar download hoga (ghumta ring + %),
       gallery mein nahi. Complete hone par click karne se app ke andar
@@ -4482,6 +4489,10 @@ function mediaFileName(item){
 }
 function downloadChatMedia(key){downloadItem(chatMediaRegistry[key])}
 async function downloadItem(item){
+ if(item&&item.paymentReceiver&&item.tid&&item.mk){
+  const m=(chats[item.tid]||[]).find(x=>x.id===item.msgId);
+  if(m)item.prLocked=prLockedForMe(item.tid,m,item.mk);
+ }
  if(item&&item.prLocked)return openPrScanner(item.prAmount,item.prScanner);
  if(!item||!item.src)return toast("This is still loading. Please wait and try again.");
  try{
