@@ -6585,7 +6585,7 @@ function showBannedScreen(){
  <div style="display:flex;gap:10px;margin-top:18px">
  <button class="btn ghost" style="flex:1" onclick="banComplaintForm()">Complaint</button>
  <button class="btn danger" style="flex:1" onclick="logout()">OK</button>
- </div></div>`,true);
+ </div></div>`,true,"banned-bg");
 }
 function banComplaintForm(){
  const el=$("banComplaintBox");if(!el)return;
@@ -6752,8 +6752,10 @@ function adminOrderStats(uid,role){
   money:completed.reduce((n,o)=>n+(+o.price||0),0)
  };
 }
+let lastAdminAccountUid=null;
 function adminOpenAccount(uid){
  if(!isAdmin()||!uid)return;
+ lastAdminAccountUid=uid;
  const a=adminData.accounts.find(x=>x.uid===uid)||{uid,name:"User",role:"client"};
  const ed=sharedEditors.find(e=>e.id===uid);
  const role=ed?"editor":(a.role||"client");
@@ -6788,7 +6790,7 @@ function adminMsgText(m){
 async function adminOpenChat(chatDocId){
  if(!isAdmin()||!fbDb)return;
  const c=adminData.chats.find(x=>x.id===chatDocId)||{};
- openSheet(`${adminHead((c.clientName||"Client")+" ↔ "+(c.editorName||"Editor"))}<p class="sub">Loading chat...</p>`,true);
+ openSheet(`${adminHead((c.clientName||"Client")+" ↔ "+(c.editorName||"Editor"),lastAdminAccountUid?"adminOpenAccount('"+lastAdminAccountUid+"')":null)}<p class="sub">Loading chat...</p>`,true);
  let msgs=[];
  try{
   const sn=await fbDb.collection("chats").doc(chatDocId).collection("messages").orderBy("at").limit(300).get();
@@ -6798,7 +6800,7 @@ async function adminOpenChat(chatDocId){
   const who=m.from===c.clientId?(c.clientName||"Client"):m.from===c.editorId?(c.editorName||"Editor"):m.from==="customer-support"?"Customer Support":"User";
   return`<div class="pay-item"><div class="pay-main"><b>${esc(who)}</b><small>${esc(fmtPayDateTime(m.at))}</small><span>${esc(adminMsgText(m))}</span></div></div>`;
  }).join(""):`<p class="sub">${adminData.denied?"Chat could not load. Please publish the new Firestore rules first.":"No messages in this chat."}</p>`;
- openSheet(`${adminHead((c.clientName||"Client")+" ↔ "+(c.editorName||"Editor"))}${html}`,true);
+ openSheet(`${adminHead((c.clientName||"Client")+" ↔ "+(c.editorName||"Editor"),lastAdminAccountUid?"adminOpenAccount('"+lastAdminAccountUid+"')":null)}${html}`,true);
 }
 function adminSupportMsgForm(uid,role){
  if(!isAdmin())return;
@@ -6871,6 +6873,94 @@ try{
 </script>
 
 <script>
+/* ===== Phone back button: ek step peeche, app band nahi =====
+   Zyada log wapas jaane ke liye phone ka back button hi dabate
+   hain, arrow nahi dhundhte. Isliye back dabane par sabse upar
+   wali cheez band hogi: popup/menu, phir sheet (Settings ke
+   andar wale page se wapas Settings), phir photo/video, phir
+   chat, phir dusre tab se Home. Sirf Home par back dabane se
+   app band hoga. Update popup aur banned screen back se band
+   nahi honge. */
+window.__skilHandleBack=function(){
+ try{
+  if(document.getElementById("skilUpdatePopup"))return true;
+  var pf=document.getElementById("pfProgress");
+  if(pf&&pf.style.display!=="none"&&pf.style.display!==""){
+   var ok=document.getElementById("pfOk");
+   if(ok&&ok.style.display!=="none")ok.click();
+   return true;
+  }
+  var notif=document.getElementById("msgNotif");
+  if(notif&&notif.classList.contains("show")){notif.classList.remove("show");return true}
+  if(document.querySelector(".react-pop-bg")){closeReactionPopup();return true}
+  if(document.querySelector(".conv-menu-bg")){closeConvMenu();return true}
+  if(document.querySelector(".msg-menu-bg")){closeMsgMenu();return true}
+  if(document.getElementById("callWrap")&&callState){
+   if(!callState.caller&&callState.incomingOffer&&!callState.pc)rejectCall();
+   else endCall(true);
+   return true;
+  }
+  var sheet=document.getElementById("sheetRoot");
+  if(sheet&&sheet.innerHTML){
+   if(sheet.querySelector(".banned-bg"))return true;
+   var x=sheet.querySelector(".sheet-x");
+   /* X par jo parent page likha hai (Settings/Admin list) wahi
+      back ka ek step hai. X na ho to sheet band karke peeche
+      wali screen (chat/tab) par aa jao. */
+   if(x)x.click();else closeSheet();
+   return true;
+  }
+  var mv=document.querySelector(".media-viewer");
+  if(mv){var mc=mv.querySelector(".mv-close");if(mc)mc.click();else mv.remove();return true}
+  var iv=document.querySelector(".img-viewer");
+  if(iv){iv.remove();return true}
+  var am=document.getElementById("attachMenu");
+  if(am&&!am.classList.contains("hidden")){closeAttachMenu();return true}
+  if(chatId){
+   if(recState){cancelRecord(true);return true}
+   if(pendingChatMedia&&pendingChatMedia.length){clearChatPreview();return true}
+   if(pendingEdit){cancelEdit();return true}
+   if(pendingReply){cancelReply();return true}
+   closeChat();
+   return true;
+  }
+  var app=document.getElementById("appPage");
+  if(app&&!app.classList.contains("hidden")){
+   if(currentTab==="messages"&&msgTab!=="primary"){setMsgTab("primary");return true}
+   if(currentTab!=="home"){showTab("home");return true}
+  }
+ }catch(e){}
+ return false;
+};
+/* Browser aur purane APK mein native back handler nahi hai, wahan
+   ek history entry rakh kar back ko yahi handler chalane do.
+   Naye APK (4.5+) mein phone back seedha handler ko bulata hai. */
+(function(){
+ try{
+  var nativeVer=null;
+  if(window.SkilNative&&typeof SkilNative.getAppVersion==="function"){
+   try{nativeVer=SkilNative.getAppVersion()}catch(e){}
+  }
+  var nativeHandlesBack=false;
+  if(nativeVer){
+   var parts=String(nativeVer).split(".");
+   var major=parseInt(parts[0]||"0",10)||0,minor=parseInt(parts[1]||"0",10)||0;
+   nativeHandlesBack=major>4||(major===4&&minor>=5);
+  }
+  if(nativeHandlesBack)return;
+  history.pushState({skilBackTrap:true},"",location.href);
+  window.addEventListener("popstate",function(){
+   if(window.__skilHandleBack()){
+    history.pushState({skilBackTrap:true},"",location.href);
+   }else{
+    history.back();
+   }
+  });
+ }catch(e){}
+})();
+</script>
+
+<script>
 /* Free Fire jaisa update popup: naya APK version aane par purana
    version use karne wale ko app khulte hi update popup dikhega,
    Update dabate hi direct download link khulega. Sahil ko har
@@ -6881,7 +6971,7 @@ try{
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="4.4";
+var LATEST_APP_VERSION="4.5";
 var APK_DOWNLOAD_URL="https://sksahil77668844-crypto.github.io/skil-developer-website/#app/skil-edits";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
