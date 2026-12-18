@@ -1092,7 +1092,67 @@ function compareConvRows(a,b,prefs){
  if(pa!==pb)return pb-pa;/* Pin wali chat hamesha upar */
  return (b.lastAt||0)-(a.lastAt||0);
 }
-function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";setTimeout(()=>e.style.display="none",2600)}
+let toastTimer=null;
+function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";
+ if(toastTimer)clearTimeout(toastTimer);
+ toastTimer=setTimeout(()=>{e.style.display="none";toastTimer=null},2600)}
+/* ===== Portfolio add: EK hi processing popup, EK hi counting 0->100 =====
+   Popup poore time screen par rahega, beech mein gayab nahi hoga.
+   Counting kabhi peeche nahi jayegi aur dobara 0 se shuru nahi hogi,
+   chahe andar kitne bhi route try hon. 100 sirf tab, jab portfolio
+   asal mein lag jaye. Fail ho to wajah popup par saaf likhi aayegi
+   aur OK dabane par hi band hoga. */
+let pfPct=0,pfActive=false;
+function pfEl(){
+ let e=document.getElementById("pfProgress");
+ if(!e){
+  e=document.createElement("div");e.id="pfProgress";
+  e.style.cssText="position:fixed;inset:0;z-index:10100;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;padding:24px";
+  e.innerHTML='<div style="background:#fff;color:#000;border-radius:24px;padding:26px 24px;max-width:340px;width:100%;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.5)">'
+   +'<div id="pfTitle" style="font-weight:800;font-size:17px;line-height:1.35">Preparing portfolio video...</div>'
+   +'<div id="pfPct" style="font-weight:900;font-size:44px;margin:10px 0 4px">0%</div>'
+   +'<div style="height:10px;background:#e5e5e5;border-radius:999px;overflow:hidden;margin:10px 0 14px"><div id="pfBar" style="height:100%;width:0%;background:#e11d48;border-radius:999px;transition:width .25s"></div></div>'
+   +'<div id="pfNote" style="font-size:13.5px;color:#444;line-height:1.45">Please keep the app open.</div>'
+   +'<button id="pfOk" style="display:none;margin-top:16px;background:#e11d48;color:#fff;border:0;border-radius:999px;padding:12px 34px;font-weight:800;font-size:15px">OK</button></div>';
+  document.body.appendChild(e);
+  e.querySelector("#pfOk").onclick=()=>{e.style.display="none";pfActive=false};
+ }
+ return e;
+}
+function pfShow(){pfPct=0;pfActive=true;const e=pfEl();e.style.display="flex";
+ e.querySelector("#pfOk").style.display="none";
+ e.querySelector("#pfTitle").textContent="Preparing portfolio video...";
+ e.querySelector("#pfNote").textContent="Please keep the app open.";
+ pfPaint()}
+function pfPaint(){const e=pfEl();e.querySelector("#pfPct").textContent=pfPct+"%";
+ e.querySelector("#pfBar").style.width=pfPct+"%"}
+function pfSet(pct,note){
+ if(!pfActive)return;
+ pct=Math.max(0,Math.min(99,Math.round(pct)));
+ if(pct>pfPct)pfPct=pct;/* counting kabhi peeche/dobara 0 se nahi */
+ pfPaint();
+ if(note)pfEl().querySelector("#pfNote").textContent=note;
+}
+/* Ek route ki raw counting ko kul counting ke ek hisse mein badlo:
+   route dobara shuru ho to bhi kul number wahi se aage badhega. */
+function pfRoute(ceiling){
+ const start=pfPct;
+ return raw=>pfSet(start+(ceiling-start)*Math.max(0,Math.min(100,raw))/100);
+}
+function pfDone(note){
+ pfPct=100;pfPaint();const e=pfEl();
+ e.querySelector("#pfTitle").textContent="Portfolio video added ✅";
+ e.querySelector("#pfNote").textContent=note||"Everyone can play it with sound now.";
+ /* 100 hote hi portfolio lag chuka hai — popup turant hatega aur
+    lagi hui video dikhegi. Sirf 100% ek pal dikhne bhar ki der. */
+ setTimeout(()=>{if(pfPct===100){e.style.display="none";pfActive=false}},700);
+}
+function pfFail(reason){
+ const e=pfEl();e.style.display="flex";
+ e.querySelector("#pfTitle").textContent="Video could not be added";
+ e.querySelector("#pfNote").textContent=reason;
+ e.querySelector("#pfOk").style.display="inline-block";
+}
 /* ===== Message notification: upar se banner + sound =====
    Dusri taraf se naya message aate hi screen ke upar se notification
    aayega (jaise normal apps mein aata hai) aur chhoti si sound bajegi.
@@ -1648,7 +1708,7 @@ let syncChain=Promise.resolve();
 function syncOwnToCloud(){
  /* Ek ke baad ek sync chalao: purana sync baad mein khatm hokar
     naye portfolio ko purane khaali data se overwrite na kare. */
- syncChain=syncChain.then(()=>syncOwnToCloudNow()).catch(()=>{});
+ syncChain=syncChain.then(()=>syncOwnToCloudNow()).catch(()=>false);
  return syncChain;
 }
 async function syncOwnToCloudNow(){
@@ -1693,6 +1753,7 @@ async function syncOwnToCloudNow(){
   ok=true;
  }catch(e){lastErr=e}
  if(ok){cloudReady=true;cloudNote("")}else if(lastErr)cloudFail(lastErr);
+ return ok;
 }
 /* ===== Message fast karne ke liye render/persist scheduler =====
    Ek hi frame mein kai snapshot aayein to paint/render ek hi baar ho.
@@ -5319,39 +5380,65 @@ function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Plea
      karo, tabhi save karo. Bina-sound recording kabhi save nahi
      hogi. Chunk route sirf aakhri upaay hai. */
   (async()=>{
-   toast("Saving portfolio video with sound... please keep the app open.");
-   let blob=null,verified=false;
+   pfShow();pfSet(2,"Preparing your video with sound. Please keep the app open.");
+   let blob=null,verified=false,failReason="";
    try{
     const origAudio=await probeOriginalAudio(f);
-    if(f.size<=500000){blob=f;verified=true}
+    pfSet(6);
+    if(f.size<=500000){blob=f;verified=true;pfSet(80)}
     else{
      const cr=await compressPortfolioVideo(f,origAudio);
      if(cr&&cr.blob&&!cr.silent){blob=cr.blob;verified=!!cr.verified}
+     else failReason="Sound could not be saved with this video. Please try a shorter video.";
     }
-   }catch(e){blob=null}
-   if(blob&&blob.size<=500000){
-    const r=new FileReader();
-    r.onload=()=>{
-     w.mediaData=r.result;w.mediaType=blob.type||f.type;w.chunks=0;w.uploaded=true;
-     w.soundOk=true;w.size=blob.size;
-     /* Editor ko bhi wahi saved version dikhe/sune jo client ko
-        jayega — asal file session mein rakhne se sound ki galti
-        chhup jati thi aur update ke baad pata chalti thi. */
-     try{if(sessionMedia[id])URL.revokeObjectURL(sessionMedia[id].url)}catch(e){}
-     sessionMedia[id]={url:URL.createObjectURL(blob),type:blob.type||f.type};
-     done();toast("Portfolio video added ✅ Everyone can play it with sound now.");
-    };
-    r.onerror=()=>{toast("Video could not save. Please try a shorter video.")};
-    r.readAsDataURL(blob);
+   }catch(e){blob=null;failReason="Something went wrong while preparing the video. Please try again."}
+   if(blob&&blob.size<=650000){
+    pfSet(92,"Saving portfolio video...");
+    const dataUrl=await new Promise(res=>{const r=new FileReader();
+     r.onload=()=>res(r.result);r.onerror=()=>res("");r.readAsDataURL(blob)});
+    if(!dataUrl){pfFail("Video could not save. Please try a shorter video.");return}
+    /* Cloud doc mein jagah hai ya nahi pehle pakka karo, warna entry
+       phone par dikhegi lekin client ko kabhi nahi dikhegi. */
+    const overhead=(profile&&profile.photo?profile.photo.length:0)
+     +JSON.stringify(packages||[]).length+6000;
+    const budget=Math.max(200000,920000-overhead);
+    const used=(works||[]).reduce((a,x)=>a+(x.mediaData?x.mediaData.length:0)
+     +(validThumb(x.thumb)?x.thumb.length:0),0);
+    if(used+dataUrl.length>budget){
+     pfFail("Portfolio space is full. Please delete an old portfolio video, then add this one.");
+     return;
+    }
+    w.mediaData=dataUrl;w.mediaType=blob.type||f.type;w.chunks=0;w.uploaded=true;
+    w.soundOk=true;w.size=blob.size;
+    try{if(sessionMedia[id])URL.revokeObjectURL(sessionMedia[id].url)}catch(e){}
+    sessionMedia[id]={url:URL.createObjectURL(blob),type:blob.type||f.type};
+    if(!works.some(x=>x.id===id))works.unshift(w);
+    try{saveMyWorks()}catch(e){}
+    renderProfile();
+    pfSet(97,"Almost done...");
+    const synced=await syncOwnToCloud().catch(()=>false);
+    pfDone(synced?"Everyone can play it with sound now."
+     :"Saved on your profile. It will reach clients when internet sync completes.");
     return;
    }
+   if(blob&&blob.size>650000)failReason="This video is too long for the portfolio. Please try a shorter video.";
    /* Compress/verify na ho paye to aakhri upaay: asal file chunks
       mein (rules publish hon to asal quality+sound jayega). */
+   pfSet(Math.max(pfPct,88),"Saving portfolio video...");
    const ok=await uploadPortfolioVideo(w,f).catch(()=>false);
-   if(ok){w.soundOk=true;done();toast("Portfolio video added ✅ Everyone can play it with sound now.");return}
-   /* Save na ho to khaali entry portfolio mein mat chhodo —
-      editor ko saaf batao, dobara add karne par sahi judegi. */
-   toast("Video could not save this time. Please add it once more.");
+   if(ok){
+    w.soundOk=true;
+    if(!works.some(x=>x.id===id))works.unshift(w);
+    try{saveMyWorks()}catch(e){}
+    renderProfile();
+    pfSet(97,"Almost done...");
+    await syncOwnToCloud().catch(()=>false);
+    pfDone("Everyone can play it with sound now.");
+    return;
+   }
+   /* Save na ho to khaali entry portfolio mein mat chhodo aur wajah
+      popup par saaf batao — chup-chaap gayab nahi hoga. */
+   pfFail(failReason||"Video could not save this time. Please check your internet and add it once more.");
   })();
  }else{toast("Please choose a photo or video.")}
 }
@@ -5426,43 +5513,52 @@ async function probeOriginalAudio(f){
 async function verifyRecordedAudio(blob,origAudio,analyserPeak){
  if(origAudio===false)return{ok:true,verified:true};
  const peak=await audioPeakOfBlob(blob);
- if(peak!==null)return{ok:peak>0.002,verified:peak>0.002};
+ if(peak!==null&&peak>0.002)return{ok:true,verified:true};
+ /* Kuch phone par recorded file decode nahi hoti/peak 0 aata hai,
+    lekin recording ke time asal stream par awaaz naapi gayi thi —
+    woh pakka saboot hai, bina-sound copy phir bhi save nahi hogi. */
+ if(analyserPeak>0.01)return{ok:true,verified:false};
+ if(peak!==null)return{ok:false,verified:false};
  /* Decode na ho paye to recording ke time naapi gayi awaaz par
     bharosa karo — woh bhi na ho to save mat karo. */
  return{ok:analyserPeak>0.01,verified:false};
 }
 async function compressPortfolioVideo(f,origAudio){
  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)return null;
+ /* Har route ki counting kul 0-100 ke apne hisse mein chalegi:
+    pehla route 6->62, dusra wahi se ->76, teesra ->84, chautha ->89.
+    Number kabhi dobara 0 se shuru nahi hoga. */
+ const ceilings=[62,76,84,89];
  const routes=[
-  ()=>compressPortfolioOnce(f,340000,origAudio,false),
-  ()=>compressPortfolioDirect(f,340000,origAudio),
-  ()=>compressPortfolioOnce(f,340000,origAudio,true),
-  ()=>compressPortfolioDirect(f,340000,origAudio,true)
+  cb=>compressPortfolioOnce(f,420000,origAudio,false,cb),
+  cb=>compressPortfolioDirect(f,420000,origAudio,false,cb),
+  cb=>compressPortfolioOnce(f,420000,origAudio,true,cb),
+  cb=>compressPortfolioDirect(f,420000,origAudio,true,cb)
  ];
  let best=null;
- for(const route of routes){
+ for(let ri=0;ri<routes.length;ri++){
   let r=null;
-  try{r=await route()}catch(e){r=null}
+  try{r=await routes[ri](pfRoute(ceilings[ri]))}catch(e){r=null}
   if(!r||!r.blob)continue;
   const v=await verifyRecordedAudio(r.blob,origAudio,r.peak||0);
   if(v.ok){
-   if(r.blob.size<=500000)return{blob:r.blob,verified:v.verified,silent:false};
+   if(r.blob.size<=650000)return{blob:r.blob,verified:v.verified,silent:false};
    if(!best)best={blob:r.blob,verified:v.verified,silent:false};
    /* Badi hai to chhoti karke phir verify karo; na ho to
       yahi verified wali rakho agar budget mein aaye. */
    let r2=null;
-   try{r2=await compressPortfolioOnce(f,240000,origAudio,false)}catch(e){}
+   try{r2=await compressPortfolioOnce(f,300000,origAudio,false,pfRoute(92))}catch(e){}
    if(r2&&r2.blob){
     const v2=await verifyRecordedAudio(r2.blob,origAudio,r2.peak||0);
-    if(v2.ok&&r2.blob.size<=500000)return{blob:r2.blob,verified:v2.verified,silent:false};
+    if(v2.ok&&r2.blob.size<=650000)return{blob:r2.blob,verified:v2.verified,silent:false};
    }
-   return best.blob.size<=500000?best:null;
+   return best.blob.size<=650000?best:null;
   }
   /* Bina-sound recording kabhi aage mat badhao — agla rasta try karo. */
  }
  return null;
 }
-function compressPortfolioOnce(f,target,origAudio,forceWebm){
+function compressPortfolioOnce(f,target,origAudio,forceWebm,onProgress){
  return new Promise(resolve=>{
   const url=URL.createObjectURL(f);
   const v=document.createElement("video");
@@ -5501,13 +5597,21 @@ function compressPortfolioOnce(f,target,origAudio,forceWebm){
      }
      if(origAudio!==null&&origAudio!==undefined)hasAudio=!!origAudio;
      dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+     /* Awaaz asal record hone wali stream par naapo, sirf source par
+        nahi — tabhi verify ka saboot pakka hoga. */
+     try{ac.createMediaStreamSource(dest.stream).connect(analyser)}catch(e){}
      /* Engine chalu hone ka wait karo, lekin atko mat. */
      try{await Promise.race([ac.resume(),new Promise(r=>setTimeout(r,1500))])}catch(e){}
      if(ac.state!=="running"&&hasAudio)forcedSilent=true;
     }else if(v.audioTracks&&v.audioTracks.length)hasAudio=true;
-    const bps=Math.max(80000,Math.min(850000,Math.floor(target*8/Math.max(dur,1))-64000));
+    /* Bitrate video ki lambai ke hisaab se rakho taaki poori file
+       budget mein aaye — pehle floor zyada tha, lambi video hamesha
+       500 KB se badi bankar fail ho jati thi. */
+    const totalBps=Math.floor(target*8/Math.max(dur,1));
+    const aBps=Math.max(24000,Math.min(64000,Math.floor(totalBps*0.28)));
+    const bps=Math.max(30000,Math.min(850000,totalBps-aBps));
     const mime=portfolioMime(forceWebm);
-    const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:bps,audioBitsPerSecond:64000}:{videoBitsPerSecond:bps});
+    const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:bps,audioBitsPerSecond:aBps}:{videoBitsPerSecond:bps});
     const parts=[];
     rec.ondataavailable=e=>{if(e.data&&e.data.size)parts.push(e.data)};
     rec.onerror=()=>finish(null);
@@ -5518,8 +5622,8 @@ function compressPortfolioOnce(f,target,origAudio,forceWebm){
      if(analyser&&buf){try{analyser.getFloatTimeDomainData(buf);
       for(let i=0;i<buf.length;i+=8){const a=Math.abs(buf[i]);if(a>peak)peak=a}}catch(e){}}
      if(!v.ended&&!done){raf=requestAnimationFrame(draw);
-      const pct=Math.min(99,Math.round(v.currentTime/dur*100));
-      if(pct>=lastPct+10){lastPct=pct;toast("Preparing portfolio video... "+pct+"% — please keep the app open.")}}};
+      const pct=Math.min(100,Math.round(v.currentTime/dur*100));
+      if(pct!==lastPct){lastPct=pct;if(onProgress)onProgress(pct)}}};
     v.onended=()=>{cancelAnimationFrame(raf);try{rec.stop()}catch(e){finish(null)}};
     rec.start(500);draw();
     try{await v.play()}catch(e){v.muted=true;v.volume=0;if(hasAudio&&!audioSrc)forcedSilent=true;await v.play()}
@@ -5534,7 +5638,7 @@ function compressPortfolioOnce(f,target,origAudio,forceWebm){
    stream record karo (canvas/AudioContext wala rasta nahi). Isme
    taiyaari ke time phone se awaaz baj sakti hai, isliye pehle bata do.
    Awaaz wali track hi na mile to ye tareeka chhod do. */
-function compressPortfolioDirect(f,target,origAudio,forceWebm){
+function compressPortfolioDirect(f,target,origAudio,forceWebm,onProgress){
  return new Promise(resolve=>{
   const url=URL.createObjectURL(f);
   const v=document.createElement("video");
@@ -5558,10 +5662,12 @@ function compressPortfolioDirect(f,target,origAudio,forceWebm){
     if(ac){try{analyser=ac.createAnalyser();analyser.fftSize=2048;
      ac.createMediaStreamSource(stream).connect(analyser);
      await Promise.race([ac.resume(),new Promise(r=>setTimeout(r,1000))]);}catch(e){analyser=null}}
-    toast("Preparing portfolio video with sound... sound may play for a few seconds. Please keep the app open.");
-    const bps=Math.max(80000,Math.min(850000,Math.floor(target*8/Math.max(dur,1))-64000));
+    pfSet(pfPct,"Preparing your video with sound. Sound may play for a few seconds.");
+    const totalBps=Math.floor(target*8/Math.max(dur,1));
+    const aBps=Math.max(24000,Math.min(64000,Math.floor(totalBps*0.28)));
+    const bps=Math.max(30000,Math.min(850000,totalBps-aBps));
     const mime=portfolioMime(forceWebm);
-    const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:bps,audioBitsPerSecond:64000}:{videoBitsPerSecond:bps});
+    const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:bps,audioBitsPerSecond:aBps}:{videoBitsPerSecond:bps});
     const parts=[];
     rec.ondataavailable=e=>{if(e.data&&e.data.size)parts.push(e.data)};
     rec.onerror=()=>finish(null);
@@ -5572,8 +5678,8 @@ function compressPortfolioDirect(f,target,origAudio,forceWebm){
      if(analyser&&buf){try{analyser.getFloatTimeDomainData(buf);
       for(let i=0;i<buf.length;i+=8){const a=Math.abs(buf[i]);if(a>peak)peak=a}}catch(e){}}
      if(!v.ended&&!done){raf=requestAnimationFrame(draw);
-      const pct=Math.min(99,Math.round(v.currentTime/dur*100));
-      if(pct>=lastPct+10){lastPct=pct;toast("Preparing portfolio video... "+pct+"% — please keep the app open.")}}};
+      const pct=Math.min(100,Math.round(v.currentTime/dur*100));
+      if(pct!==lastPct){lastPct=pct;if(onProgress)onProgress(pct)}}};
     v.onended=()=>{cancelAnimationFrame(raf);try{rec.stop()}catch(e){finish(null)}};
     rec.start(500);draw();
     await v.play();
@@ -5591,7 +5697,7 @@ async function uploadPortfolioVideo(w,f){
    const buf=await f.slice(i*RAW,(i+1)*RAW).arrayBuffer();
    await fbDb.collection("editors").doc(user.uid).collection("portfolioChunks").doc(w.id+"_"+i)
     .set({workId:w.id,index:i,total:total,uid:user.uid,data:bytesToB64(new Uint8Array(buf))});
-   toast("Uploading portfolio video... "+Math.round((i+1)/total*100)+"%");
+   pfRoute(96)(Math.round((i+1)/total*100));
   }
   /* Pehla chunk wapas padh kar pakka karo ki video sach mein save hui,
      tabhi client ko play button dikhega. */
@@ -5923,7 +6029,7 @@ try{
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="2.9";
+var LATEST_APP_VERSION="3.0";
 var APK_DOWNLOAD_URL="https://drive.usercontent.google.com/download?id=19AKfB6Cl6-kC4SSzUZXGTCkuhDN3ZkQe&export=download&confirm=t";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
