@@ -1705,13 +1705,15 @@ function publicEditorDoc(includePortfolio){
  return doc;
 }
 let syncChain=Promise.resolve();
-function syncOwnToCloud(){
+function syncOwnToCloud(onStep){
  /* Ek ke baad ek sync chalao: purana sync baad mein khatm hokar
-    naye portfolio ko purane khaali data se overwrite na kare. */
- syncChain=syncChain.then(()=>syncOwnToCloudNow()).catch(()=>false);
+    naye portfolio ko purane khaali data se overwrite na kare.
+    onStep asal network ack par chalega (timer par nahi), taaki
+    portfolio processing ka number asli upload se badhe. */
+ syncChain=syncChain.then(()=>syncOwnToCloudNow(onStep)).catch(()=>false);
  return syncChain;
 }
-async function syncOwnToCloudNow(){
+async function syncOwnToCloudNow(onStep){
  if(!fbDb||!user||!profile)return;
  const worksReady=worksCloudLoadedFor===user.uid;
  healWorks(works);
@@ -1737,7 +1739,7 @@ async function syncOwnToCloudNow(){
  try{
   if(user.role==="editor")await fbDb.collection("editors").doc(user.uid).set(publicEditorDoc(worksReady),{merge:true});
   else if(user.role==="client")await fbDb.collection("editors").doc(user.uid).delete().catch(()=>{});
-  ok=true;
+  ok=true;if(onStep)try{onStep("editors")}catch(e){}
  }catch(e){lastErr=e}
  try{
   const own={role:user.role||"",profile:profile,updatedAt:Date.now()};
@@ -1750,7 +1752,7 @@ async function syncOwnToCloudNow(){
    own.deletedWorkIds=[...deletedWorkIds].slice(-200);
   }
   await fbDb.collection("users").doc(user.uid).set(own,{merge:true});
-  ok=true;
+  ok=true;if(onStep)try{onStep("users")}catch(e){}
  }catch(e){lastErr=e}
  if(ok){cloudReady=true;cloudNote("")}else if(lastErr)cloudFail(lastErr);
  return ok;
@@ -4469,7 +4471,9 @@ async function toggleRecord(){
   const AC=window.AudioContext||window.webkitAudioContext;
   if(AC){recState.audioCtx=new AC();const src=recState.audioCtx.createMediaStreamSource(stream);
    recState.analyser=recState.audioCtx.createAnalyser();recState.analyser.fftSize=512;
-   src.connect(recState.analyser)}
+   src.connect(recState.analyser);
+   const mute=recState.audioCtx.createGain();mute.gain.value=0;
+   recState.analyser.connect(mute);mute.connect(recState.audioCtx.destination)}
  }catch(e){}
  const drawWave=()=>{
   if(!recState)return;
@@ -5380,21 +5384,28 @@ function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Plea
      karo, tabhi save karo. Bina-sound recording kabhi save nahi
      hogi. Chunk route sirf aakhri upaay hai. */
   (async()=>{
-   pfShow();pfSet(2,"Preparing your video with sound. Please keep the app open.");
+   pfShow();pfSet(1,"Preparing your video with sound. Please keep the app open.");
    let blob=null,verified=false,failReason="";
    try{
-    const origAudio=await probeOriginalAudio(f);
-    pfSet(6);
-    if(f.size<=500000){blob=f;verified=true;pfSet(80)}
+    /* Asal kaam se number: file ke bytes padhna 1->5, record ka
+       asal samay 5->72, sound verify uske baad. Timer se nakli
+       counting bilkul nahi — jiska phone/network tez, uska tez. */
+    const probe=await probeOriginalAudio(f,raw=>pfSet(1+4*raw/100));
+    const origAudio=probe.audio;
+    if(f.size<=500000){blob=f;verified=true;pfSet(72)}
     else{
-     const cr=await compressPortfolioVideo(f,origAudio);
+     const cr=await compressPortfolioVideo(f,origAudio,probe.decoded);
      if(cr&&cr.blob&&!cr.silent){blob=cr.blob;verified=!!cr.verified}
-     else failReason="Sound could not be saved with this video. Please try a shorter video.";
+     else failReason=cr&&cr.tooLong
+      ?"This video is too long for the portfolio. Please add a shorter clip of your work."
+      :"Sound could not be saved with this video. Please check your internet and add it once more.";
     }
    }catch(e){blob=null;failReason="Something went wrong while preparing the video. Please try again."}
    if(blob&&blob.size<=650000){
-    pfSet(92,"Saving portfolio video...");
+    pfSet(Math.max(pfPct,82),"Saving portfolio video...");
+    const base=Math.max(pfPct,82);
     const dataUrl=await new Promise(res=>{const r=new FileReader();
+     r.onprogress=ev=>{if(ev.lengthComputable)pfSet(base+(90-base)*ev.loaded/Math.max(1,ev.total))};
      r.onload=()=>res(r.result);r.onerror=()=>res("");r.readAsDataURL(blob)});
     if(!dataUrl){pfFail("Video could not save. Please try a shorter video.");return}
     /* Cloud doc mein jagah hai ya nahi pehle pakka karo, warna entry
@@ -5415,13 +5426,20 @@ function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Plea
     if(!works.some(x=>x.id===id))works.unshift(w);
     try{saveMyWorks()}catch(e){}
     renderProfile();
-    pfSet(97,"Almost done...");
-    const synced=await syncOwnToCloud().catch(()=>false);
+    pfSet(90,"Uploading to your profile...");
+    /* Cloud upload ka number asal network ack se badhega: editors
+       doc save = 96, users doc save = 99. Kamzor network par number
+       wahi rukega jahan asal kaam ruka hai. Bahut der ho jaye to
+       video profile par saved bolkar popup band hoga, sync peeche
+       chalta rahega. */
+    const synced=await Promise.race([
+     syncOwnToCloud(step=>pfSet(step==="editors"?96:99)).catch(()=>false),
+     new Promise(res=>setTimeout(()=>res(false),45000))]);
     pfDone(synced?"Everyone can play it with sound now."
      :"Saved on your profile. It will reach clients when internet sync completes.");
     return;
    }
-   if(blob&&blob.size>650000)failReason="This video is too long for the portfolio. Please try a shorter video.";
+   if(blob&&blob.size>650000)failReason="This video is too long for the portfolio. Please add a shorter clip of your work.";
    /* Compress/verify na ho paye to aakhri upaay: asal file chunks
       mein (rules publish hon to asal quality+sound jayega). */
    pfSet(Math.max(pfPct,88),"Saving portfolio video...");
@@ -5431,8 +5449,9 @@ function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Plea
     if(!works.some(x=>x.id===id))works.unshift(w);
     try{saveMyWorks()}catch(e){}
     renderProfile();
-    pfSet(97,"Almost done...");
-    await syncOwnToCloud().catch(()=>false);
+    pfSet(96,"Uploading to your profile...");
+    await Promise.race([syncOwnToCloud(step=>pfSet(99)).catch(()=>false),
+     new Promise(res=>setTimeout(res,45000))]);
     pfDone("Everyone can play it with sound now.");
     return;
    }
@@ -5485,10 +5504,46 @@ async function audioPeakOfBlob(blob){
 /* Asal video mein awaaz hai ya nahi — pakki pehchan.
    true = awaaz hai, false = video khud khaamosh hai,
    null = pehchan na ho payi (tab awaaz hai maan kar chalenge). */
-async function probeOriginalAudio(f){
- const peak=await audioPeakOfBlob(f);
- if(peak!==null)return peak>0.002;
- return new Promise(resolve=>{
+async function readFileWithProgress(f,onProgress){
+ /* File asal mein byte-by-byte padho, taaki processing number
+    asal padhai se badhe, timer se nahi. */
+ if(f.stream){try{
+  const reader=f.stream().getReader();const parts=[];let got=0;
+  for(;;){const{done,value}=await reader.read();if(done)break;
+   parts.push(value);got+=value.length;
+   if(onProgress)onProgress(Math.min(100,Math.round(got/Math.max(1,f.size)*100)));}
+  const out=new Uint8Array(got);let at=0;
+  for(const part of parts){out.set(part,at);at+=part.length}
+  return out.buffer;
+ }catch(e){}}
+ const buf=await f.arrayBuffer();
+ if(onProgress)onProgress(100);
+ return buf;
+}
+async function probeOriginalAudio(f,onProgress){
+ /* Badi file poori memory mein mat padho (kamzor phone atak
+    jayega): 40 MB se upar sirf metadata se awaaz ki pehchan karo,
+    compress wala rasta media element se awaaz lega. Chhoti file
+    ek hi baar padh+decode karke rakho, har route dobara decode
+    nahi karega — isse samay bhi bachega. */
+ if(f.size<=40000000){
+  try{
+   const ac=ensurePortfolioAC();
+   if(ac){
+    const buf=await readFileWithProgress(f,onProgress);
+    const decoded=await ac.decodeAudioData(buf.slice(0));
+    let p=0;
+    for(let c=0;c<decoded.numberOfChannels;c++){
+     const ch=decoded.getChannelData(c);
+     const step=Math.max(1,Math.floor(ch.length/40000));
+     for(let i=0;i<ch.length;i+=step){const a=Math.abs(ch[i]);if(a>p)p=a}
+    }
+    return{audio:p>0.002,decoded:decoded};
+   }
+  }catch(e){/* decode na ho to metadata wala rasta */}
+ }
+ if(onProgress)onProgress(100);
+ const audio=await new Promise(resolve=>{
   const url=URL.createObjectURL(f);
   const v=document.createElement("video");
   v.muted=true;v.playsInline=true;v.preload="auto";
@@ -5506,6 +5561,27 @@ async function probeOriginalAudio(f){
   setTimeout(()=>finish(null),4000);
   v.src=url;
  });
+ return{audio:audio,decoded:null};
+}
+/* Recorded file mein awaaz wali track hai ya nahi. */
+function blobHasAudioTrack(blob){
+ return new Promise(resolve=>{
+  const url=URL.createObjectURL(blob);
+  const v=document.createElement("video");
+  v.muted=true;v.playsInline=true;v.preload="metadata";
+  let done=false;
+  const finish=val=>{if(done)return;done=true;URL.revokeObjectURL(url);resolve(val)};
+  v.onloadedmetadata=()=>{
+   try{
+    const cap=v.captureStream||v.mozCaptureStream;
+    if(cap&&cap.call(v).getAudioTracks().length){finish(true);return}
+   }catch(e){}
+   finish(!!(v.audioTracks&&v.audioTracks.length));
+  };
+  v.onerror=()=>finish(false);
+  setTimeout(()=>finish(false),3000);
+  v.src=url;
+ });
 }
 /* Recorded blob ka sound VERIFY karo: asal mein awaaz thi to
    recorded mein bhi decode hone wali awaaz honi chahiye.
@@ -5514,51 +5590,70 @@ async function verifyRecordedAudio(blob,origAudio,analyserPeak){
  if(origAudio===false)return{ok:true,verified:true};
  const peak=await audioPeakOfBlob(blob);
  if(peak!==null&&peak>0.002)return{ok:true,verified:true};
- /* Kuch phone par recorded file decode nahi hoti/peak 0 aata hai,
-    lekin recording ke time asal stream par awaaz naapi gayi thi —
-    woh pakka saboot hai, bina-sound copy phir bhi save nahi hogi. */
- if(analyserPeak>0.01)return{ok:true,verified:false};
- if(peak!==null)return{ok:false,verified:false};
- /* Decode na ho paye to recording ke time naapi gayi awaaz par
-    bharosa karo — woh bhi na ho to save mat karo. */
- return{ok:analyserPeak>0.01,verified:false};
+ /* Kuch phone par recorded MP4 decode nahi hoti/peak 0 aata hai,
+    lekin recording ke time asal stream par awaaz naapi gayi thi
+    aur recorded file mein awaaz wali track bhi hai — dono saboot
+    milkar pakke hain. Bina-sound copy phir bhi save nahi hogi:
+    naapi gayi awaaz na ho to reject hi hoga. */
+ if(analyserPeak>0.01&&await blobHasAudioTrack(blob))
+  return{ok:true,verified:false};
+ return{ok:false,verified:false};
 }
-async function compressPortfolioVideo(f,origAudio){
+/* Awaaz naapne wala analyser hamesha ek band (gain 0) raste se
+   destination tak jodo. Pehle analyser kahin juda hi nahi tha,
+   isliye browser usmein awaaz bhejta hi nahi tha aur peak hamesha
+   0 aata tha — sound wali recording bhi "bina sound" samajh kar
+   reject ho jati thi, har phone par. Gain 0 hai, speaker se
+   awaaz nahi aayegi, lekin naap asal hogi. */
+function makePeakAnalyser(ac){
+ const analyser=ac.createAnalyser();analyser.fftSize=2048;
+ try{const mute=ac.createGain();mute.gain.value=0;
+  analyser.connect(mute);mute.connect(ac.destination)}catch(e){}
+ return analyser;
+}
+function portfolioBitrates(target,dur){
+ /* Lambai ke hisaab se bitrate: chhoti video saaf, lambi video
+    bhi budget mein. Floor itna rakho ki file 650 KB seema ke
+    andar rahe; bahut lambi video par saaf wajah milegi. */
+ const totalBps=Math.floor(target*8/Math.max(dur,1));
+ const aBps=Math.max(16000,Math.min(64000,Math.floor(totalBps*0.28)));
+ const bps=Math.max(20000,Math.min(850000,totalBps-aBps));
+ return{bps:bps,aBps:aBps,estBytes:Math.round((bps+aBps)*dur/8)};
+}
+async function compressPortfolioVideo(f,origAudio,decoded){
  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)return null;
- /* Har route ki counting kul 0-100 ke apne hisse mein chalegi:
-    pehla route 6->62, dusra wahi se ->76, teesra ->84, chautha ->89.
-    Number kabhi dobara 0 se shuru nahi hoga. */
- const ceilings=[62,76,84,89];
+ /* Sirf do raste, ek ke baad ek: pehla canvas+awaaz wala (sabse
+    pakka), woh fail ho tabhi dusra seedha stream wala. Pehle chaar
+    raste poori video chaar baar chalate the — samay bhi zyada,
+    counting bhi uljhi hui. Number asal record samay se badhega:
+    pehla rasta 5->72, dusra (lage to) 72->88. */
  const routes=[
-  cb=>compressPortfolioOnce(f,420000,origAudio,false,cb),
-  cb=>compressPortfolioDirect(f,420000,origAudio,false,cb),
-  cb=>compressPortfolioOnce(f,420000,origAudio,true,cb),
+  cb=>compressPortfolioOnce(f,420000,origAudio,false,cb,decoded),
   cb=>compressPortfolioDirect(f,420000,origAudio,true,cb)
  ];
- let best=null;
+ const ranges=[[5,72],[72,88]];
  for(let ri=0;ri<routes.length;ri++){
+  const lo=ranges[ri][0],hi=ranges[ri][1];
   let r=null;
-  try{r=await routes[ri](pfRoute(ceilings[ri]))}catch(e){r=null}
+  try{r=await routes[ri](raw=>pfSet(lo+(hi-lo)*Math.max(0,Math.min(100,raw))/100))}catch(e){r=null}
   if(!r||!r.blob)continue;
+  pfSet(Math.max(pfPct,hi),"Checking the sound...");
   const v=await verifyRecordedAudio(r.blob,origAudio,r.peak||0);
-  if(v.ok){
-   if(r.blob.size<=650000)return{blob:r.blob,verified:v.verified,silent:false};
-   if(!best)best={blob:r.blob,verified:v.verified,silent:false};
-   /* Badi hai to chhoti karke phir verify karo; na ho to
-      yahi verified wali rakho agar budget mein aaye. */
-   let r2=null;
-   try{r2=await compressPortfolioOnce(f,300000,origAudio,false,pfRoute(92))}catch(e){}
-   if(r2&&r2.blob){
-    const v2=await verifyRecordedAudio(r2.blob,origAudio,r2.peak||0);
-    if(v2.ok&&r2.blob.size<=650000)return{blob:r2.blob,verified:v2.verified,silent:false};
-   }
-   return best.blob.size<=650000?best:null;
+  if(!v.ok)continue;/* bina-sound recording kabhi aage mat badhao */
+  if(r.blob.size<=650000)return{blob:r.blob,verified:v.verified,silent:false};
+  /* Verified hai lekin badi hai: ek baar aur chhoti karke dekho. */
+  let r2=null;
+  try{r2=await compressPortfolioOnce(f,300000,origAudio,false,
+   raw=>pfSet(88+4*Math.max(0,Math.min(100,raw))/100),decoded)}catch(e){}
+  if(r2&&r2.blob){
+   const v2=await verifyRecordedAudio(r2.blob,origAudio,r2.peak||0);
+   if(v2.ok&&r2.blob.size<=650000)return{blob:r2.blob,verified:v2.verified,silent:false};
   }
-  /* Bina-sound recording kabhi aage mat badhao — agla rasta try karo. */
+  return{blob:null,tooLong:true,silent:false};
  }
  return null;
 }
-function compressPortfolioOnce(f,target,origAudio,forceWebm,onProgress){
+function compressPortfolioOnce(f,target,origAudio,forceWebm,onProgress,decodedAudio){
  return new Promise(resolve=>{
   const url=URL.createObjectURL(f);
   const v=document.createElement("video");
@@ -5579,9 +5674,9 @@ function compressPortfolioOnce(f,target,origAudio,forceWebm,onProgress){
     ac=ensurePortfolioAC();
     if(ac){
      const dest=ac.createMediaStreamDestination();
-     analyser=ac.createAnalyser();analyser.fftSize=2048;
-     let decoded=null;
-     if(f.size<=60000000&&dur<=240){try{decoded=await ac.decodeAudioData(await f.arrayBuffer())}catch(e){decoded=null}}
+     analyser=makePeakAnalyser(ac);
+     let decoded=decodedAudio||null;
+     if(!decoded&&f.size<=40000000&&dur<=240){try{decoded=await ac.decodeAudioData(await f.arrayBuffer())}catch(e){decoded=null}}
      if(decoded){
       /* Asal awaaz hai ya nahi, decode hue sound se pakka karo. */
       try{const ch=decoded.getChannelData(0);let p=0;const step=Math.max(1,Math.floor(ch.length/20000));
@@ -5596,10 +5691,7 @@ function compressPortfolioOnce(f,target,origAudio,forceWebm,onProgress){
       v.muted=false;v.volume=1;
      }
      if(origAudio!==null&&origAudio!==undefined)hasAudio=!!origAudio;
-     dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
-     /* Awaaz asal record hone wali stream par naapo, sirf source par
-        nahi — tabhi verify ka saboot pakka hoga. */
-     try{ac.createMediaStreamSource(dest.stream).connect(analyser)}catch(e){}
+     dest.stream.getAudioTracks().forEach(t=>{t.enabled=true;stream.addTrack(t)});
      /* Engine chalu hone ka wait karo, lekin atko mat. */
      try{await Promise.race([ac.resume(),new Promise(r=>setTimeout(r,1500))])}catch(e){}
      if(ac.state!=="running"&&hasAudio)forcedSilent=true;
@@ -5607,15 +5699,13 @@ function compressPortfolioOnce(f,target,origAudio,forceWebm,onProgress){
     /* Bitrate video ki lambai ke hisaab se rakho taaki poori file
        budget mein aaye — pehle floor zyada tha, lambi video hamesha
        500 KB se badi bankar fail ho jati thi. */
-    const totalBps=Math.floor(target*8/Math.max(dur,1));
-    const aBps=Math.max(24000,Math.min(64000,Math.floor(totalBps*0.28)));
-    const bps=Math.max(30000,Math.min(850000,totalBps-aBps));
+    const br=portfolioBitrates(target,dur),bps=br.bps,aBps=br.aBps;
     const mime=portfolioMime(forceWebm);
     const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:bps,audioBitsPerSecond:aBps}:{videoBitsPerSecond:bps});
     const parts=[];
     rec.ondataavailable=e=>{if(e.data&&e.data.size)parts.push(e.data)};
     rec.onerror=()=>finish(null);
-    rec.onstop=()=>{const b=new Blob(parts,{type:(mime||"video/webm").split(";")[0]});finish(b.size?b:null)};
+    rec.onstop=()=>{const b=new Blob(parts,{type:(rec.mimeType||mime||"video/webm").split(";")[0]});finish(b.size?b:null)};
     const buf=analyser?new Float32Array(analyser.fftSize):null;
     let raf;
     const draw=()=>{try{ctx.drawImage(v,0,0,c.width,c.height)}catch(e){}
@@ -5659,19 +5749,17 @@ function compressPortfolioDirect(f,target,origAudio,forceWebm,onProgress){
     if(origAudio!==null&&origAudio!==undefined)hasAudio=!!origAudio;
     if(!stream.getAudioTracks().length){finish(null);return}
     ac=ensurePortfolioAC();
-    if(ac){try{analyser=ac.createAnalyser();analyser.fftSize=2048;
+    if(ac){try{analyser=makePeakAnalyser(ac);
      ac.createMediaStreamSource(stream).connect(analyser);
      await Promise.race([ac.resume(),new Promise(r=>setTimeout(r,1000))]);}catch(e){analyser=null}}
     pfSet(pfPct,"Preparing your video with sound. Sound may play for a few seconds.");
-    const totalBps=Math.floor(target*8/Math.max(dur,1));
-    const aBps=Math.max(24000,Math.min(64000,Math.floor(totalBps*0.28)));
-    const bps=Math.max(30000,Math.min(850000,totalBps-aBps));
+    const br=portfolioBitrates(target,dur),bps=br.bps,aBps=br.aBps;
     const mime=portfolioMime(forceWebm);
     const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:bps,audioBitsPerSecond:aBps}:{videoBitsPerSecond:bps});
     const parts=[];
     rec.ondataavailable=e=>{if(e.data&&e.data.size)parts.push(e.data)};
     rec.onerror=()=>finish(null);
-    rec.onstop=()=>{const b=new Blob(parts,{type:(mime||"video/webm").split(";")[0]});finish(b.size?b:null)};
+    rec.onstop=()=>{const b=new Blob(parts,{type:(rec.mimeType||mime||"video/webm").split(";")[0]});finish(b.size?b:null)};
     const buf=analyser?new Float32Array(analyser.fftSize):null;
     let raf;
     const draw=()=>{
@@ -5693,11 +5781,13 @@ async function uploadPortfolioVideo(w,f){
  const RAW=450000,total=Math.max(1,Math.ceil(f.size/RAW));
  w.chunks=total;w.uploaded=false;saveMyWorks();
  try{
+  const chunkProgress=pfRoute(96);
   for(let i=0;i<total;i++){
    const buf=await f.slice(i*RAW,(i+1)*RAW).arrayBuffer();
    await fbDb.collection("editors").doc(user.uid).collection("portfolioChunks").doc(w.id+"_"+i)
     .set({workId:w.id,index:i,total:total,uid:user.uid,data:bytesToB64(new Uint8Array(buf))});
-   pfRoute(96)(Math.round((i+1)/total*100));
+   /* Number har chunk ke asal network ack par badhega. */
+   chunkProgress(Math.round((i+1)/total*100));
   }
   /* Pehla chunk wapas padh kar pakka karo ki video sach mein save hui,
      tabhi client ko play button dikhega. */
@@ -6029,7 +6119,7 @@ try{
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="3.0";
+var LATEST_APP_VERSION="3.1";
 var APK_DOWNLOAD_URL="https://drive.usercontent.google.com/download?id=19AKfB6Cl6-kC4SSzUZXGTCkuhDN3ZkQe&export=download&confirm=t";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
