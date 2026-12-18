@@ -965,18 +965,64 @@ function saveMyWorks(){
  if(!user||!user.uid)return;
  try{store.set("works_"+user.uid,works)}
  catch(e){
-  try{store.set("works_"+user.uid,works.map(w=>{const c={...w};delete c.mediaData;return c}))}catch(e2){}
+  /* Jagah kam pade to pehle halka editors cache hata kar poora
+     portfolio (video samet) save karne ki koshish karo. Phir bhi
+     na ho to sirf phone wali copy halki rakho — cloud wali asal
+     video sync ke time preserve hogi, kabhi mitegi nahi. */
+  try{localStorage.removeItem("editorsCache");store.set("works_"+user.uid,works)}
+  catch(e2){
+   try{store.set("works_"+user.uid,works.map(w=>{const c={...w};delete c.mediaData;return c}))}catch(e3){}
+  }
  }
  try{store.set("deletedWorks_"+user.uid,[...deletedWorkIds].slice(-200))}catch(e){}
+}
+function workHasMedia(w){return !!(w&&(w.mediaData||(w.chunks&&w.uploaded!==false)))}
+/* Do copies mein se behtar wala rakho: jiske paas asal video
+   (mediaData/chunks) hai woh jeetega. Khaali ya aadhi copy kabhi
+   poori video wali copy ko nahi mitayegi — yahi portfolio gayab
+   hone ki sabse badi wajah thi (local aadhi copy cloud ki poori
+   copy par chadh jati thi). */
+function mergeWorkPair(a,b){
+ const out={...(a||{}),...(b||{})};
+ const withMedia=[a,b].filter(workHasMedia)
+  .sort((x,y)=>String(y.mediaData||"").length-String(x.mediaData||"").length)[0];
+ if(withMedia){
+  if(withMedia.mediaData)out.mediaData=withMedia.mediaData;
+  if(withMedia.chunks)out.chunks=Math.max(out.chunks||0,withMedia.chunks);
+  out.uploaded=true;
+  out.soundOk=!!(out.soundOk||withMedia.soundOk);
+  if(withMedia.mediaType)out.mediaType=withMedia.mediaType;
+ }
+ const th=[a,b].map(w=>w&&w.thumb).find(t=>typeof t==="string"&&t.startsWith("data:image/"));
+ if(th)out.thumb=th;
+ if(!(out.title||"").trim())out.title=(a&&a.title)||(b&&b.title)||"";
+ out.size=Math.max((a&&a.size)||0,(b&&b.size)||0);
+ return out;
 }
 function mergeWorksFromCloud(cloudWorks,cloudDeleted){
  if(Array.isArray(cloudDeleted))cloudDeleted.forEach(id=>deletedWorkIds.add(id));
  const byId=new Map();
- (Array.isArray(cloudWorks)?cloudWorks:[]).forEach(w=>{if(w&&w.id&&!deletedWorkIds.has(w.id))byId.set(w.id,w)});
- /* Local wala version jeetega (naya add/upload yahi hai), cloud ke
-    baaki kaam uske peeche jud jayenge - koi kaam gayab nahi hoga. */
+ (Array.isArray(cloudWorks)?cloudWorks:[]).forEach(w=>{
+  if(w&&w.id&&!deletedWorkIds.has(w.id))
+   byId.set(w.id,byId.has(w.id)?mergeWorkPair(byId.get(w.id),w):{...w});
+ });
  const merged=[];
- (works||[]).forEach(w=>{if(w&&w.id&&!deletedWorkIds.has(w.id)){merged.push({...byId.get(w.id),...w});byId.delete(w.id)}});
+ (works||[]).forEach(w=>{
+  if(!w||!w.id||deletedWorkIds.has(w.id))return;
+  let m=mergeWorkPair(w,byId.get(w.id));
+  byId.delete(w.id);
+  /* Recovery: local entry khaali hai lekin cloud mein usi title ki
+     video padi hai (purani id badal gayi ho) to woh video is entry
+     mein wapas le aao, dobara add karne ki zaroorat nahi. */
+  if(!workHasMedia(m)){
+   for(const [cid,cw] of byId){
+    if(workHasMedia(cw)&&(cw.title||"").trim().toLowerCase()===(m.title||"").trim().toLowerCase()&&m.title){
+     m=mergeWorkPair(m,cw);m.id=w.id;byId.delete(cid);break;
+    }
+   }
+  }
+  merged.push(m);
+ });
  byId.forEach(w=>merged.push(w));
  works=merged;
  healWorks(works);
@@ -1457,17 +1503,24 @@ function stopCloud(){clearInterval(presenceInt);cloudUnsubs.forEach(u=>{try{u()}
 const PORTFOLIO_BUDGET=800000;
 function healWorks(list){(list||[]).forEach(w=>{if(w&&w.mediaData&&w.uploaded===false){w.chunks=0;w.uploaded=true}})}
 function publicPortfolio(){
+ /* Firestore doc ki 1 MB seema: photo + packages ke baad bachi
+    jagah mein hi portfolio video embed karo, warna poora doc
+    fail hokar portfolio sync hi ruk jata tha. */
+ const overhead=(profile&&profile.photo?profile.photo.length:0)
+  +JSON.stringify(packages||[]).length+6000;
+ const budget=Math.max(200000,920000-overhead);
  let used=0;const out=[];
  for(const w of (works||[])){
+  /* Aadhi/khaali entry (video abhi save nahi hui) cloud par kabhi
+     mat bhejo — woh cloud mein padi asal video ko overwrite karke
+     portfolio gayab kar deti thi. Sirf poori video wali entry
+     jayegi; Delete ki hui entry deletedWorkIds se hategi. */
+  if(!workHasMedia(w))continue;
   const item={id:w.id,title:w.title||"",mediaType:w.mediaType||"",chunks:0,uploaded:false,size:w.size||0,soundOk:!!w.soundOk};
-  /* mediaData wala kaam hamesha embed hoga - purani entries jinka chunk
-     upload fail hua tha lekin mediaData phone par hai, woh bhi ab
-     khud theek hokar client ko dikhengi, dobara add nahi karna padega. */
-  if(w.mediaData&&used+w.mediaData.length<=PORTFOLIO_BUDGET){item.mediaData=w.mediaData;used+=w.mediaData.length;item.uploaded=true}
+  if(w.mediaData&&used+w.mediaData.length<=budget){item.mediaData=w.mediaData;used+=w.mediaData.length;item.uploaded=true}
   else if(w.chunks&&w.uploaded!==false){item.chunks=w.chunks;item.uploaded=true}
-  /* Video ka frame thumbnail client ko bhi jayega, taaki play se
-     pehle safed screen ki jagah asli frame dikhe. */
-  if(validThumb(w.thumb)&&used+w.thumb.length<=880000){item.thumb=w.thumb;used+=w.thumb.length}
+  else continue;/* jagah na mile to cloud wali purani copy preserve hogi */
+  if(validThumb(w.thumb)&&used+w.thumb.length<=budget){item.thumb=w.thumb;used+=w.thumb.length}
   out.push(item);
  }
  return out;
@@ -1541,7 +1594,10 @@ function portfolioHTML(list,own,editorId){
   if(src&&type.startsWith("video"))media=`<div class="port-media"><video src="${src}" controls playsinline preload="metadata" onplay="this.muted=false;if(!this.volume)this.volume=1"${thumb?` poster="${thumb}"`:""} onloadedmetadata="ensureVideoPoster(this,'${esc(w.id)}')"></video></div>`;
   else if(src)media=`<div class="port-media"><img src="${src}" alt=""></div>`;
   else if(w.chunks&&w.uploaded!==false)media=`<div class="port-media" id="portMedia_${esc(w.id)}">${thumb?`<img src="${thumb}" alt="">`:""}<button class="port-play" aria-label="Play portfolio video" onclick="playPortfolioVideo('${esc(editorId||"")}','${esc(w.id)}',${w.chunks},'${esc(type||"video/mp4")}')"><span>▶</span></button></div>`;
-  else media=`<div class="port-media"><div class="port-loading" style="position:static;background:transparent;color:#9a9a9a;font-size:13px;padding:16px;text-align:center">${own?"This video did not save last time. Delete it and add it once more — now it will save permanently.":"Video preview is not available yet."}</div></div>`;
+  else{
+   const loading=own&&user&&worksCloudLoadedFor!==user.uid;
+   media=`<div class="port-media">${thumb?`<img src="${thumb}" alt="">`:""}<div class="port-loading" style="position:static;background:transparent;color:#9a9a9a;font-size:13px;padding:16px;text-align:center">${loading?"Loading portfolio...":own?"This video did not save last time. Delete it and add it once more — now it will save permanently.":"Video preview is not available yet."}</div></div>`;
+  }
   return `<div class="port-card">${media}<div class="port-title">${esc(w.title)}</div>${own&&w.mediaData&&!w.soundOk?'<div style="padding:0 14px 12px;color:#f5c542;font-size:12.5px;line-height:1.45">Old saved video may have no sound. Delete it and add it once more — the new save keeps the sound for you and for clients.</div>':""}</div>`;
  }).join("");
 }
@@ -1588,7 +1644,14 @@ function publicEditorDoc(includePortfolio){
  if(includePortfolio)doc.portfolio=publicPortfolio();
  return doc;
 }
-async function syncOwnToCloud(){
+let syncChain=Promise.resolve();
+function syncOwnToCloud(){
+ /* Ek ke baad ek sync chalao: purana sync baad mein khatm hokar
+    naye portfolio ko purane khaali data se overwrite na kare. */
+ syncChain=syncChain.then(()=>syncOwnToCloudNow()).catch(()=>{});
+ return syncChain;
+}
+async function syncOwnToCloudNow(){
  if(!fbDb||!user||!profile)return;
  const worksReady=worksCloudLoadedFor===user.uid;
  healWorks(works);
@@ -1596,6 +1659,21 @@ async function syncOwnToCloud(){
     dikhta hai. Private users doc fail ho jaye (bada mediaData) to bhi
     portfolio sync rukna nahi chahiye - yahi bar-bar fail ki ek wajah thi. */
  let ok=false,lastErr=null;
+ /* Cloud hamesha jeetega: likhne se pehle cloud wala portfolio
+    padh kar local ke saath merge karo. Phone par khaali/aadha
+    data ho (update, reopen, jagah kam) to bhi cloud ki asal
+    video kabhi nahi mitegi. Sirf Delete dabane par hategi. */
+ if(user.role==="editor"&&worksReady){
+  try{
+   const [edSnap,usSnap]=await Promise.all([
+    fbDb.collection("editors").doc(user.uid).get().catch(()=>null),
+    fbDb.collection("users").doc(user.uid).get().catch(()=>null)]);
+   const cloudWorks=[
+    ...(usSnap&&usSnap.exists&&Array.isArray(usSnap.data().works)?usSnap.data().works:[]),
+    ...(edSnap&&edSnap.exists&&Array.isArray(edSnap.data().portfolio)?edSnap.data().portfolio:[])];
+   if(cloudWorks.length)mergeWorksFromCloud(cloudWorks,usSnap&&usSnap.exists?usSnap.data().deletedWorkIds:null);
+  }catch(e){}
+ }
  try{
   if(user.role==="editor")await fbDb.collection("editors").doc(user.uid).set(publicEditorDoc(worksReady),{merge:true});
   else if(user.role==="client")await fbDb.collection("editors").doc(user.uid).delete().catch(()=>{});
@@ -1752,6 +1830,17 @@ function startCloud(){
   sharedEditors=snap.docs.map(d=>{const x=d.data();return{...x,id:d.id,uid:d.id,role:"editor"}}).filter(e=>e.role==="editor");
   editorsDirectoryLoaded=true;
   cloudReady=true;cloudNote("");
+  /* Apna portfolio cloud directory mein video ke saath hai aur
+     phone par khaali hai to wahi se wapas le aao (update/reopen
+     ke baad portfolio gayab na dikhe). */
+  if(user&&user.role==="editor"&&worksCloudLoadedFor===user.uid){
+   const mine=sharedEditors.find(e=>e.id===user.uid);
+   if(mine&&Array.isArray(mine.portfolio)&&mine.portfolio.some(workHasMedia)
+      &&!(works||[]).some(workHasMedia)){
+    mergeWorksFromCloud(mine.portfolio);
+    if(!$("tab-profile").classList.contains("hidden"))renderProfile();
+   }
+  }
   /* Har editor ka seenAt heartbeat har 20 second mein snapshot lata hai.
      Sirf heartbeat badla ho to poori screen dobara mat banao — Online/
      Offline wala 1-second check khud sambhal lega. Isi bheed se message
@@ -5185,13 +5274,18 @@ function openWork(){pendingWorkFile=null;
 function pickWorkFile(inp){const f=inp.files[0];if(!f)return;pendingWorkFile=f;$("workFileName").textContent=f.name}
 function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Please enter a title.");
  const id="w"+Date.now();const f=pendingWorkFile;
- const w={id:id,title:t,fileName:f?f.name:"",mediaType:f?f.type:""};
- if(f)sessionMedia[id]={url:URL.createObjectURL(f),type:f.type};
- works.unshift(w);saveMyWorks();pendingWorkFile=null;closeSheet();renderProfile();toast("Portfolio work added ✅");
- const done=()=>{try{saveMyWorks()}catch(e){}renderProfile();syncOwnToCloud()};
- if(!f){done();return}
+ if(!f)return toast("Please choose a photo or video.");
+ const w={id:id,title:t,fileName:f.name,mediaType:f.type};
+ sessionMedia[id]={url:URL.createObjectURL(f),type:f.type};
+ pendingWorkFile=null;closeSheet();
+ /* Entry portfolio mein tabhi judegi jab video/photo asal mein
+    save ho jaye. Pehle khaali entry jud jati thi aur app band/
+    update ho jaye to wahi khaali entry cloud wali video ko
+    overwrite karke portfolio gayab kar deti thi. */
+ const done=()=>{if(!works.some(x=>x.id===id))works.unshift(w);
+  try{saveMyWorks()}catch(e){}renderProfile();syncOwnToCloud()};
  if(f.type.startsWith("image/")){
-  const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{try{const c=document.createElement("canvas");const m=Math.min(1,640/Math.max(img.width,img.height));c.width=Math.round(img.width*m);c.height=Math.round(img.height*m);c.getContext("2d").drawImage(img,0,0,c.width,c.height);w.mediaData=c.toDataURL("image/jpeg",.72)}catch(e){}done()};img.onerror=done;img.src=r.result};r.onerror=done;r.readAsDataURL(f);
+  const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{try{const c=document.createElement("canvas");const m=Math.min(1,640/Math.max(img.width,img.height));c.width=Math.round(img.width*m);c.height=Math.round(img.height*m);c.getContext("2d").drawImage(img,0,0,c.width,c.height);w.mediaData=c.toDataURL("image/jpeg",.72);w.uploaded=true;done();toast("Portfolio work added ✅")}catch(e){toast("Photo could not save. Please try again.")}};img.onerror=()=>toast("Photo could not save. Please try again.");img.src=r.result};r.onerror=()=>toast("Photo could not save. Please try again.");r.readAsDataURL(f);
  }else if(f.type.startsWith("video/")){
   /* Add dabate hi (user ke tap ke andar) AudioContext chalu kar do.
      Pehle chunk upload ke fail hone ka wait hota tha, tab tak tap wala
@@ -5204,7 +5298,7 @@ function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Plea
      lagayega, yahi frame editor profile aur client View Profile
      dono par play se pehle dikhega, safed screen nahi. */
   captureVideoThumb(sessionMedia[id]?sessionMedia[id].url:"").then(th=>{
-   if(th){w.thumb=th;videoPosterCache[id]=th;saveMyWorks();renderProfile();syncOwnToCloud()}
+   if(th){w.thumb=th;videoPosterCache[id]=th}
   }).catch(()=>{});
   /* Portfolio video chunks mein Firestore jayegi, taaki client
      play dabakar wahi video dekh sake. File naam bankar nahi rahegi. */
@@ -5229,13 +5323,13 @@ function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Plea
    let blob=null,verified=false;
    try{
     const origAudio=await probeOriginalAudio(f);
-    if(f.size<=560000){blob=f;verified=true}
+    if(f.size<=500000){blob=f;verified=true}
     else{
      const cr=await compressPortfolioVideo(f,origAudio);
      if(cr&&cr.blob&&!cr.silent){blob=cr.blob;verified=!!cr.verified}
     }
    }catch(e){blob=null}
-   if(blob&&blob.size<=580000){
+   if(blob&&blob.size<=500000){
     const r=new FileReader();
     r.onload=()=>{
      w.mediaData=r.result;w.mediaType=blob.type||f.type;w.chunks=0;w.uploaded=true;
@@ -5247,7 +5341,7 @@ function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Plea
      sessionMedia[id]={url:URL.createObjectURL(blob),type:blob.type||f.type};
      done();toast("Portfolio video added ✅ Everyone can play it with sound now.");
     };
-    r.onerror=()=>{done();toast("Video could not save. Please try a shorter video.")};
+    r.onerror=()=>{toast("Video could not save. Please try a shorter video.")};
     r.readAsDataURL(blob);
     return;
    }
@@ -5255,10 +5349,11 @@ function saveWork(){const t=$("workTitle").value.trim();if(!t)return toast("Plea
       mein (rules publish hon to asal quality+sound jayega). */
    const ok=await uploadPortfolioVideo(w,f).catch(()=>false);
    if(ok){w.soundOk=true;done();toast("Portfolio video added ✅ Everyone can play it with sound now.");return}
-   w.uploaded=false;done();
-   toast("Sound could not be saved this time. Please delete this and add the video once more.");
+   /* Save na ho to khaali entry portfolio mein mat chhodo —
+      editor ko saaf batao, dobara add karne par sahi judegi. */
+   toast("Video could not save this time. Please add it once more.");
   })();
- }else{done()}
+ }else{toast("Please choose a photo or video.")}
 }
 /* Awaaz wala engine (AudioContext) Add dabane wale tap par hi chalu
    karo aur chalu rakho. Baad mein (chunk upload fail hone ke baad)
@@ -5339,10 +5434,10 @@ async function verifyRecordedAudio(blob,origAudio,analyserPeak){
 async function compressPortfolioVideo(f,origAudio){
  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)return null;
  const routes=[
-  ()=>compressPortfolioOnce(f,400000,origAudio,false),
-  ()=>compressPortfolioDirect(f,400000,origAudio),
-  ()=>compressPortfolioOnce(f,400000,origAudio,true),
-  ()=>compressPortfolioDirect(f,400000,origAudio,true)
+  ()=>compressPortfolioOnce(f,340000,origAudio,false),
+  ()=>compressPortfolioDirect(f,340000,origAudio),
+  ()=>compressPortfolioOnce(f,340000,origAudio,true),
+  ()=>compressPortfolioDirect(f,340000,origAudio,true)
  ];
  let best=null;
  for(const route of routes){
@@ -5351,7 +5446,7 @@ async function compressPortfolioVideo(f,origAudio){
   if(!r||!r.blob)continue;
   const v=await verifyRecordedAudio(r.blob,origAudio,r.peak||0);
   if(v.ok){
-   if(r.blob.size<=580000)return{blob:r.blob,verified:v.verified,silent:false};
+   if(r.blob.size<=500000)return{blob:r.blob,verified:v.verified,silent:false};
    if(!best)best={blob:r.blob,verified:v.verified,silent:false};
    /* Badi hai to chhoti karke phir verify karo; na ho to
       yahi verified wali rakho agar budget mein aaye. */
@@ -5359,9 +5454,9 @@ async function compressPortfolioVideo(f,origAudio){
    try{r2=await compressPortfolioOnce(f,240000,origAudio,false)}catch(e){}
    if(r2&&r2.blob){
     const v2=await verifyRecordedAudio(r2.blob,origAudio,r2.peak||0);
-    if(v2.ok&&r2.blob.size<=580000)return{blob:r2.blob,verified:v2.verified,silent:false};
+    if(v2.ok&&r2.blob.size<=500000)return{blob:r2.blob,verified:v2.verified,silent:false};
    }
-   return best.blob.size<=580000?best:null;
+   return best.blob.size<=500000?best:null;
   }
   /* Bina-sound recording kabhi aage mat badhao — agla rasta try karo. */
  }
@@ -5828,7 +5923,7 @@ try{
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="2.8";
+var LATEST_APP_VERSION="2.9";
 var APK_DOWNLOAD_URL="https://drive.usercontent.google.com/download?id=19AKfB6Cl6-kC4SSzUZXGTCkuhDN3ZkQe&export=download&confirm=t";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
