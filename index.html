@@ -5806,7 +5806,7 @@ try{
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="2.6";
+var LATEST_APP_VERSION="2.7";
 var APK_DOWNLOAD_URL="https://drive.usercontent.google.com/download?id=19AKfB6Cl6-kC4SSzUZXGTCkuhDN3ZkQe&export=download&confirm=t";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
@@ -5837,13 +5837,31 @@ function skilShowUpdatePopup(latest){
       +'<p style="color:#737373;font-size:12px;margin:0 0 10px">Latest version '+latest+'</p>'
       +'<p style="color:#4ade80;font-size:13px;font-weight:700;line-height:1.5;margin:0 0 18px">Your data and login will stay safe. No need to log in again.</p>'
       +'<button id="skilUpdateBtn" style="display:block;width:100%;padding:15px;border:0;border-radius:14px;background:linear-gradient(135deg,#ff2e4d,#f43f4e);color:#fff;font-size:16px;font-weight:800;cursor:pointer;box-shadow:0 8px 28px rgba(244,63,78,.35)">Update now</button>'
-      +'<p id="skilUpdateNote" style="color:#737373;font-size:12px;line-height:1.5;margin:14px 0 0">Tap Update now, then open the downloaded file to install the new version.</p>'
+      +'<p id="skilUpdateNote" style="color:#737373;font-size:12px;line-height:1.5;margin:14px 0 0">Tap Update now. Chrome will open and download the update. Then open the downloaded file to install it.</p>'
       +'</div>';
     document.body.appendChild(box);
     document.getElementById("skilUpdateBtn").addEventListener("click",function(){
       var note=document.getElementById("skilUpdateNote");
-      if(note)note.textContent="Downloading update... After the download finishes, open the downloaded file to install it.";
-      window.location.href=APK_DOWNLOAD_URL;
+      if(note)note.textContent="Opening Chrome to download the update. After the download finishes, open the downloaded file to install it.";
+      /* Download app ke WebView ke andar mat karo — wahan Google
+         Drive ka virus-scan page atak jata hai aur download hota
+         nahi. Hamesha bahar Chrome browser mein kholo, wahan se
+         direct download hota hai. */
+      try{
+        if(window.SkilNative&&typeof SkilNative.openExternal==="function"){
+          SkilNative.openExternal(APK_DOWNLOAD_URL);
+          return;
+        }
+      }catch(e){}
+      try{
+        if(window.SkilNative){
+          /* Purana APK jisme openExternal bridge nahi hai: Chrome
+             scheme se bahar kholo, WebView ke andar nahi. */
+          window.location.href="googlechrome://navigate?url="+encodeURIComponent(APK_DOWNLOAD_URL);
+          return;
+        }
+      }catch(e){}
+      window.open(APK_DOWNLOAD_URL,"_blank");
     });
 }
 function skilCheckForUpdate(){
