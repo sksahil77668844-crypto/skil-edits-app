@@ -1773,10 +1773,15 @@ function startCloud(){
    const prevMeta=chatMeta[d.id]||{};
    chatMeta[d.id]={...prevMeta,...m};
    /* Purani cloud copy (dusre phone ka heartbeat) nayi Accept/Decline
-      state ko wapas "request" karke chat phir lock na kare. */
-   if((prevMeta.requestUpdatedAt||0)>(m.requestUpdatedAt||0)&&prevMeta.requestState){
+      state ko wapas "request" karke chat phir lock na kare. Lekin
+      nayi hire request (hireRequestAt pehle se naya) purani
+      accepted/primary state par hamesha jeetegi, warna nayi request
+      Primary mein reh jayegi aur Accept/Decline nahi dikhega. */
+   const isNewHire=m.requestState==="request"&&(m.hireRequestAt||0)>(prevMeta.hireRequestAt||0);
+   if(!isNewHire&&(prevMeta.requestUpdatedAt||0)>(m.requestUpdatedAt||0)&&prevMeta.requestState){
     chatMeta[d.id].requestState=prevMeta.requestState;
     chatMeta[d.id].requestUpdatedAt=prevMeta.requestUpdatedAt;
+    chatMeta[d.id].hireRequestAt=prevMeta.hireRequestAt||0;
    }
    /* Sirf seenAt heartbeat badla hai to list dobara mat banao;
       naam/photo/request/activity badle tabhi render karo. */
@@ -2421,32 +2426,39 @@ function editorHasReplied(tid){
 }
 function threadRequestState(tid){
  const m=chatMeta[tid]||{};
- if(m.requestState==="accepted"||m.requestState==="primary")return"primary";
- /* Decline ke BAAD client ne nayi hire request bheji ho to woh
-    nayi request hai: purani declined state use chhupaye nahi,
-    andar hire message + Accept/Decline phir dikhega. */
+ /* Nayi pending hire request sabse upar hai. Chat pehle se Primary
+    mein ho, editor purani chat mein reply kar chuka ho, ya purani
+    request accept/decline ho chuki ho — nayi hire request phir bhi
+    Messages > Requests mein jayegi aur Accept/Decline dikhega.
+    Sirf do haal mein Primary: editor ne IS request ke baad reply
+    kar diya ho, ya editor is request par Accept/Decline kar chuka
+    ho aur order ka naya status sync hona baaki ho. */
  const pend=pendingOrderForThread(tid);
- /* Editor ne is pending request ke BAAD reply kar diya hai to chat
-    Primary hai — purani request state use phir lock nahi karegi. */
- const lastEditorAt=(chats[tid]||[]).reduce((mx,x)=>x&&x.fromRole==="editor"&&!isHiddenMsg(x)&&x.type!=="callLog"?Math.max(mx,x.at||0):mx,0);
- if(pend&&lastEditorAt>(pend.at||0))return"primary";
- if(pend&&(m.requestState==="declined"||m.requestState==="request")&&(pend.at||0)>=(m.requestUpdatedAt||0))return"request";
+ if(pend){
+  const lastEditorAt=(chats[tid]||[]).reduce((mx,x)=>x&&x.fromRole==="editor"&&!isHiddenMsg(x)&&x.type!=="callLog"?Math.max(mx,x.at||0):mx,0);
+  if(lastEditorAt>(pend.at||0))return"primary";
+  if(["accepted","primary","declined"].includes(m.requestState)&&(m.requestUpdatedAt||0)>(pend.at||0))return"primary";
+  return"request";
+ }
+ if(m.requestState==="accepted"||m.requestState==="primary")return"primary";
  /* Decline sirf us package request ko khatm karta hai, poori chat ko
     nahi. Purani declined request (package delete ho chuka ho tab bhi)
     chat mein card bankar nahi dikhegi aur client ko message, voice
     ya call bhejne se nahi rokegi — chat normal Primary rahegi.
     Order ka Declined record Orders mein waisa hi rahega. */
  if(m.requestState==="declined")return"primary";
- if(editorHasReplied(tid))return"primary";
  const latest=latestOrderForThread(tid);
  /* Package delete hone par request cancel ho gayi: Accept/Decline
-    nahi dikhega aur chat Primary mein normal chalegi. */
- if(latest&&orderStatusKey(latest)==="cancelled"&&latest.cancelReason==="package_deleted"&&!pendingOrderForThread(tid))return"primary";
- if(latest&&["accepted","active","delivered","payment_sent","completed"].includes(orderStatusKey(latest))&&!pendingOrderForThread(tid))return"primary";
+    nahi dikhega aur chat Primary mein normal chalegi. Uske baad
+    nayi hire aayi ho (hireRequestAt cancel se naya) to woh nayi
+    request hai, purana cancel use nahi rokega. */
+ if(latest&&orderStatusKey(latest)==="cancelled"&&latest.cancelReason==="package_deleted"&&(latest.at||0)>=(m.hireRequestAt||0))return"primary";
+ /* Order abhi sync nahi hua lekin hire wali request state aa gayi
+    hai: chat Requests mein hi rahegi, purani chat ke editor reply
+    ki wajah se Primary nahi hogi. */
  if(m.requestState==="request")return"request";
- /* Purani hire chat jisme requestState nahi hai: pending order hai
-    aur editor ne reply nahi kiya, to woh bhi Requests mein jayegi. */
- if(pendingOrderForThread(tid))return"request";
+ if(editorHasReplied(tid))return"primary";
+ if(latest&&["accepted","active","delivered","payment_sent","completed"].includes(orderStatusKey(latest)))return"primary";
  return"primary";
 }
 function isRequestThread(tid){return threadRequestState(tid)==="request"}
@@ -2929,11 +2941,16 @@ function ensureClientThread(e,opts){
  if(!chatMeta[tid])chatMeta[tid]={...identity,editorId:e.id,editorName:e.name,editorUsername:e.username||"",editorPhoto:e.photo||"",initiatedByRole:"client",initiatedByUid:user.uid,createdAt:Date.now()};
  else Object.assign(chatMeta[tid],identity,{editorName:e.name,editorUsername:e.username||"",editorPhoto:e.photo||chatMeta[tid].editorPhoto||""});
  if(opts.hireRequest){
-  /* Pehle se Primary chat hai (editor reply kar chuka hai) to use
-     Requests mein wapas mat dhakelo. Nayi hire chat Requests mein rahegi. */
-  if(chatMeta[tid].requestState!=="accepted"&&!editorHasReplied(tid)){
-   chatMeta[tid].requestState="request";chatMeta[tid].hireRequestAt=Date.now();
-  }
+  /* Har nayi hire request Requests mein jayegi, chahe chat pehle se
+     Primary mein ho aur editor purani chat mein reply kar chuka ho.
+     requestUpdatedAt bhi taaza rakho, warna editor ke phone par
+     purani accepted/primary state nayi request ko kuchal degi aur
+     Accept/Decline nahi dikhega. Accept ya editor ke reply par
+     chat wapas Primary mein chali jayegi. */
+  const now=Date.now();
+  chatMeta[tid].requestState="request";
+  chatMeta[tid].hireRequestAt=now;
+  chatMeta[tid].requestUpdatedAt=now;
  }
  store.set("chatMeta",chatMeta);
  cloudEnsureThread(tid,!!opts.hireRequest);
