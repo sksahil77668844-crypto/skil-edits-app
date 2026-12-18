@@ -6674,13 +6674,13 @@ function paintAdminPanel(){
  openSheet(`${adminHead("Admin Panel","openSettings()")}
  ${adminData.denied?`<p class="sub">⚠ Some data could not load. Please publish the new Firestore rules in Firebase Console, then open Admin Panel again.</p>`:""}
  <div class="pay-total" style="display:flex;gap:4px">${stat("EDITORS",editors)}${stat("CLIENTS",clients)}${stat("PACKAGES",pkgs)}${stat("ORDERS",adminData.orders.length)}</div>
+ ${adminMenuItem("👥","All Accounts","Editors and Clients — open, check, message, ban","adminOpenAccounts('editor')")}
  ${adminMenuItem("📥","All Complaints",adminData.tickets.length+" complaints — who complained and what problem","adminOpenSection('all')")}
+ ${adminMenuItem("📦","Packages",pkgs+" packages launched by editors","adminOpenPackages()")}
+ ${adminMenuItem("🧾","Payment Receiver records",adminData.records.length+" records — locked / unlocked","adminOpenSection('records')")}
  ${adminMenuItem("🔒","Payment Receiver complaints",prTickets.length+" complaints","adminOpenSection('pr')")}
  ${adminMenuItem("🛟","Support complaints",otherTickets.length+" complaints","adminOpenSection('support')")}
  ${ADMIN_CATEGORIES.filter(c=>c!=="Payment Receiver").map(c=>adminMenuItem("⚠",c,adminData.tickets.filter(t=>adminCatOf(t)===c).length+" complaints","adminOpenSection('cat:"+c+"')")).join("")}
- ${adminMenuItem("🧾","Payment Receiver records",adminData.records.length+" records — locked / unlocked","adminOpenSection('records')")}
- ${adminMenuItem("📦","Packages",pkgs+" packages launched by editors","adminOpenPackages()")}
- ${adminMenuItem("👥","All Accounts","Editors and Clients — open, check, message, ban","adminOpenAccounts('editor')")}
  <p class="settings-note">Chat view is only for checking complaints. Messages from here go as Customer Support.</p>`,true);
 }
 function adminOpenSection(kind){
@@ -6708,7 +6708,7 @@ function adminAccountHTML(a){
  const isDev=isAppDeveloper(a.uid);
  const banned=adminData.bans[a.uid]&&adminData.bans[a.uid].banned;
  return`<div class="pay-item"><div class="pay-main" onclick="adminOpenAccount('${a.uid}')" style="cursor:pointer"><b>${esc(a.name||"User")}${a.username?" @"+esc(a.username):""}${isDev?" 👑 Admin":""}</b><small>${a.role==="editor"?"Editor":"Client"}${isDev?" • Admin":""}${banned?" • 🚫 Banned":""}</small></div>
- <div style="display:flex;flex-direction:column;gap:6px">${adminBanBtn(a.uid)}${adminDeleteBtn(a.uid)}</div></div>`;
+ <div style="display:flex;flex-direction:row;gap:6px;align-items:center">${adminBanBtn(a.uid)}${adminDeleteBtn(a.uid)}</div></div>`;
 }
 function adminOpenAccounts(tab){
  if(!isAdmin())return;
@@ -6856,7 +6856,7 @@ try{
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="4.0";
+var LATEST_APP_VERSION="4.1";
 var APK_DOWNLOAD_URL="https://drive.usercontent.google.com/download?id=19AKfB6Cl6-kC4SSzUZXGTCkuhDN3ZkQe&export=download&confirm=t";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
