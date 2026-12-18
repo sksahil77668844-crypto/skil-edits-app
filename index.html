@@ -590,7 +590,7 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 .dl-circle{position:relative;flex:0 0 auto;width:52px;height:52px;border-radius:50%;border:0;background:rgba(0,0,0,.45);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
 .dl-circle svg{width:25px;height:25px}
 .dl-circle .dl-ring{position:absolute;inset:0;border-radius:50%;border:3px solid rgba(255,255,255,.28);border-top-color:#fff;animation:dlspin .8s linear infinite}
-.dl-circle .dl-pct{font-size:12px;font-weight:800;color:#fff}
+.dl-circle .dl-pct{font-size:11px;font-weight:800;color:#fff}
 @keyframes dlspin{to{transform:rotate(360deg)}}
 .video-pending{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;min-width:min(260px,68vw);min-height:150px;background:rgba(0,0,0,.38);border-radius:14px;padding:18px 14px;cursor:pointer;color:#fff}
 .video-pending .vp-size{font-size:13px;font-weight:700;color:#e5e5e5}
@@ -628,19 +628,23 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 .media-wrap .play-ic{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:44px;color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.8);pointer-events:none}
 .msg-file{cursor:pointer}
 .media-viewer{position:fixed;inset:0;background:rgba(0,0,0,.96);z-index:135;display:flex;flex-direction:column}
-.media-viewer .mv-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 16px 12px}
+.media-viewer .mv-top{position:relative;z-index:3;flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;background:rgba(0,0,0,.96)}
 .media-viewer .mv-name{color:#fff;font-weight:700;font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .media-viewer .mv-actions{display:flex;gap:10px;flex:0 0 auto}
-.media-viewer .mv-dl{background:#1f1f1f;border:1px solid #2e2e2e;color:#fff;width:44px;height:44px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
+.media-viewer .mv-dl{background:#1f1f1f;border:1px solid #2e2e2e;color:#fff;width:48px;height:48px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;touch-action:manipulation;position:relative;z-index:4}
 .media-viewer .mv-dl svg{width:23px;height:23px}
-.media-viewer .mv-close{background:#1f1f1f;border:1px solid #2e2e2e;color:#fff;width:44px;height:44px;border-radius:50%;font-size:19px;cursor:pointer}
-.media-viewer .mv-body{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:10px 16px calc(20px + env(safe-area-inset-bottom));min-height:0}
-.media-viewer .mv-body img{max-width:100%;max-height:78vh;border-radius:14px;background:#fff}
-.media-viewer .mv-body video{max-width:100%;max-height:78vh;width:100%;border-radius:14px;background:#000}
+.media-viewer .mv-close{background:#1f1f1f;border:1px solid #2e2e2e;color:#fff;width:48px;height:48px;border-radius:50%;font-size:19px;cursor:pointer;touch-action:manipulation;position:relative;z-index:4}
+.media-viewer .mv-body{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:10px 16px calc(20px + env(safe-area-inset-bottom));min-height:0;overflow:hidden;position:relative;z-index:1}
+.media-viewer .mv-body img{max-width:100%;max-height:calc(100dvh - 190px);min-height:0;object-fit:contain;border-radius:14px;background:#fff}
+.media-viewer .mv-body video{max-width:100%;max-height:calc(100dvh - 190px);min-height:0;width:100%;object-fit:contain;border-radius:14px;background:#000}
 .media-viewer .mv-file{text-align:center;color:#fff}
 .media-viewer .mv-file .fic{font-size:72px;display:block;margin-bottom:14px}
 .media-viewer .mv-file small{display:block;color:#a3a3a3;margin-top:6px}
-.media-viewer p{color:#c9c9c9;font-size:13px;margin-top:14px;text-align:center}
+.media-viewer p{color:#c9c9c9;font-size:13px;margin-top:14px;text-align:center;flex:0 0 auto}
+.sheet-bg.pr-scanner-bg{z-index:170}
+.dl-circle .dl-arrow{width:15px;height:15px;display:block;margin:0 auto -2px}
+.dl-circle .dl-mid{display:flex;flex-direction:column;align-items:center;line-height:1}
+.upload-overlay{position:absolute;right:10px;bottom:10px;z-index:3}
 .msg-notif{position:fixed;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translate(-50%,-140%);width:min(520px,calc(100vw - 24px));background:rgba(28,28,30,.97);color:#fff;border:1px solid rgba(255,255,255,.16);border-radius:20px;box-shadow:0 18px 48px rgba(0,0,0,.6);z-index:300;padding:13px 15px;transition:transform .35s cubic-bezier(.2,.9,.25,1);font-family:inherit;text-align:left}
 .msg-notif.show{transform:translate(-50%,0)}
 .msg-notif .mn-av{width:44px;height:44px;flex:0 0 44px;border-radius:50%;background:#f43f4e;display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:800;overflow:hidden}
@@ -3261,6 +3265,21 @@ function safePersistChats(){schedulePersistChats()}
 const chatVideoCache={};/* apni bheji video turant dikhane ke liye (cloud par nahi jata) */
 let lastChatMsgAt=0;
 let chatUploadQueue=Promise.resolve();/* multiple bade video ek-ek karke jayenge, saare ek saath nahi */
+const chatUploading={};/* msgId -> {tid,pct}: sender ke file card par gol ring + % */
+function setUploadPct(tid,msg,pct){
+ if(!msg||!msg.id)return;
+ pct=Math.max(0,Math.min(100,Math.floor(pct||0)));
+ const cur=chatUploading[msg.id];
+ if(cur&&pct<cur.pct)pct=cur.pct;/* number peeche nahi jayega */
+ if(cur&&cur.pct===pct)return;
+ chatUploading[msg.id]={tid:tid,pct:pct};
+ if(chatId===tid&&$("chatBody"))paintChat();
+}
+function clearUploadPct(tid,msg,delay){
+ if(!msg||!msg.id)return;
+ const done=()=>{delete chatUploading[msg.id];if(chatId===tid&&$("chatBody"))paintChat()};
+ if(delay)setTimeout(done,delay);else done();
+}
 function storageSafeName(n){return String(n||"file").replace(/[^A-Za-z0-9._-]+/g,"_").slice(-120)||"file"}
 /* Firebase Storage resumable upload: 1-4 GB video bhi ek asli file bankar
    jayegi, beech mein net kate to wahi se aage badhegi (SDK sambhalta hai).
@@ -3275,7 +3294,7 @@ function uploadToFirebaseStorage(tid,msg,file,label){
   const task=ref.put(file,{contentType:file.type||msg.mime||"application/octet-stream",
    customMetadata:{chatId:tid,from:user.uid,msgId:msg.id}});
   let lastPct=-1,settled=false;
-  toast("Sending "+label+" ("+fmtFileSize(file.size)+")... Please keep the app open.");
+  setUploadPct(tid,msg,0);
   /* Storage chalu na ho to SDK der tak retry karta rehta tha aur
      video atki lagti thi. 8 second mein koi progress na aaye to
      chunk wale raste par turant gir jao, aur is session mein
@@ -3288,7 +3307,7 @@ function uploadToFirebaseStorage(tid,msg,file,label){
   },8000);
   task.on("state_changed",snap=>{
    const pct=snap.totalBytes?Math.floor(snap.bytesTransferred/snap.totalBytes*100):0;
-   if(pct>=lastPct+5&&pct<100){lastPct=pct;toast("Sending "+label+"... "+pct+"% — please keep the app open.")}
+   if(pct!==lastPct){lastPct=pct;setUploadPct(tid,msg,Math.min(99,pct))}
   },e=>{if(settled)return;settled=true;clearTimeout(stallTimer);
    chatStorageUnavailable=true;reject(e)},async()=>{
    if(settled)return;settled=true;clearTimeout(stallTimer);
@@ -3350,6 +3369,7 @@ function pushMsg(tid,text,media,opts){
    if(th){msg.thumb=th;videoPosterCache[msg.id]=th;safePersistChats();if(chatId===tid&&$("chatBody"))paintChat()}
   }).catch(()=>{});
  }
+ if(media&&msg.id&&media.kind!=="voice"&&(uploadFile||chunks))chatUploading[msg.id]={tid:tid,pct:0};
  chats[tid].push(msg);noteLocalChatPush(tid,msg);
  safePersistChats();
  /* Editor edit karke video isi chat mein bheje, tabhi order delivered
@@ -3369,15 +3389,15 @@ function pushMsg(tid,text,media,opts){
     const up=await uploadToFirebaseStorage(tid,msg,uploadFile,label);
     msg.storagePath=up.path;msg.downloadUrl=up.url;msg.chunks=0;msg.videoChunks=0;
     await cloudPushMsg(tid,msg);
-    toast((media.kind==="video"?"Video":"File")+" sent ✅");
+    setUploadPct(tid,msg,100);clearUploadPct(tid,msg,700);
     return;
    }catch(e){
-    /* Billing/bucket/rules baaki ho to sach chhupao mat, backup chalao. */
-    toast("Large-file storage is not active yet. Sending the old way — please keep the app open.");
+    /* Storage chalu na ho to chunks wala rasta chalega; progress
+       file card par hi dikhta rahega, safed popup nahi aayega. */
    }
    await cloudPushMsg(tid,msg);
    const total=msg.chunks;let done=0,next=0,lastPct=-1;
-   if(total>4)toast("Sending "+label+" ("+fmtFileSize(uploadFile.size)+")... Please keep the app open.");
+   setUploadPct(tid,msg,1);
    const worker=async()=>{while(next<total){const i=next++;
      const buf=await uploadFile.slice(i*CHAT_CHUNK_RAW,(i+1)*CHAT_CHUNK_RAW).arrayBuffer();
      /* Ek hissa network par fail ho jaye to poori video fail nahi
@@ -3390,16 +3410,18 @@ function pushMsg(tid,text,media,opts){
      }
      if(!sent)throw lastErr||new Error("chunk-failed");
      done++;const pct=Math.floor(done/total*100);
-     if(total>4&&pct>=lastPct+5&&pct<100){lastPct=pct;toast("Sending "+label+"... "+pct+"% — please keep the app open.")}}};
+     if(pct!==lastPct){lastPct=pct;setUploadPct(tid,msg,Math.min(99,pct))}}};
    await Promise.all([worker(),worker(),worker(),worker()]);
-   if(total>4)toast((media.kind==="video"?"Video":"File")+" sent ✅");
+   setUploadPct(tid,msg,100);clearUploadPct(tid,msg,700);
    return;
   }
   await cloudPushMsg(tid,msg);
-  if(chunks)for(let i=0;i<chunks.length;i++)
+  if(chunks){for(let i=0;i<chunks.length;i++){
    await cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:msg.at,type:"chunk",chunkOf:msg.id,index:i,data:chunks[i]},true);
+   if(media.kind!=="voice")setUploadPct(tid,msg,Math.min(99,Math.floor((i+1)/chunks.length*100)))}
+   if(media.kind!=="voice"){setUploadPct(tid,msg,100);clearUploadPct(tid,msg,700)}}
  };
- const runUpload=()=>uploadJob().catch(e=>{cloudFail(e);
+ const runUpload=()=>uploadJob().catch(e=>{cloudFail(e);clearUploadPct(tid,msg);
   if(media)toast("This could not be sent online. Please check your connection and try again.");});
  if(media&&(uploadFile||chunks))chatUploadQueue=chatUploadQueue.then(runUpload,runUpload);
  else runUpload();
@@ -3478,7 +3500,7 @@ async function openReadyMedia(key){
  startInAppDownload(key);
 }
 function dlCircleHTML(downloading,prog){
- if(downloading)return`<span class="dl-circle" aria-label="Downloading"><span class="dl-ring"></span><span class="dl-pct">${prog!==null&&prog!==undefined?prog+"%":""}</span></span>`;
+ if(downloading)return`<span class="dl-circle" aria-label="Sending"><span class="dl-ring"></span><span class="dl-mid"><svg class="dl-arrow" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m6 10 6 6 6-6"/><path d="M5 21h14"/></svg><span class="dl-pct">${prog!==null&&prog!==undefined?prog+"%":""}</span></span></span>`;
  return`<span class="dl-circle" aria-label="Download in app">${DL_ARROW_SVG}</span>`;
 }
 function startInAppDownload(key){
@@ -4017,7 +4039,7 @@ function sendPaymentReceiver(){
   paymentReceiver:true,prAmount:amount,prScanner:scanner});
  if(!ok)return toast("This could not be sent. Please try again.");
  paintChat();
- toast("Payment Receiver sent 🔒 Please keep the app open while the video uploads.");
+ /* Safed popup nahi: file card par gol ring + % dikhega. */
 }
 function prUnlocked(tid,m,mk){
  if(!m||!m.paymentReceiver)return true;
@@ -4029,11 +4051,12 @@ function prLockedForMe(tid,m,mk){
  return !prUnlocked(tid,m,mk);
 }
 function openPrScanner(amount,scanner){
+ document.querySelectorAll(".media-viewer video").forEach(v=>{try{v.pause()}catch(e){}});
  openSheet(`<div class="sheet-head"><h2>Payment Receiver</h2><button class="sheet-x" aria-label="Close" onclick="closeSheet()">✕</button></div>
  <p class="sub">This video is locked. Pay <b>₹${esc(amount||0)}</b> by scanning the editor's scanner, then message the editor. After payment, the editor will unlock the download for you.</p>
  ${scanner?`<img class="pr-scanner-img" style="width:min(320px,86vw);margin:16px auto" src="${scanner}" alt="Payment scanner">`:`<p class="sub">Scanner is not available. Please ask the editor to send the scanner in chat.</p>`}
  <div class="pay-total"><small>AMOUNT TO PAY</small><b>₹${esc(amount||0)}</b></div>
- <button class="btn" onclick="closeSheet()">Done</button>`,true);
+ <button class="btn" onclick="closeSheet()">Done</button>`,true,"pr-scanner-bg");
 }
 function prDownloadClick(key){
  const item=chatMediaRegistry[key];if(!item)return;
@@ -4162,6 +4185,7 @@ function paintChat(){
    chatMediaRegistry[key]={kind:"video",src:src,name:m.name||"video",mime:m.mime||m.videoMime||"video/mp4",size:m.size||m.videoSize||0,msgId:m.id,tid:chatId};
    const prog=src?null:chatMediaProgress(chatId,m);
    const downloading=!!inAppDownloading[m.id];
+   const uploading=chatUploading[m.id];
    const sizeTxt=(m.size||m.videoSize)?fmtFileSize(m.size||m.videoSize):"";
    /* Play se pehle safed screen nahi: bhejte time pakda gaya frame
       (thumb) thumbnail bankar dikhega, download se pehle bhi.
@@ -4169,8 +4193,9 @@ function paintChat(){
       karke poster bana legi. */
    const thumb=validThumb(m.thumb)?m.thumb:(videoPosterCache[m.id]||"");
    const clickFn=src?`openChatMedia('${key}')`:ready?`openReadyMedia('${key}')`:`startInAppDownload('${key}')`;
-   const body=thumb?`<div class="media-wrap" onclick="${clickFn}"><img class="msg-video" src="${thumb}" alt="Video"><span class="play-ic">▶</span>${sizeTxt?`<span class="vid-size-badge">${esc(sizeTxt)}${downloading?" • "+(prog||0)+"%":""}</span>`:""}</div>`
-    :src?`<div class="media-wrap" onclick="openChatMedia('${key}')"><video class="msg-video" src="${src}" playsinline preload="metadata" muted onloadedmetadata="ensureVideoPoster(this,'${esc(m.id||"")}')"></video><span class="play-ic">▶</span></div>`
+   const upOverlay=uploading?`<span class="upload-overlay">${dlCircleHTML(true,uploading.pct)}</span>`:"";
+   const body=thumb?`<div class="media-wrap" onclick="${clickFn}"><img class="msg-video" src="${thumb}" alt="Video"><span class="play-ic">▶</span>${sizeTxt?`<span class="vid-size-badge">${esc(sizeTxt)}${uploading?" • Sending "+uploading.pct+"%":downloading?" • "+(prog||0)+"%":""}</span>`:""}${upOverlay}</div>`
+    :src?`<div class="media-wrap" onclick="openChatMedia('${key}')"><video class="msg-video" src="${src}" playsinline preload="metadata" muted onloadedmetadata="ensureVideoPoster(this,'${esc(m.id||"")}')"></video><span class="play-ic">▶</span>${upOverlay}</div>`
     :ready?`<div class="video-pending" onclick="openReadyMedia('${key}')"><span class="dl-circle" aria-label="Play video">▶</span><span class="vp-size">${esc(sizeTxt)}</span></div>`
     :`<div class="video-pending" onclick="startInAppDownload('${key}')">${dlCircleHTML(downloading,downloading?prog:null)}<span class="vp-size">${esc(sizeTxt)}${downloading?" • "+(prog||0)+"%":""}</span></div>`;
    return`<div class="${cls} has-img" ${attrs}>${quote}${body}${m.text?`<div class="msg-cap">${esc(m.text)}${pinIc}</div>`:pinIc}${reactHTML}</div>`}
@@ -4193,9 +4218,10 @@ function paintChat(){
    const meta=[sizeTxt,ext?ext.toUpperCase():""].filter(Boolean).join(" • ");
    const prog=src?null:chatMediaProgress(chatId,m);
    const downloading=!!inAppDownloading[m.id];
-   const status=(src||ready)?"Tap to open":downloading?((prog||0)+"%"):"";
+   const uploading=chatUploading[m.id];
+   const status=uploading?("Sending • "+uploading.pct+"%"):(src||ready)?"Tap to open":downloading?((prog||0)+"%"):"";
    const prLine=m.paymentReceiver?`<span class="pr-badge">${prUnlocked(chatId,m,mk)?"🔓 Unlocked":"🔒 Locked"} • Payment Receiver • ₹${esc(m.prAmount||0)}</span>`:"";
-   const inner=`<span class="fic">${m.paymentReceiver?(prUnlocked(chatId,m,mk)?"🔓":"🔒"):"📄"}</span><span class="fmain"><span class="fname">${esc(m.name||"File")}</span><small>${esc(meta)}${meta&&status?" • ":""}${esc(status)}</small>${prLine}</span>${(src||ready)?"":dlCircleHTML(downloading,downloading?prog:null)}`;
+   const inner=`<span class="fic">${m.paymentReceiver?(prUnlocked(chatId,m,mk)?"🔓":"🔒"):"📄"}</span><span class="fmain"><span class="fname">${esc(m.name||"File")}</span><small>${esc(meta)}${meta&&status?" • ":""}${esc(status)}</small>${prLine}</span>${uploading?dlCircleHTML(true,uploading.pct):(src||ready)?"":dlCircleHTML(downloading,downloading?prog:null)}`;
    const body=src?`<div class="msg-file" onclick="openChatMedia('${key}')">${inner}</div>`
     :ready?`<div class="msg-file" onclick="openReadyMedia('${key}')">${inner}</div>`
     :`<div class="msg-file" onclick="startInAppDownload('${key}')">${inner}</div>`;
@@ -4490,8 +4516,11 @@ function openChatMedia(key){
   :isVid?`<video src="${item.src}" controls playsinline autoplay></video><p>${item.prLocked?`🔒 Locked • Payment Receiver • ₹${esc(item.prAmount||0)}<br>Tap the download arrow above to open the payment scanner.`:"Tap the arrow above to save it to your gallery."}</p>`
   :isAud?`<div class="mv-file"><span class="fic">🎵</span><b>${esc(item.name||"Audio")}</b><small>${kb}</small></div><audio src="${item.src}" controls autoplay style="width:min(420px,90vw);margin-top:18px"></audio><p>Tap the arrow above to save it to your gallery.</p>`
   :`<div class="mv-file"><span class="fic">📄</span><b>${esc(item.name||"File")}</b><small>${kb}</small></div><p>Tap the arrow above to save it to your gallery.</p>`;
- v.innerHTML=`<div class="mv-top"><div class="mv-name">${esc(title)}</div><div class="mv-actions"><button class="mv-dl" aria-label="Save to gallery" title="Save to gallery" onclick="prDownloadClick('${key}')">${DL_ARROW_SVG}</button><button class="mv-close" aria-label="Close" onclick="this.closest('.media-viewer').remove()">✕</button></div></div><div class="mv-body">${body}</div>`;
- v.querySelector(".mv-body").addEventListener("click",e=>{if(e.target===e.currentTarget)v.remove()});
+ v.innerHTML=`<div class="mv-top"><div class="mv-name">${esc(title)}</div><div class="mv-actions"><button type="button" class="mv-dl" aria-label="Save to gallery" title="Save to gallery">${DL_ARROW_SVG}</button><button type="button" class="mv-close" aria-label="Close">✕</button></div></div><div class="mv-body">${body}</div>`;
+ const closeViewer=()=>{v.querySelectorAll("video,audio").forEach(el=>{try{el.pause()}catch(e){}});v.remove()};
+ v.querySelector(".mv-close").addEventListener("click",e=>{e.preventDefault();e.stopPropagation();closeViewer()});
+ v.querySelector(".mv-dl").addEventListener("click",e=>{e.preventDefault();e.stopPropagation();prDownloadClick(key)});
+ v.querySelector(".mv-body").addEventListener("click",e=>{if(e.target===e.currentTarget)closeViewer()});
  document.body.appendChild(v);
 }
 function viewChatImage(img){
@@ -4622,7 +4651,7 @@ function sendMsg(){
    if(!pushMsg(chatId,i===0?t:"",mediaList[i]))
     return toast("Only clients can start a conversation.");
   }
-  if(mediaList.length>1)toast("Sending "+mediaList.length+" files one by one — please keep the app open.");
+  /* Har file ke card par apna gol progress dikhega. */
  }
  $("chatText").value="";clearChatPreview();showReplyBar();paintChat();
 }
@@ -6365,7 +6394,7 @@ async function sendSupportProblem(){
  }catch(e){}
  toast("Problem sent");
 }
-function openSheet(html,full){stopPortfolioVideos();$("sheetRoot").innerHTML=`<div class="sheet-bg${full?" full":""}" onclick="if(event.target===this)closeSheet()"><div class="sheet${full?" full":""}">${html}</div></div>`}
+function openSheet(html,full,extraCls){stopPortfolioVideos();$("sheetRoot").innerHTML=`<div class="sheet-bg${full?" full":""}${extraCls?" "+extraCls:""}" onclick="if(event.target===this)closeSheet()"><div class="sheet${full?" full":""}">${html}</div></div>`}
 function closeSheet(){stopPortfolioVideos();$("sheetRoot").innerHTML=""}
 /* Ek baar login ke baad link kholne par seedha andar:
    cached user ho to turant dashboard, Firebase peeche se confirm karega.
@@ -6417,7 +6446,7 @@ try{
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="3.4";
+var LATEST_APP_VERSION="3.5";
 var APK_DOWNLOAD_URL="https://drive.usercontent.google.com/download?id=19AKfB6Cl6-kC4SSzUZXGTCkuhDN3ZkQe&export=download&confirm=t";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
