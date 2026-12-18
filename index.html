@@ -2247,7 +2247,29 @@ function enterApp(){
  startNativeNotifications();
  startCloud();
 }
+/* Portfolio video screen chhodte hi ruk jaye — background mein awaaz nahi.
+   Tab/page badalna, profile/View Profile band karna, koi sheet khulna,
+   ya app background mein jana — har haal mein portfolio video pause.
+   Chat ke video/voice ko ye nahi chhedta, sirf .port-media wale video. */
+function stopPortfolioVideos(){
+ document.querySelectorAll(".port-media video").forEach(v=>{
+  try{v.pause()}catch(e){}
+  try{v.muted=true}catch(e){}
+ });
+}
+/* Portfolio video dobara play ho to awaaz wapas aaye (sound fix barkarar). */
+document.addEventListener("play",function(e){
+ var v=e.target;
+ if(v&&v.tagName==="VIDEO"&&v.closest&&v.closest(".port-media")){
+  try{v.muted=false;if(!v.volume)v.volume=1}catch(err){}
+ }
+},true);
+document.addEventListener("visibilitychange",function(){
+ if(document.hidden)stopPortfolioVideos();
+});
+window.addEventListener("pagehide",stopPortfolioVideos);
 function showTab(t){
+ stopPortfolioVideos();
  if(t==="services"&&user&&user.role==="client")t="orders";
  if(t==="orders"&&user&&user.role!=="client")t="home";
  currentTab=t;
@@ -5754,8 +5776,8 @@ async function sendSupportProblem(){
  }catch(e){}
  toast("Problem sent");
 }
-function openSheet(html,full){$("sheetRoot").innerHTML=`<div class="sheet-bg${full?" full":""}" onclick="if(event.target===this)closeSheet()"><div class="sheet${full?" full":""}">${html}</div></div>`}
-function closeSheet(){$("sheetRoot").innerHTML=""}
+function openSheet(html,full){stopPortfolioVideos();$("sheetRoot").innerHTML=`<div class="sheet-bg${full?" full":""}" onclick="if(event.target===this)closeSheet()"><div class="sheet${full?" full":""}">${html}</div></div>`}
+function closeSheet(){stopPortfolioVideos();$("sheetRoot").innerHTML=""}
 /* Ek baar login ke baad link kholne par seedha andar:
    cached user ho to turant dashboard, Firebase peeche se confirm karega.
    Session khatm ho to onFbUser login page dikha dega. */
@@ -5806,7 +5828,7 @@ try{
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="2.7";
+var LATEST_APP_VERSION="2.8";
 var APK_DOWNLOAD_URL="https://drive.usercontent.google.com/download?id=19AKfB6Cl6-kC4SSzUZXGTCkuhDN3ZkQe&export=download&confirm=t";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
