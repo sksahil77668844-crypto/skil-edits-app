@@ -5806,7 +5806,7 @@ try{
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="2.5";
+var LATEST_APP_VERSION="2.6";
 var APK_DOWNLOAD_URL="https://drive.usercontent.google.com/download?id=19AKfB6Cl6-kC4SSzUZXGTCkuhDN3ZkQe&export=download&confirm=t";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
@@ -5827,8 +5827,11 @@ function skilShowUpdatePopup(latest){
     var box=document.createElement("div");
     box.id="skilUpdatePopup";
     box.setAttribute("style","position:fixed;inset:0;z-index:2147483647;background:rgba(5,5,8,.96);display:flex;align-items:center;justify-content:center;padding:22px");
+    var logoEl=document.querySelector(".role-logo");
+    var logoSrc=(logoEl&&logoEl.src)?logoEl.src:"logo.png";
     box.innerHTML=
       '<div style="width:100%;max-width:380px;background:#161616;border:1px solid #2e2e2e;border-radius:22px;padding:28px 22px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.6)">'
+      +'<img src="'+logoSrc+'" alt="SKIL Edits logo" style="display:block;width:84px;height:84px;margin:0 auto 14px;border-radius:50%;object-fit:cover;border:2px solid rgba(56,189,248,.55);box-shadow:0 0 24px rgba(56,189,248,.35)">'
       +'<div style="font-size:22px;font-weight:900;color:#fff">Update available</div>'
       +'<p style="color:#a3a3a3;font-size:14px;line-height:1.55;margin:10px 0 4px">A new version of SKIL Edits is available. Please update to continue using the app.</p>'
       +'<p style="color:#737373;font-size:12px;margin:0 0 10px">Latest version '+latest+'</p>'
