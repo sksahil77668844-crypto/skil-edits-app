@@ -4032,6 +4032,14 @@ function refreshChatRequestUI(){
 function openChatProfile(){
  if(!chatId)return;
  const m=chatMeta[chatId]||{};
+ if(m.clientId==="customer-support"||m.editorId==="customer-support"){
+  openSheet(`<div class="sheet-head"><h2>Profile</h2><button class="sheet-x" aria-label="Close profile" onclick="closeSheet()">✕</button></div>
+  <div style="text-align:center;margin-top:18px"><div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">🛟</div>
+  <div class="p-name" style="margin-top:16px">Customer Support</div>
+  <div><span class="p-pill">Admin • App Developer</span></div>
+  <p class="p-bio">Official support of SKIL Edits — the app where editors and clients meet. We help with payments, orders and safety.</p></div>`,true);
+  return;
+ }
  const on=isOtherOnline(chatId);
  const presenceLine=`<p class="sub" style="color:${on?"#22c55e":"#8a8a8a"};font-weight:700">● ${on?"Online":"Offline"}</p>`;
  if(user&&user.role==="editor"){
@@ -6523,55 +6531,114 @@ async function sendSupportProblem(){
  }catch(e){}
  try{
   if(fbDb&&user)await fbDb.collection("users").doc(user.uid).set({supportRequests:firebase.firestore.FieldValue.arrayUnion(rec)},{merge:true});
-  if(fbDb&&user)await fbDb.collection("supportTickets").add({...rec,uid:user.uid,username:(profile&&profile.username)||"",paymentReceiver:/unlock|payment|scanner/i.test(text)});
+  if(fbDb&&user)await fbDb.collection("supportTickets").add({...rec,uid:user.uid,username:(profile&&profile.username)||"",paymentReceiver:/unlock|payment|scanner/i.test(text),category:adminTicketCategory(text)});
  }catch(e){}
  toast("Problem sent");
 }
 
 /* ===== Admin Panel: sirf Sahil ke real account par.
-   Private chat kabhi nahi dikhta — sirf Support complaints,
-   Payment Receiver records, counts aur ban/unban. ===== */
-let adminData={tickets:[],records:[],accounts:[],bans:{},orders:null,denied:false};
+   Support complaints, Payment Receiver records, packages,
+   accounts, ban/delete aur complaint check ke liye chat view.
+   Admin ke message Customer Support account se jate hain,
+   Sahil ka asli account saamne wale ko nahi dikhta. ===== */
+let adminData={tickets:[],records:[],accounts:[],bans:{},orders:[],chats:[],denied:false};
+let adminTab="editor";
+function adminTicketCategory(text){
+ const t=String(text||"").toLowerCase();
+ if(/unlock|payment receiver|scanner/.test(t))return"Payment Receiver";
+ if(/scam|fraud|cheat|fake|block/.test(t))return"Scam / Fraud";
+ if(/payment|refund|money|paid|upi|phonepe/.test(t))return"Payment / Refund";
+ if(/call|video call|voice/.test(t))return"Call problem";
+ if(/login|account|password|ban|delete/.test(t))return"Account problem";
+ return"Other problem";
+}
+const ADMIN_CATEGORIES=["Payment Receiver","Scam / Fraud","Payment / Refund","Call problem","Account problem","Other problem"];
+function adminCatOf(t){return t.category||adminTicketCategory(t.text)}
 function showBannedScreen(){
- openSheet(`<div class="sheet-head"><h2>Account banned</h2></div>
- <p class="sub">Your account has been banned for breaking the rules of SKIL Edits. You cannot use the app with this account.</p>
- <button class="btn danger" onclick="logout()">Log out</button>`,true);
+ const deleted=!!(user&&adminData.bans&&adminData.bans[user.uid]&&adminData.bans[user.uid].deleted);
+ openSheet(`<div style="background:#7f1d1d;border:2px solid #ef4444;border-radius:20px;padding:26px 20px;margin-top:24px;text-align:center">
+ <div style="font-size:54px">🚫</div>
+ <h2 style="color:#fff;margin:10px 0">${deleted?"Your account has been deleted":"Your account is banned"}</h2>
+ <p style="color:#fecaca;line-height:1.6">Your account has been ${deleted?"deleted":"banned"} for breaking the rules of SKIL Edits. You cannot use the app with this account.</p>
+ <div id="banComplaintBox"></div>
+ <div style="display:flex;gap:10px;margin-top:18px">
+ <button class="btn ghost" style="flex:1" onclick="banComplaintForm()">Complaint</button>
+ <button class="btn danger" style="flex:1" onclick="logout()">OK</button>
+ </div></div>`,true);
+}
+function banComplaintForm(){
+ const el=$("banComplaintBox");if(!el)return;
+ el.innerHTML=`<textarea id="banComplaintText" placeholder="Why should your account be unbanned? Write here..." style="width:100%;min-height:90px;margin-top:14px;border-radius:14px;padding:12px;background:#1a0505;color:#fff;border:1px solid #ef4444;font:inherit"></textarea>
+ <button class="btn" style="margin-top:10px" onclick="sendBanComplaint()">Send complaint</button>`;
+ const t=$("banComplaintText");if(t)t.focus();
+}
+async function sendBanComplaint(){
+ const el=$("banComplaintText");const text=el?el.value.trim():"";
+ if(!text)return toast("Please write your complaint first.");
+ try{
+  if(fbDb&&user)await fbDb.collection("supportTickets").add({text:"Ban appeal: "+text,at:Date.now(),uid:user.uid,role:user.role||"",name:(profile&&profile.fullName)||user.name||"",username:(profile&&profile.username)||"",paymentReceiver:false,category:"Account problem"});
+  toast("Complaint sent");
+  if(el)el.value="";
+ }catch(e){toast("Could not send. Please try again.")}
 }
 async function openAdminPanel(){
  if(!isAdmin())return;
  openSheet(`<div class="sheet-head"><h2>Admin Panel</h2><button class="sheet-x" aria-label="Back to settings" onclick="openSettings()">✕</button></div>
  <p class="sub">Loading...</p>`,true);
- adminData={tickets:[],records:[],accounts:[],bans:{},orders:null,denied:false};
+ adminData={tickets:[],records:[],accounts:[],bans:{},orders:[],chats:[],denied:false};
  const grab=async(q)=>{try{const sn=await q.get();return sn.docs.map(d=>({id:d.id,...d.data()}))}catch(e){adminData.denied=true;return[]}};
  if(fbDb){
-  const [tickets,records,accounts,bans,orders]=await Promise.all([
-   grab(fbDb.collection("supportTickets").orderBy("at","desc").limit(100)),
-   grab(fbDb.collection("paymentReceiverRecords").orderBy("at","desc").limit(100)),
-   grab(fbDb.collection("accounts").limit(500)),
+  const [tickets,records,accounts,bans,orders,chats]=await Promise.all([
+   grab(fbDb.collection("supportTickets").orderBy("at","desc").limit(200)),
+   grab(fbDb.collection("paymentReceiverRecords").orderBy("at","desc").limit(200)),
+   grab(fbDb.collection("accounts").limit(1000)),
    grab(fbDb.collection("bans")),
-   grab(fbDb.collection("orders").limit(500))]);
+   grab(fbDb.collection("orders").limit(1000)),
+   grab(fbDb.collection("chats").limit(500))]);
   adminData.tickets=tickets;adminData.records=records;adminData.accounts=accounts;
-  adminData.orders=orders.length||null;
+  /* Trial wale purane order admin count mein bhi zero: sab zero se start. */
+  adminData.orders=orders.filter(o=>o&&!o.trialReset&&!(o.at&&o.at<TRIAL_RESET_BEFORE));
+  adminData.chats=chats;
   bans.forEach(b=>{adminData.bans[b.id]=b});
  }
  paintAdminPanel();
 }
-function adminBanBtn(uid,name){
+function adminBanBtn(uid){
  if(!uid||isAppDeveloper(uid))return"";
  const banned=!!(adminData.bans[uid]&&adminData.bans[uid].banned);
  return banned
-  ?`<button class="btn ghost" style="width:auto;padding:8px 14px" onclick="adminSetBan('${uid}',false)">Unban</button>`
-  :`<button class="btn danger" style="width:auto;padding:8px 14px" onclick="adminSetBan('${uid}',true)">Ban</button>`;
+  ?`<button class="btn ghost" style="width:auto;padding:8px 14px" onclick="event.stopPropagation();adminSetBan('${uid}',false)">Unban</button>`
+  :`<button class="btn danger" style="width:auto;padding:8px 14px" onclick="event.stopPropagation();adminSetBan('${uid}',true)">Ban</button>`;
+}
+function adminDeleteBtn(uid){
+ if(!uid||isAppDeveloper(uid))return"";
+ return`<button class="btn danger" style="width:auto;padding:8px 14px" onclick="event.stopPropagation();adminDeleteAccount('${uid}')">Delete</button>`;
 }
 async function adminSetBan(uid,ban){
  if(!isAdmin()||!fbDb||isAppDeveloper(uid))return;
  if(ban&&!confirm("Ban this account? The user will not be able to use the app."))return;
  try{
-  await fbDb.collection("bans").doc(uid).set({banned:ban,at:Date.now(),by:user.uid},{merge:true});
+  await fbDb.collection("bans").doc(uid).set({banned:ban,deleted:false,at:Date.now(),by:user.uid},{merge:true});
   adminData.bans[uid]={banned:ban};
   toast(ban?"Account banned":"Account unbanned");
   paintAdminPanel();
  }catch(e){toast("Could not update. Please publish the new Firestore rules first.")}
+}
+async function adminDeleteAccount(uid){
+ if(!isAdmin()||!fbDb||isAppDeveloper(uid))return;
+ if(!confirm("Delete this account? The user will be removed from the app."))return;
+ try{
+  await fbDb.collection("bans").doc(uid).set({banned:true,deleted:true,at:Date.now(),by:user.uid},{merge:true});
+  await Promise.all([
+   fbDb.collection("editors").doc(uid).delete().catch(()=>{}),
+   fbDb.collection("accounts").doc(uid).delete().catch(()=>{}),
+   fbDb.collection("users").doc(uid).delete().catch(()=>{})]);
+  adminData.bans[uid]={banned:true,deleted:true};
+  adminData.accounts=adminData.accounts.filter(a=>a.uid!==uid);
+  sharedEditors=sharedEditors.filter(e=>e.id!==uid);
+  toast("Account deleted");
+  paintAdminPanel();
+ }catch(e){toast("Could not delete. Please publish the new Firestore rules first.")}
 }
 async function adminUnlockRecord(id){
  if(!isAdmin()||!fbDb)return;
@@ -6583,29 +6650,159 @@ async function adminUnlockRecord(id){
   paintAdminPanel();
  }catch(e){toast("Could not unlock. Please publish the new Firestore rules first.")}
 }
+function adminHead(title,back){
+ return`<div class="sheet-head"><h2>${esc(title)}</h2><button class="sheet-x" aria-label="Back" onclick="${back||"paintAdminPanel()"}">✕</button></div>`;
+}
+function adminMenuItem(icon,title,sub,onclick){
+ return`<button class="settings-item" style="border:1px solid #262626;border-radius:16px;margin-bottom:10px;background:#161616" onclick="${onclick}"><span class="si">${icon}</span><span class="sm"><b>${esc(title)}</b><small>${esc(sub)}</small></span><span class="chev">›</span></button>`;
+}
+function adminTicketHTML(t){
+ return`<div class="pay-item"><div class="pay-main" onclick="adminOpenAccount('${t.uid||""}')" style="cursor:pointer"><b>${esc(t.name||"User")} • ${esc(t.role==="editor"?"Editor":"Client")}</b><small>${esc(fmtPayDateTime(t.at))} • ${esc(adminCatOf(t))}</small><span>${esc(t.text||"")}</span></div>${adminBanBtn(t.uid)}</div>`;
+}
+function adminRecordHTML(r){
+ return`<div class="pay-item"><div class="pay-main"><b>${esc(r.editorName||"Editor")} → ${esc(r.clientName||"Client")} • ₹${esc(r.amount||0)}</b><small>${esc(fmtPayDateTime(r.at))} • ${r.unlocked?(r.adminUnlocked?"Unlocked by Admin":"Unlocked"):"🔒 Locked"}</small></div>
+ <div style="display:flex;flex-direction:column;gap:6px">${r.unlocked?"":`<button class="btn" style="width:auto;padding:8px 14px" onclick="adminUnlockRecord('${r.id}')">Unlock</button>`}${adminBanBtn(r.editorId)}</div></div>`;
+}
 function paintAdminPanel(){
  if(!isAdmin())return;
  const editors=sharedEditors.length;
  const pkgs=sharedEditors.reduce((n,e)=>n+((e.packages||[]).length),0);
  const clients=adminData.accounts.filter(a=>a.role==="client").length;
- const prTickets=adminData.tickets.filter(t=>t.paymentReceiver);
- const otherTickets=adminData.tickets.filter(t=>!t.paymentReceiver);
- const ticketHTML=t=>`<div class="pay-item"><div class="pay-main"><b>${esc(t.name||"User")} • ${esc(t.role==="editor"?"Editor":"Client")}</b><small>${esc(fmtPayDateTime(t.at))}</small><span>${esc(t.text||"")}</span></div>${adminBanBtn(t.uid,t.name)}</div>`;
- const recHTML=r=>`<div class="pay-item"><div class="pay-main"><b>${esc(r.editorName||"Editor")} → ${esc(r.clientName||"Client")} • ₹${esc(r.amount||0)}</b><small>${esc(fmtPayDateTime(r.at))} • ${r.unlocked?(r.adminUnlocked?"Unlocked by Admin":"Unlocked"):"🔒 Locked"}</small></div>
-  <div style="display:flex;flex-direction:column;gap:6px">${r.unlocked?"":`<button class="btn" style="width:auto;padding:8px 14px" onclick="adminUnlockRecord('${r.id}')">Unlock</button>`}${adminBanBtn(r.editorId,r.editorName)}</div></div>`;
- const accHTML=a=>`<div class="pay-item"><div class="pay-main"><b>${esc(a.name||"User")}${a.username?" @"+esc(a.username):""}</b><small>${a.role==="editor"?"Editor":"Client"}${adminData.bans[a.uid]&&adminData.bans[a.uid].banned?" • 🚫 Banned":""}</small></div>${adminBanBtn(a.uid,a.name)}</div>`;
- openSheet(`<div class="sheet-head"><h2>Admin Panel</h2><button class="sheet-x" aria-label="Back to settings" onclick="openSettings()">✕</button></div>
+ const prTickets=adminData.tickets.filter(t=>adminCatOf(t)==="Payment Receiver");
+ const otherTickets=adminData.tickets.filter(t=>adminCatOf(t)!=="Payment Receiver");
+ const stat=(label,n)=>`<div style="flex:1;min-width:0;text-align:center;padding:6px 2px"><div style="font-size:26px;font-weight:800;color:#22c55e;white-space:nowrap">${Number(n||0).toLocaleString("en-IN")}</div><small style="color:#8a8a8a;font-size:11px;letter-spacing:.5px">${label}</small></div>`;
+ openSheet(`${adminHead("Admin Panel","openSettings()")}
  ${adminData.denied?`<p class="sub">⚠ Some data could not load. Please publish the new Firestore rules in Firebase Console, then open Admin Panel again.</p>`:""}
- <div class="pay-total"><small>EDITORS • CLIENTS • PACKAGES • ORDERS</small><b>${editors} • ${clients} • ${pkgs} • ${adminData.orders===null?"—":adminData.orders}</b></div>
- <h3 style="margin:18px 0 8px">Payment Receiver complaints (${prTickets.length})</h3>
- ${prTickets.length?prTickets.map(ticketHTML).join(""):`<p class="sub">No Payment Receiver complaints.</p>`}
- <h3 style="margin:18px 0 8px">Support complaints (${otherTickets.length})</h3>
- ${otherTickets.length?otherTickets.map(ticketHTML).join(""):`<p class="sub">No support complaints.</p>`}
- <h3 style="margin:18px 0 8px">Payment Receiver records (${adminData.records.length})</h3>
- ${adminData.records.length?adminData.records.map(recHTML).join(""):`<p class="sub">No Payment Receiver records yet.</p>`}
- <h3 style="margin:18px 0 8px">Accounts (${adminData.accounts.length})</h3>
- ${adminData.accounts.length?adminData.accounts.map(accHTML).join(""):`<p class="sub">Accounts will appear here as users open the updated app.</p>`}
- <p class="settings-note">Private chats are never shown here. Only Support complaints and Payment Receiver records.</p>`,true);
+ <div class="pay-total" style="display:flex;gap:4px">${stat("EDITORS",editors)}${stat("CLIENTS",clients)}${stat("PACKAGES",pkgs)}${stat("ORDERS",adminData.orders.length)}</div>
+ ${adminMenuItem("📥","All Complaints",adminData.tickets.length+" complaints — who complained and what problem","adminOpenSection('all')")}
+ ${adminMenuItem("🔒","Payment Receiver complaints",prTickets.length+" complaints","adminOpenSection('pr')")}
+ ${adminMenuItem("🛟","Support complaints",otherTickets.length+" complaints","adminOpenSection('support')")}
+ ${ADMIN_CATEGORIES.filter(c=>c!=="Payment Receiver").map(c=>adminMenuItem("⚠",c,adminData.tickets.filter(t=>adminCatOf(t)===c).length+" complaints","adminOpenSection('cat:"+c+"')")).join("")}
+ ${adminMenuItem("🧾","Payment Receiver records",adminData.records.length+" records — locked / unlocked","adminOpenSection('records')")}
+ ${adminMenuItem("📦","Packages",pkgs+" packages launched by editors","adminOpenPackages()")}
+ ${adminMenuItem("👥","All Accounts","Editors and Clients — open, check, message, ban","adminOpenAccounts('editor')")}
+ <p class="settings-note">Chat view is only for checking complaints. Messages from here go as Customer Support.</p>`,true);
+}
+function adminOpenSection(kind){
+ if(!isAdmin())return;
+ let title,list,html;
+ if(kind==="records"){title="Payment Receiver records";list=adminData.records;html=list.length?list.map(adminRecordHTML).join(""):`<p class="sub">No Payment Receiver records yet.</p>`}
+ else{
+  if(kind==="all"){title="All Complaints";list=adminData.tickets}
+  else if(kind==="pr"){title="Payment Receiver complaints";list=adminData.tickets.filter(t=>adminCatOf(t)==="Payment Receiver")}
+  else if(kind==="support"){title="Support complaints";list=adminData.tickets.filter(t=>adminCatOf(t)!=="Payment Receiver")}
+  else{const c=kind.slice(4);title=c;list=adminData.tickets.filter(t=>adminCatOf(t)===c)}
+  html=list.length?list.map(adminTicketHTML).join(""):`<p class="sub">No complaints here.</p>`;
+ }
+ openSheet(`${adminHead(title+" ("+list.length+")")}${html}`,true);
+}
+function adminOpenPackages(){
+ if(!isAdmin())return;
+ const rows=[];
+ sharedEditors.forEach(e=>{(e.packages||[]).forEach(p=>rows.push({e,p}))});
+ const html=rows.length?rows.map(({e,p})=>`<div class="pay-item"><div class="pay-main" onclick="adminOpenAccount('${e.id}')" style="cursor:pointer"><b>${esc(p.name||"Package")} • ₹${esc(p.price||0)}</b><small>by ${esc(e.name||"Editor")}${e.username?" @"+esc(e.username):""} • Delivery ${esc(p.days||"-")} days • Revisions ${esc(p.revisions||"-")}</small><span>${esc(p.included||"")}</span></div>${adminBanBtn(e.id)}</div>`).join("")
+  :`<p class="sub">No packages launched yet.</p>`;
+ openSheet(`${adminHead("Packages ("+rows.length+")")}${html}`,true);
+}
+function adminAccountHTML(a){
+ const isDev=isAppDeveloper(a.uid);
+ const banned=adminData.bans[a.uid]&&adminData.bans[a.uid].banned;
+ return`<div class="pay-item"><div class="pay-main" onclick="adminOpenAccount('${a.uid}')" style="cursor:pointer"><b>${esc(a.name||"User")}${a.username?" @"+esc(a.username):""}${isDev?" 👑 Admin":""}</b><small>${a.role==="editor"?"Editor":"Client"}${isDev?" • Admin":""}${banned?" • 🚫 Banned":""}</small></div>
+ <div style="display:flex;flex-direction:column;gap:6px">${adminBanBtn(a.uid)}${adminDeleteBtn(a.uid)}</div></div>`;
+}
+function adminOpenAccounts(tab){
+ if(!isAdmin())return;
+ adminTab=tab==="client"?"client":"editor";
+ const list=adminData.accounts.filter(a=>a.role===adminTab);
+ const tabBtn=(t,label)=>`<button class="btn ${adminTab===t?"":"ghost"}" style="flex:1" onclick="adminOpenAccounts('${t}')">${label}</button>`;
+ openSheet(`${adminHead("All Accounts")}
+ <div style="display:flex;gap:10px;margin:6px 0 16px">${tabBtn("editor","Editors")}${tabBtn("client","Clients")}</div>
+ ${list.length?list.map(adminAccountHTML).join(""):`<p class="sub">No ${adminTab==="editor"?"editors":"clients"} yet.</p>`}`,true);
+}
+function adminOrderStats(uid,role){
+ const mine=adminData.orders.filter(o=>role==="editor"?o.editorId===uid:o.clientId===uid);
+ const st=o=>String(o.status||"pending").toLowerCase();
+ const completed=mine.filter(o=>st(o)==="completed"&&o.paymentConfirmedAt);
+ return{
+  sent:mine.length,
+  accepted:mine.filter(o=>["accepted","in progress","in_progress","delivered","payment_sent"].includes(st(o))).length,
+  rejected:mine.filter(o=>["rejected","declined","cancelled","canceled"].includes(st(o))).length,
+  completed:completed.length,
+  money:completed.reduce((n,o)=>n+(+o.price||0),0)
+ };
+}
+function adminOpenAccount(uid){
+ if(!isAdmin()||!uid)return;
+ const a=adminData.accounts.find(x=>x.uid===uid)||{uid,name:"User",role:"client"};
+ const ed=sharedEditors.find(e=>e.id===uid);
+ const role=ed?"editor":(a.role||"client");
+ const name=(ed&&ed.name)||a.name||"User";
+ const stats=adminOrderStats(uid,role);
+ const myChats=adminData.chats.filter(c=>c.clientId===uid||c.editorId===uid);
+ const stat=(label,n)=>`<div style="flex:1;min-width:0;text-align:center;background:#161616;border:1px solid #262626;border-radius:14px;padding:12px 4px"><div style="font-size:21px;font-weight:800;white-space:nowrap">${n}</div><small style="color:#8a8a8a;font-size:11px">${label}</small></div>`;
+ const chatHTML=myChats.length?myChats.map(c=>{
+  const otherId=c.clientId===uid?c.editorId:c.clientId;
+  const otherName=c.clientId===uid?(c.editorName||"Editor"):(c.clientName||"Client");
+  return`<div class="pay-item"><div class="pay-main" onclick="adminOpenChat('${c.id}')" style="cursor:pointer"><b>${esc(otherName)}</b><small>Tap to see what was talked</small></div></div>`;
+ }).join(""):`<p class="sub">No chats yet.</p>`;
+ openSheet(`${adminHead(name,"adminOpenAccounts('"+role+"')")}
+ <p class="sub">${role==="editor"?"Editor":"Client"}${isAppDeveloper(uid)?" • 👑 Admin":""}${a.username?" • @"+esc(a.username):""}${adminData.bans[uid]&&adminData.bans[uid].banned?" • 🚫 Banned":""}</p>
+ <div style="display:flex;gap:8px;margin:12px 0">${stat(role==="editor"?"Requests received":"Requests sent",stats.sent)}${stat("Accepted",stats.accepted)}${stat("Rejected",stats.rejected)}${stat("Completed",stats.completed)}</div>
+ <div style="display:flex;gap:8px;margin:12px 0">${stat("Videos edited",stats.completed)}${stat(role==="editor"?"Money received":"Money paid","₹"+Number(stats.money).toLocaleString("en-IN"))}${stat("People talked",myChats.length)}</div>
+ ${isAppDeveloper(uid)?"":`<div style="display:flex;gap:10px;margin:14px 0"><button class="btn" style="flex:1" onclick="adminSupportMsgForm('${uid}','${role}')">💬 Message / Warning</button>${adminBanBtn(uid)}${adminDeleteBtn(uid)}</div>`}
+ <h3 style="margin:18px 0 8px">Chats (${myChats.length})</h3>${chatHTML}`,true);
+}
+function adminMsgText(m){
+ if(m.type==="chunk"||m.type==="videoChunk"||m.type==="callSignal")return"";
+ if(m.deleted)return"🚫 Message deleted";
+ if(m.text)return m.text;
+ if(m.type==="voice")return"🎙️ Voice message";
+ if(m.type==="photo"||m.photo)return"🖼️ Photo";
+ if(m.type==="video"||m.video)return"🎬 Video"+(m.paymentReceiver?" (Payment Receiver ₹"+(m.amount||0)+")":"");
+ if(m.type==="file"||m.fileName)return"📄 "+(m.fileName||"File");
+ if(m.type==="callLog")return"📞 "+(m.text||"Call");
+ if(m.type==="msgAction")return"• "+(m.action||"action");
+ return"• Message";
+}
+async function adminOpenChat(chatDocId){
+ if(!isAdmin()||!fbDb)return;
+ const c=adminData.chats.find(x=>x.id===chatDocId)||{};
+ openSheet(`${adminHead((c.clientName||"Client")+" ↔ "+(c.editorName||"Editor"))}<p class="sub">Loading chat...</p>`,true);
+ let msgs=[];
+ try{
+  const sn=await fbDb.collection("chats").doc(chatDocId).collection("messages").orderBy("at").limit(300).get();
+  msgs=sn.docs.map(d=>({id:d.id,...d.data()})).filter(m=>adminMsgText(m));
+ }catch(e){adminData.denied=true}
+ const html=msgs.length?msgs.map(m=>{
+  const who=m.from===c.clientId?(c.clientName||"Client"):m.from===c.editorId?(c.editorName||"Editor"):m.from==="customer-support"?"Customer Support":"User";
+  return`<div class="pay-item"><div class="pay-main"><b>${esc(who)}</b><small>${esc(fmtPayDateTime(m.at))}</small><span>${esc(adminMsgText(m))}</span></div></div>`;
+ }).join(""):`<p class="sub">${adminData.denied?"Chat could not load. Please publish the new Firestore rules first.":"No messages in this chat."}</p>`;
+ openSheet(`${adminHead((c.clientName||"Client")+" ↔ "+(c.editorName||"Editor"))}${html}`,true);
+}
+function adminSupportMsgForm(uid,role){
+ if(!isAdmin())return;
+ openSheet(`${adminHead("Message as Customer Support","adminOpenAccount('"+uid+"')")}
+ <p class="sub">This message will go from the Customer Support account. Your real account will not be shown.</p>
+ <textarea id="adminSupportText" placeholder="Type message or warning..." style="width:100%;min-height:110px;border-radius:14px;padding:12px;background:#161616;color:#fff;border:1px solid #333;font:inherit"></textarea>
+ <button class="btn" style="margin-top:12px" onclick="adminSendSupportMsg('${uid}','${role}')">Send</button>`,true);
+ const t=$("adminSupportText");if(t)t.focus();
+}
+async function adminSendSupportMsg(uid,role){
+ if(!isAdmin()||!fbDb)return;
+ const el=$("adminSupportText");const text=el?el.value.trim():"";
+ if(!text)return toast("Please type the message first.");
+ const a=adminData.accounts.find(x=>x.uid===uid)||{};
+ const tid=role==="editor"?"customer-support__"+uid:uid+"__customer-support";
+ const meta=role==="editor"
+  ?{clientId:"customer-support",clientName:"Customer Support",clientUsername:"",clientPhoto:"",clientBio:"Admin • App Developer",editorId:uid,editorName:a.name||"Editor",editorUsername:a.username||"",editorPhoto:"",initiatedByRole:"client",initiatedByUid:"customer-support",createdAt:Date.now()}
+  :{clientId:uid,clientName:a.name||"Client",clientUsername:a.username||"",clientPhoto:"",clientBio:a.bio||"",editorId:"customer-support",editorName:"Customer Support",editorUsername:"",editorPhoto:"",initiatedByRole:"client",initiatedByUid:uid,createdAt:Date.now()};
+ try{
+  await fbDb.collection("chats").doc(tid).set(meta,{merge:true});
+  await fbDb.collection("chats").doc(tid).collection("messages").add({from:"customer-support",text:text,at:Date.now(),type:"text",support:true});
+  await fbDb.collection("chats").doc(tid).set({lastMsgAt:Date.now()},{merge:true});
+  toast("Message sent as Customer Support");
+  adminOpenAccount(uid);
+ }catch(e){toast("Could not send. Please publish the new Firestore rules first.")}
 }
 function openSheet(html,full,extraCls){stopPortfolioVideos();$("sheetRoot").innerHTML=`<div class="sheet-bg${full?" full":""}${extraCls?" "+extraCls:""}" onclick="if(event.target===this)closeSheet()"><div class="sheet${full?" full":""}">${html}</div></div>`}
 function closeSheet(){stopPortfolioVideos();$("sheetRoot").innerHTML=""}
@@ -6659,7 +6856,7 @@ try{
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="3.9";
+var LATEST_APP_VERSION="4.0";
 var APK_DOWNLOAD_URL="https://drive.usercontent.google.com/download?id=19AKfB6Cl6-kC4SSzUZXGTCkuhDN3ZkQe&export=download&confirm=t";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
