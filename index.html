@@ -590,6 +590,7 @@ button.react-pop-emoji{background:none;border:0;cursor:pointer;padding:4px}
 .dl-circle{position:relative;flex:0 0 auto;width:52px;height:52px;border-radius:50%;border:0;background:rgba(0,0,0,.45);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
 .dl-circle svg{width:25px;height:25px}
 .dl-circle .dl-ring{position:absolute;inset:0;border-radius:50%;border:3px solid rgba(255,255,255,.28);border-top-color:#fff;animation:dlspin .8s linear infinite}
+.dl-circle.paused .dl-ring{animation:none;opacity:.55}
 .dl-circle .dl-pct{font-size:11px;font-weight:800;color:#fff}
 @keyframes dlspin{to{transform:rotate(360deg)}}
 .video-pending{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;min-width:min(260px,68vw);min-height:150px;background:rgba(0,0,0,.38);border-radius:14px;padding:18px 14px;cursor:pointer;color:#fff}
@@ -3287,18 +3288,18 @@ const chatVideoCache={};/* apni bheji video turant dikhane ke liye (cloud par na
 let lastChatMsgAt=0;
 let chatUploadQueue=Promise.resolve();/* multiple bade video ek-ek karke jayenge, saare ek saath nahi */
 const chatUploading={};/* msgId -> {tid,pct,cancelled}: sender ke file card par gol ring + % */
-function cancelChatUpload(msgId){
+/* Gol ring par click = pause, dobara click = resume. File delete
+   ya cancel nahi hogi, message chat mein rahega, aur jab tak
+   100% na ho saamne wale ke paas nahi jayegi. */
+function toggleChatUpload(msgId){
  const st=chatUploading[msgId];if(!st||st.cancelled)return;
- st.cancelled=true;
- if(st.storageTask){try{st.storageTask.cancel()}catch(e){}}
- /* Bheja ja raha message sender ki chat se hata do. Main file
-    100% se pehle cloud par jaati hi nahi, isliye saamne wale ke
-    paas kuch nahi pahunchega. */
- if(chats[st.tid])chats[st.tid]=chats[st.tid].filter(m=>!(m&&m.id===msgId));
- delete chatUploading[msgId];
- safePersistChats();
+ st.paused=!st.paused;
+ if(st.storageTask){try{st.paused?st.storageTask.pause():st.storageTask.resume()}catch(e){}}
  if(chatId===st.tid&&$("chatBody"))paintChat();
- toast("Sending cancelled");
+ toast(st.paused?"Sending paused. Tap again to resume.":"Sending resumed");
+}
+async function waitUploadResume(st){
+ while(st&&st.paused&&!st.cancelled)await new Promise(r=>setTimeout(r,300));
 }
 function setUploadPct(tid,msg,pct){
  if(!msg||!msg.id)return;
@@ -3330,17 +3331,20 @@ function uploadToFirebaseStorage(tid,msg,file,label){
    customMetadata:{chatId:tid,from:user.uid,msgId:msg.id}});
   let lastPct=-1,settled=false;
   setUploadPct(tid,msg,0);
-  if(chatUploading[msg.id])chatUploading[msg.id].storageTask=task;
+  if(chatUploading[msg.id]){chatUploading[msg.id].storageTask=task;
+   if(chatUploading[msg.id].paused){try{task.pause()}catch(e){}}}
   /* Storage chalu na ho to SDK der tak retry karta rehta tha aur
      video atki lagti thi. 8 second mein koi progress na aaye to
      chunk wale raste par turant gir jao, aur is session mein
      dobara Storage try mat karo. */
-  const stallTimer=setTimeout(()=>{
+  let stallTimer;
+  const armStall=()=>{stallTimer=setTimeout(()=>{
    if(settled||lastPct>=0)return;
+   if(chatUploading[msg.id]&&chatUploading[msg.id].paused){armStall();return}
    settled=true;chatStorageUnavailable=true;
    try{task.cancel()}catch(e){}
    reject(new Error("storage-stalled"));
-  },8000);
+  },8000)};armStall();
   task.on("state_changed",snap=>{
    const pct=snap.totalBytes?Math.floor(snap.bytesTransferred/snap.totalBytes*100):0;
    if(pct!==lastPct){lastPct=pct;setUploadPct(tid,msg,Math.min(99,pct))}
@@ -3423,6 +3427,7 @@ function pushMsg(tid,text,media,opts){
  const cancelled=()=>!!(upState&&upState.cancelled);
  const uploadJob=async()=>{
   if(thumbJob)await thumbJob;/* thumb message ke saath hi cloud jaye */
+  await waitUploadResume(upState);
   if(cancelled())return;
   if(uploadFile){
    const label=media.kind==="video"?"video":"file";
@@ -3446,13 +3451,14 @@ function pushMsg(tid,text,media,opts){
       dikhegi hi nahi. */
    const total=msg.chunks;let done=0,next=0,lastPct=-1;
    setUploadPct(tid,msg,1);
-   const worker=async()=>{while(next<total&&!cancelled()){const i=next++;
+   const worker=async()=>{while(next<total&&!cancelled()){await waitUploadResume(upState);if(cancelled()||next>=total)break;const i=next++;
      const buf=await uploadFile.slice(i*CHAT_CHUNK_RAW,(i+1)*CHAT_CHUNK_RAW).arrayBuffer();
      /* Ek hissa network par fail ho jaye to poori video fail nahi
         hogi: wahi hissa 3 baar phir try hoga. Asal file ke hisse
         ja rahe hain, quality bilkul nahi phategi. */
      let sent=false,lastErr=null;
      for(let attempt=0;attempt<3&&!sent&&!cancelled();attempt++){
+      await waitUploadResume(upState);if(cancelled())return;
       try{await cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:msg.at,type:"chunk",chunkOf:msg.id,index:i,data:bytesToB64(new Uint8Array(buf))},true);sent=true}
       catch(e){lastErr=e;await new Promise(r=>setTimeout(r,1200*(attempt+1)))}
      }
@@ -3461,6 +3467,7 @@ function pushMsg(tid,text,media,opts){
      done++;const pct=Math.floor(done/total*100);
      if(pct!==lastPct){lastPct=pct;setUploadPct(tid,msg,Math.min(99,pct))}}};
    await Promise.all([worker(),worker(),worker(),worker()]);
+   await waitUploadResume(upState);
    if(cancelled())return;
    setUploadPct(tid,msg,100);
    await cloudPushMsg(tid,msg);/* 100% par hi file saamne wale ke paas */
@@ -3469,9 +3476,11 @@ function pushMsg(tid,text,media,opts){
    return;
   }
   if(chunks){for(let i=0;i<chunks.length;i++){
+   await waitUploadResume(upState);
    if(cancelled())return;
    await cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:msg.at,type:"chunk",chunkOf:msg.id,index:i,data:chunks[i]},true);
    if(media.kind!=="voice")setUploadPct(tid,msg,Math.min(99,Math.floor((i+1)/chunks.length*100)))}
+   await waitUploadResume(upState);
    if(cancelled())return;
    if(media.kind!=="voice")setUploadPct(tid,msg,100);
    await cloudPushMsg(tid,msg);/* 100% par hi file saamne wale ke paas */
@@ -3558,8 +3567,12 @@ async function openReadyMedia(key){
   return openChatMedia(key)}
  startInAppDownload(key);
 }
-function dlCircleHTML(downloading,prog,cancelId){
- if(downloading)return`<span class="dl-circle" aria-label="Sending" ${cancelId?`title="Tap to cancel sending" onclick="event.stopPropagation();cancelChatUpload('${esc(cancelId)}')" style="cursor:pointer"`:""}><span class="dl-ring"></span><span class="dl-mid"><svg class="dl-arrow" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m6 10 6 6 6-6"/><path d="M5 21h14"/></svg><span class="dl-pct">${prog!==null&&prog!==undefined?prog+"%":""}</span></span></span>`;
+function dlCircleHTML(downloading,prog,cancelId,paused){
+ if(downloading){
+  const tap=cancelId?`title="${paused?"Tap to resume sending":"Tap to pause sending"}" onclick="event.stopPropagation();toggleChatUpload('${esc(cancelId)}')" style="cursor:pointer"`:"";
+  const icon=cancelId?(paused?'<span style="font-size:16px;line-height:1">▶</span>':'<span style="font-size:14px;line-height:1">❚❚</span>')
+   :'<svg class="dl-arrow" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m6 10 6 6 6-6"/><path d="M5 21h14"/></svg>';
+  return`<span class="dl-circle${paused?" paused":""}" aria-label="${paused?"Paused":"Sending"}" ${tap}><span class="dl-ring"></span><span class="dl-mid">${icon}<span class="dl-pct">${prog!==null&&prog!==undefined?prog+"%":""}</span></span></span>`}
  return`<span class="dl-circle" aria-label="Download in app">${DL_ARROW_SVG}</span>`;
 }
 function startInAppDownload(key){
@@ -4259,8 +4272,8 @@ function paintChat(){
       karke poster bana legi. */
    const thumb=validThumb(m.thumb)?m.thumb:(videoPosterCache[m.id]||"");
    const clickFn=src?`openChatMedia('${key}')`:ready?`openReadyMedia('${key}')`:`startInAppDownload('${key}')`;
-   const upOverlay=uploading?`<span class="upload-overlay">${dlCircleHTML(true,uploading.pct,m.id)}</span>`:"";
-   const body=thumb?`<div class="media-wrap" onclick="${clickFn}"><img class="msg-video" src="${thumb}" alt="Video"><span class="play-ic">▶</span>${sizeTxt?`<span class="vid-size-badge">${esc(sizeTxt)}${uploading?" • Sending "+uploading.pct+"%":downloading?" • "+(prog||0)+"%":""}</span>`:""}${upOverlay}</div>`
+   const upOverlay=uploading?`<span class="upload-overlay">${dlCircleHTML(true,uploading.pct,m.id,uploading.paused)}</span>`:"";
+   const body=thumb?`<div class="media-wrap" onclick="${clickFn}"><img class="msg-video" src="${thumb}" alt="Video"><span class="play-ic">▶</span>${sizeTxt?`<span class="vid-size-badge">${esc(sizeTxt)}${uploading?(uploading.paused?" • Paused ":" • Sending ")+uploading.pct+"%":downloading?" • "+(prog||0)+"%":""}</span>`:""}${upOverlay}</div>`
     :src?`<div class="media-wrap" onclick="openChatMedia('${key}')"><video class="msg-video" src="${src}" playsinline preload="metadata" muted onloadedmetadata="ensureVideoPoster(this,'${esc(m.id||"")}')"></video><span class="play-ic">▶</span>${upOverlay}</div>`
     :ready?`<div class="video-pending" onclick="openReadyMedia('${key}')"><span class="dl-circle" aria-label="Play video">▶</span><span class="vp-size">${esc(sizeTxt)}</span></div>`
     :`<div class="video-pending" onclick="startInAppDownload('${key}')">${dlCircleHTML(downloading,downloading?prog:null)}<span class="vp-size">${esc(sizeTxt)}${downloading?" • "+(prog||0)+"%":""}</span></div>`;
@@ -4285,9 +4298,9 @@ function paintChat(){
    const prog=src?null:chatMediaProgress(chatId,m);
    const downloading=!!inAppDownloading[m.id];
    const uploading=chatUploading[m.id];
-   const status=uploading?("Sending • "+uploading.pct+"%"):(src||ready)?"Tap to open":downloading?((prog||0)+"%"):"";
+   const status=uploading?((uploading.paused?"Paused":"Sending")+" • "+uploading.pct+"%"):(src||ready)?"Tap to open":downloading?((prog||0)+"%"):"";
    const prLine=m.paymentReceiver?`<span class="pr-badge">${prUnlocked(chatId,m,mk)?"🔓 Unlocked":"🔒 Locked"} • Payment Receiver • ₹${esc(m.prAmount||0)}</span>`:"";
-   const inner=`<span class="fic">${m.paymentReceiver?(prUnlocked(chatId,m,mk)?"🔓":"🔒"):"📄"}</span><span class="fmain"><span class="fname">${esc(m.name||"File")}</span><small>${esc(meta)}${meta&&status?" • ":""}${esc(status)}</small>${prLine}</span>${uploading?dlCircleHTML(true,uploading.pct,m.id):(src||ready)?"":dlCircleHTML(downloading,downloading?prog:null)}`;
+   const inner=`<span class="fic">${m.paymentReceiver?(prUnlocked(chatId,m,mk)?"🔓":"🔒"):"📄"}</span><span class="fmain"><span class="fname">${esc(m.name||"File")}</span><small>${esc(meta)}${meta&&status?" • ":""}${esc(status)}</small>${prLine}</span>${uploading?dlCircleHTML(true,uploading.pct,m.id,uploading.paused):(src||ready)?"":dlCircleHTML(downloading,downloading?prog:null)}`;
    const body=src?`<div class="msg-file" onclick="openChatMedia('${key}')">${inner}</div>`
     :ready?`<div class="msg-file" onclick="openReadyMedia('${key}')">${inner}</div>`
     :`<div class="msg-file" onclick="startInAppDownload('${key}')">${inner}</div>`;
@@ -6516,7 +6529,7 @@ try{
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="3.6";
+var LATEST_APP_VERSION="3.7";
 var APK_DOWNLOAD_URL="https://drive.usercontent.google.com/download?id=19AKfB6Cl6-kC4SSzUZXGTCkuhDN3ZkQe&export=download&confirm=t";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
