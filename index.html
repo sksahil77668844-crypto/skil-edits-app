@@ -521,6 +521,19 @@ img.msg-video{object-fit:cover}
 .attach-menu{position:absolute;left:14px;bottom:calc(100% + 10px);background:#fff;color:#111;border-radius:24px;padding:14px 22px 14px 18px;box-shadow:0 12px 40px rgba(0,0,0,.55);z-index:95;min-width:210px}
 .attach-menu button{display:flex;align-items:center;gap:20px;width:100%;background:none;border:0;color:#111;font-size:19px;font-weight:500;padding:13px 4px;cursor:pointer;text-align:left}
 .attach-menu button svg{width:27px;height:27px;flex:0 0 27px}
+.pr-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.pr-head h2{margin:0}
+.pr-lock{width:48px;height:48px;border-radius:50%;border:1px solid #3a3a3a;background:#1f1f1f;color:#fff;font-size:22px;cursor:pointer;flex:0 0 48px}
+.pr-lock.on{background:#f43f4e;border-color:#f43f4e;box-shadow:0 8px 24px rgba(244,63,78,.4)}
+.pr-label{display:block;font-weight:800;margin:18px 0 8px;color:#fff}
+.pr-choose{display:flex;align-items:center;gap:12px;width:100%;background:#1c1c1c;border:1px dashed #444;border-radius:14px;color:#fff;padding:15px;font-size:15px;font-weight:700;cursor:pointer;text-align:left}
+.pr-choose small{display:block;color:#a3a3a3;font-weight:500;margin-top:3px;word-break:break-all}
+.pr-amount{width:100%;box-sizing:border-box;background:#1c1c1c;border:1px solid #333;border-radius:14px;color:#fff;padding:15px;font-size:17px;font-weight:800}
+.pr-scanner-img{width:180px;max-width:70vw;border-radius:14px;background:#fff;display:block;margin-top:10px}
+.pr-actions{display:flex;justify-content:space-between;gap:14px;margin-top:24px}
+.pr-actions .btn{width:auto;min-width:128px;margin-top:0}
+.pr-actions .btn.ghost{background:#262626;box-shadow:none;border:1px solid #3a3a3a}
+.pr-badge{display:inline-block;margin-top:6px;background:rgba(0,0,0,.32);border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:3px 9px;font-size:12px;font-weight:800}
 .chat-rec{max-width:560px;width:100%;margin:0 auto;display:flex;align-items:center;gap:11px;padding:11px 14px;border-top:1px solid #222;background:#160d0f;font-size:15px;font-weight:600}
 .chat-rec .dot{width:12px;height:12px;border-radius:50%;background:#f43f4e;animation:recblink 1s infinite}
 @keyframes recblink{50%{opacity:.25}}
@@ -2049,7 +2062,7 @@ function startCloud(){
       .forEach(m=>handleCallSignal(d.id,m));
      if(meaningful){
       checkNewMsgNotifications(d.id,fresh);
-      syncDeliveredVideoFromChat(d.id);scanPaymentScreenshots(d.id);
+      syncDeliveredVideoFromChat(d.id);scanPaymentScreenshots(d.id);syncPaymentReceiverUnlocks(d.id);
       schedulePersistChats();
       if(chatId===d.id&&$("chatBody"))schedulePaintChat();
       scheduleRenderMessages();
@@ -2474,7 +2487,7 @@ function paymentEditorAnswer(r){
  if(r.paymentStatus==="not_received")return"no";
  return"";
 }
-function hasPaymentProof(r){return !!r&&(!!r.paymentProofAt||r.paymentCompletionBasis==="screenshot")}
+function hasPaymentProof(r){return !!r&&(!!r.paymentProofAt||r.paymentCompletionBasis==="screenshot"||r.paymentCompletionBasis==="paymentReceiver")}
 function isPaymentCompleted(r){
  if(!r)return false;
  if(hasPaymentProof(r))return true;
@@ -2516,6 +2529,7 @@ function applyDeliveredVideo(r,msg){
   (!(+r.paymentClientAnswerAt>=at)||!(+r.paymentEditorAnswerAt>=at));
  const patch={status:"delivered",deliveredAt:at,deliveredVideoAt:at,
   deliveredVideoMsgId:key,paymentStatus:"pending",paymentScreenshotRequestedAt:0};
+ if(msg.paymentReceiver){patch.paymentReceiverFlow=true;patch.paymentReceiverAmount=+msg.prAmount||0;patch.paymentReceiverMsgId=key}
  if(staleAnswers)Object.assign(patch,{paymentClientAnswer:"",paymentEditorAnswer:"",
   paymentClientAnswerAt:0,paymentEditorAnswerAt:0});
  updateOrderRecord(r,patch);
@@ -2526,9 +2540,9 @@ function markOrderDeliveredByVideo(tid,msg){
  if(!user||user.role!=="editor")return null;
  const order=ordersForThread(tid).find(r=>!isPaidCompleted(r)&&isEditorVideoMsg(r,msg));
  if(!order||!applyDeliveredVideo(order,msg))return null;
- scanPaymentScreenshots(tid);
+ if(!msg.paymentReceiver)scanPaymentScreenshots(tid);
  refreshPaymentUI();
- toast("Edited video sent ✅ Payment confirmation will appear in this chat after 1 minute if no payment screenshot is sent.");
+ toast(msg.paymentReceiver?"Payment Receiver sent 🔒 The client can watch the video. Unlock it after payment.":"Edited video sent ✅ Payment confirmation will appear in this chat after 1 minute if no payment screenshot is sent.");
  return order;
 }
 function syncDeliveredVideoFromChat(tid){
@@ -2555,7 +2569,7 @@ function paymentPopupDueAt(r){
  return at?at+PAYMENT_POPUP_DELAY_MS:0;
 }
 function paymentPopupReady(r,now){
- if(!r||isPaidCompleted(r)||bothYesAwaitingScreenshot(r))return false;
+ if(!r||r.paymentReceiverFlow||isPaidCompleted(r)||bothYesAwaitingScreenshot(r))return false;
  if(!deliveredVideoAt(r))return false;/* editor ne edited video bheja hi nahi */
  if(!["delivered","payment_sent","completed"].includes(orderStatusKey(r)))return false;
  return (now||Date.now())>=paymentPopupDueAt(r);
@@ -2572,7 +2586,7 @@ function refreshPaymentUI(){
  if(chatId)refreshChatRequestUI();
 }
 function schedulePaymentPopup(r){
- if(!r||isPaidCompleted(r)||!deliveredVideoAt(r))return;
+ if(!r||r.paymentReceiverFlow||isPaidCompleted(r)||!deliveredVideoAt(r))return;
  if(!["delivered","payment_sent","completed"].includes(orderStatusKey(r)))return;
  const due=paymentPopupDueAt(r),remain=due-Date.now();
  if(remain<=0)return;
@@ -2713,13 +2727,18 @@ function updateOrderRecord(req,patch){
  saveMyRequests();
  cloudUpdateOrder(req,req.status,patch);
 }
-function completePaymentOrder(r,basis,proofMsg){
+function completePaymentOrder(r,basis,proofMsg,extra){
  if(!r||isPaidCompleted(r))return false;
  const now=Date.now();
  const proofAt=proofMsg&&proofMsg.at?proofMsg.at:now;
  const patch={status:"completed",paymentStatus:"completed",
   paymentCompletionBasis:basis,paymentConfirmedAt:basis==="screenshot"?proofAt:now,
-  completedAt:now};
+  completedAt:now,...(extra||{})};
+ if(basis==="paymentReceiver"){
+  patch.paymentProofAt=now;
+  patch.paymentClientAnswer="yes";patch.paymentClientAnswerAt=now;
+  patch.paymentEditorAnswer="yes";patch.paymentEditorAnswerAt=now;
+ }
  if(basis==="screenshot"){
   patch.paymentProofAt=proofAt;
   patch.paymentScreenshotMsgId=proofMsg?(proofMsg.cid||proofMsg.id||proofMsg._id||""):"";
@@ -2755,7 +2774,7 @@ function scanPaymentScreenshots(tid){
  let changed=false;
  const usedProof=new Set(myOrders().map(r=>r&&r.paymentScreenshotMsgId).filter(Boolean));
  myOrders().filter(r=>r.clientId===pair.clientId&&r.editorId===pair.editorId&&
-  deliveredVideoAt(r)>0&&
+  !r.paymentReceiverFlow&&deliveredVideoAt(r)>0&&
   ["delivered","payment_sent","completed"].includes(orderStatusKey(r))&&!isPaidCompleted(r))
  .forEach(r=>{
   const proof=(chats[tid]||[]).find(m=>isPaymentScreenshotMsg(r,m)&&!acts.deletedAll[msgKey(m)]&&!usedProof.has(msgKey(m)));
@@ -2876,7 +2895,7 @@ function orderAction(i,action){
 /* Ye buttons SIRF chat message box mein dikhenge. Home/Orders par
    payment ke Yes/No ya screenshot button kabhi nahi aayenge. */
 function orderActionButtons(r,i){
- const st=orderStatusKey(r);if(!user||isPaidCompleted(r))return"";
+ const st=orderStatusKey(r);if(!user||r.paymentReceiverFlow||isPaidCompleted(r))return"";
  if(user.role==="editor"){
   if(st==="accepted")return`<button class="btn single" onclick="orderAction(${i},'start')">Start work</button>`;
   if(["delivered","payment_sent","completed"].includes(st)){
@@ -3293,6 +3312,7 @@ function pushMsg(tid,text,media,opts){
  let chunks=null,uploadFile=null;
  if(media&&media.kind==="image"){msg.type="image";msg.image=media.data;msg.name=media.name||"photo";msg.size=media.size||0}
  if(media&&media.paymentScreenshot){msg.paymentScreenshot=true;msg.paymentOrderKey=media.paymentOrderKey||""}
+ if(media&&media.paymentReceiver){msg.paymentReceiver=true;msg.prAmount=+media.prAmount||0;msg.prScanner=media.prScanner||"";msg.prLocked=true}
  if(media&&media.kind!=="image"){
   msg.type=media.kind;msg.id="m"+Date.now()+Math.random().toString(36).slice(2,9);
   if(media.asDocument||media.kind==="file")msg.asDocument=true;
@@ -3325,7 +3345,7 @@ function pushMsg(tid,text,media,opts){
     frame dikhe. Upload iska wait karega (zyada se zyada kuch
     second), frame na mile to video bina thumb ke bhi jayegi. */
  let thumbJob=null;
- if(media&&media.kind==="video"){
+ if(media&&(media.kind==="video"||media.paymentReceiver)){
   thumbJob=captureVideoThumb(media.data||chatVideoCache[msg.id]||"").then(th=>{
    if(th){msg.thumb=th;videoPosterCache[msg.id]=th;safePersistChats();if(chatId===tid&&$("chatBody"))paintChat()}
   }).catch(()=>{});
@@ -3575,12 +3595,13 @@ function msgPreview(m,acts,mk){
  if(m.type==="callLog")return callLogText(m);
  if(m.type==="voice")return"🎙️ Voice message";
  if(m.type==="video")return"🎥 Video";
+ if(m.paymentReceiver)return"🔒 Payment Receiver • ₹"+(m.prAmount||0);
  if(m.type==="file")return"📄 "+(m.name||"File");
  if(isChatImage(m.image))return"📷 Photo";
  return editedText(acts,m,mk);
 }
 function chatActions(tid){
- const acts={reactions:{},pinned:{},deletedAll:{},deletedForMe:{},edited:{}};
+ const acts={reactions:{},pinned:{},deletedAll:{},deletedForMe:{},edited:{},prUnlocked:{}};
  const originals={};
  const ikeys=msgInstanceKeys(tid);
  (chats[tid]||[]).forEach(m=>{if(!isHiddenMsg(m))originals[msgInstKey(tid,m,ikeys)]=m});
@@ -3588,6 +3609,11 @@ function chatActions(tid){
   if(a.action==="reaction"){if(!acts.reactions[a.target])acts.reactions[a.target]={};acts.reactions[a.target][a.from]=a.emoji||""}
   else if(a.action==="pin")acts.pinned[a.target]=!!a.pinned;
   else if(a.action==="deleteAll")acts.deletedAll[a.target]=true;
+  else if(a.action==="prUnlock"){
+   const orig=originals[a.target];
+   /* Unlock sirf wahi editor kar sakta hai jisne Payment Receiver bheja. */
+   if(orig&&orig.paymentReceiver&&a.from===orig.from)acts.prUnlocked[a.target]=a.at||true;
+  }
   else if(a.action==="deleteForYou"&&user&&a.from===user.uid)acts.deletedForMe[a.target]=true;
   else if(a.action==="edit"){
    /* Sirf message bhejne wala hi edit kar sakta hai, aur sirf text message.
@@ -3788,13 +3814,12 @@ function openChatUI(title,subtitle,avatar){
  <div id="chatRec"></div>
  <div class="chat-input">
  <div class="attach-menu hidden" id="attachMenu">
-  <button onclick="pickAttach('camera')">${SVG_CAM}Camera</button>
   <button onclick="pickAttach('photos')">${SVG_IMG}Photos</button>
   <button onclick="pickAttach('videos')">${SVG_PLAY}Videos</button>
   <button onclick="pickAttach('files')">${SVG_CLIP}Files</button>
+  ${user&&user.role==="editor"?`<button onclick="pickAttach('payment')"><span style="font-size:27px;width:27px;text-align:center;flex:0 0 27px">🔒</span>Payment Receiver</button>`:""}
  </div>
  <button class="attach" id="chatAttach" title="Attach" aria-label="Attach" onclick="event.stopPropagation();toggleAttachMenu()">+</button>
- <input type="file" id="chatCamera" accept="image/*" capture="environment" style="display:none" onchange="pickChatFile(this)">
  <input type="file" id="chatPhotos" accept="image/*" multiple style="display:none" onchange="pickChatFile(this)">
  <input type="file" id="chatVideos" accept="video/*,.mkv,.avi,.mov,.m4v,.3gp,.wmv,.flv,.webm,.mpeg,.mpg" multiple style="display:none" onchange="pickChatFile(this)">
  <!-- Files: accept bilkul nahi diya. accept mein image/video type ya
@@ -3832,7 +3857,12 @@ function refreshChatRequestUI(){
     ?(!deliveredVideoAt(order)?"The editor has not sent the edited video yet. Payment confirmation will appear in this chat after the edited video."
      :"Pay the editor and send the payment screenshot in this chat. If no screenshot is sent, payment confirmation will appear here 1 minute after the edited video.")
     :"Order is in progress. The editor will send the edited video in this chat; payment confirmation will appear here after that.");
-  if(["delivered","payment_sent"].includes(st)||(st==="completed"&&!isPaymentCompleted(order))){
+  if(order.paymentReceiverFlow&&["delivered","payment_sent"].includes(st)){
+   const amt="₹"+esc(order.paymentReceiverAmount||order.price||0);
+   html=user.role==="editor"
+    ?`<div class="order-banner payment-confirm"><b>🔒 Payment Receiver • ${amt}</b><p>The client can watch the video. After payment, long-press the Payment Receiver file and tap Unlock. Payment History will update after unlock.</p></div>`
+    :`<div class="order-banner payment-confirm"><b>🔒 Payment Receiver • ${amt}</b><p>Watch the video in chat. Tap download on the video to open the payment scanner. After payment, message the editor — the editor will unlock the download.</p></div>`;
+  }else if(["delivered","payment_sent"].includes(st)||(st==="completed"&&!isPaymentCompleted(order))){
    const amt="₹"+esc(order.price||0),pkg=esc(order.pkg||"Order");
    schedulePaymentPopup(order);
    if(bothYesAwaitingScreenshot(order)){
@@ -3919,8 +3949,149 @@ function toggleAttachMenu(){const m=$("attachMenu");if(m)m.classList.toggle("hid
 function closeAttachMenu(){const m=$("attachMenu");if(m)m.classList.add("hidden")}
 function pickAttach(kind){
  closeAttachMenu();
- const id={camera:"chatCamera",photos:"chatPhotos",videos:"chatVideos",files:"chatFiles"}[kind];
+ if(kind==="payment")return openPaymentReceiver();
+ const id={photos:"chatPhotos",videos:"chatVideos",files:"chatFiles"}[kind];
  const el=$(id);if(el)el.click();
+}
+
+/* ===== Payment Receiver =====
+   Editor edited video + amount + apna scanner bhejta hai. Client
+   video dekh sakta hai, lekin download dabate hi scanner khulta
+   hai. Payment ke baad editor long-press se Unlock karta hai,
+   tabhi client gallery mein save kar sakta hai. Unlock par order
+   Completed aur Payment History dono taraf jud jati hai; purana
+   payment-confirmation popup is flow mein kabhi nahi aata. */
+let prDraft=null;
+function openPaymentReceiver(){
+ if(!user||user.role!=="editor")return toast("Only editors can use Payment Receiver.");
+ if(!chatId)return;
+ prDraft={tid:chatId,file:null,scanner:"",locked:true};
+ openSheet(`<div class="pr-head"><h2>Payment Receiver</h2><button class="pr-lock on" id="prLockBtn" aria-label="Lock download" title="Lock download" onclick="prToggleLock()">🔒</button></div>
+ <p class="sub">Send the edited video with your payment scanner. The client can watch the video, but download will open your scanner. Unlock the file after payment.</p>
+ <label class="pr-label">Edited video</label>
+ <button class="pr-choose" onclick="document.getElementById('prVideo').click()"><span style="font-size:26px">🎬</span><span>Choose file<small id="prVideoName">No file chosen</small></span></button>
+ <input type="file" id="prVideo" accept="video/*,.mkv,.avi,.mov,.m4v,.3gp,.wmv,.flv,.webm,.mpeg,.mpg" style="display:none" onchange="prPickVideo(this)">
+ <label class="pr-label">Amount (₹)</label>
+ <input class="pr-amount" id="prAmount" type="number" min="1" inputmode="numeric" placeholder="Enter amount">
+ <label class="pr-label">Your payment scanner</label>
+ <button class="pr-choose" onclick="document.getElementById('prScanner').click()"><span style="font-size:26px">▦</span><span>Choose scanner<small id="prScannerName">No scanner chosen</small></span></button>
+ <input type="file" id="prScanner" accept="image/*" style="display:none" onchange="prPickScanner(this)">
+ <div id="prScannerPreview"></div>
+ <div class="pr-actions"><button class="btn ghost" onclick="closeSheet()">Cancel</button><button class="btn" onclick="sendPaymentReceiver()">Send</button></div>`,true);
+}
+function prToggleLock(){
+ if(!prDraft)return;
+ prDraft.locked=!prDraft.locked;
+ const b=$("prLockBtn");
+ if(b){b.classList.toggle("on",prDraft.locked);b.textContent=prDraft.locked?"🔒":"🔓"}
+ toast(prDraft.locked?"Download locked 🔒":"Download unlocked 🔓");
+}
+function prPickVideo(inp){
+ const f=(inp.files||[])[0];inp.value="";
+ if(!f||!prDraft)return;
+ prDraft.file=f;
+ const n=$("prVideoName");if(n)n.textContent=f.name+" • "+fmtFileSize(f.size);
+}
+async function prPickScanner(inp){
+ const f=(inp.files||[])[0];inp.value="";
+ if(!f||!prDraft)return;
+ toast("Please wait, preparing scanner...");
+ const data=await compressChatImage(f).catch(()=>null);
+ if(!data)return toast("Scanner could not be read. Please choose another photo.");
+ prDraft.scanner=data;
+ const n=$("prScannerName");if(n)n.textContent=f.name;
+ const pv=$("prScannerPreview");if(pv)pv.innerHTML=`<img class="pr-scanner-img" src="${data}" alt="Payment scanner">`;
+}
+function sendPaymentReceiver(){
+ if(!prDraft||!chatId||prDraft.tid!==chatId)return closeSheet();
+ const amount=Math.round(+($("prAmount")?$("prAmount").value:0)||0);
+ if(!prDraft.file)return toast("Please choose the edited video first.");
+ if(!amount||amount<1)return toast("Please enter the payment amount.");
+ if(!prDraft.scanner)return toast("Please choose your payment scanner.");
+ if(!prDraft.locked)return toast("Please turn the lock on before sending.");
+ const f=prDraft.file,scanner=prDraft.scanner,tid=chatId;
+ const isVid=/^video\//.test(f.type||"")||/\.(mp4|mov|mkv|webm|avi|m4v|3gp|wmv|flv|mpeg|mpg)$/i.test(f.name||"");
+ closeSheet();prDraft=null;
+ const ok=pushMsg(tid,"",{kind:"file",asDocument:true,file:f,data:URL.createObjectURL(f),
+  mime:f.type||(isVid?"video/mp4":"application/octet-stream"),name:f.name,size:f.size,
+  paymentReceiver:true,prAmount:amount,prScanner:scanner});
+ if(!ok)return toast("This could not be sent. Please try again.");
+ paintChat();
+ toast("Payment Receiver sent 🔒 Please keep the app open while the video uploads.");
+}
+function prUnlocked(tid,m,mk){
+ if(!m||!m.paymentReceiver)return true;
+ return !!chatActions(tid).prUnlocked[mk||msgKey(m)];
+}
+function prLockedForMe(tid,m,mk){
+ if(!m||!m.paymentReceiver)return false;
+ if(user&&(m.from===user.uid||m.from==="me"))return false;/* editor apni file hamesha save kar sakta hai */
+ return !prUnlocked(tid,m,mk);
+}
+function openPrScanner(amount,scanner){
+ openSheet(`<div class="sheet-head"><h2>Payment Receiver</h2><button class="sheet-x" aria-label="Close" onclick="closeSheet()">✕</button></div>
+ <p class="sub">This video is locked. Pay <b>₹${esc(amount||0)}</b> by scanning the editor's scanner, then message the editor. After payment, the editor will unlock the download for you.</p>
+ ${scanner?`<img class="pr-scanner-img" style="width:min(320px,86vw);margin:16px auto" src="${scanner}" alt="Payment scanner">`:`<p class="sub">Scanner is not available. Please ask the editor to send the scanner in chat.</p>`}
+ <div class="pay-total"><small>AMOUNT TO PAY</small><b>₹${esc(amount||0)}</b></div>
+ <button class="btn" onclick="closeSheet()">Done</button>`,true);
+}
+function prDownloadClick(key){
+ const item=chatMediaRegistry[key];if(!item)return;
+ if(item.prLocked)return openPrScanner(item.prAmount,item.prScanner);
+ downloadItem(item);
+}
+function completePaymentReceiverOrder(tid,m,mk){
+ if(!user||!m||!m.paymentReceiver)return false;
+ const pair=threadPair(tid),amount=+m.prAmount||0;
+ const existing=myOrders().find(r=>r.paymentReceiverMsgId===mk&&isPaidCompleted(r));
+ if(existing)return false;
+ const order=ordersForThread(tid).find(r=>!isPaidCompleted(r)&&
+  ["accepted","active","delivered","payment_sent","completed"].includes(orderStatusKey(r)));
+ if(order){
+  return completePaymentOrder(order,"paymentReceiver",m,
+   {price:amount||order.price,paymentReceiverFlow:true,paymentReceiverAmount:amount,paymentReceiverMsgId:mk});
+ }
+ /* Bina hire order wali chat: Payment History ke liye record banao.
+    Client side se cloud record ban sakta hai (rules: client pending
+    banata hai, phir update). Editor side record local rahega aur
+    client ka cloud record sync hokar dono taraf aa jayega. */
+ const meta=chatMeta[tid]||{};
+ const req={from:meta.clientName||"Client",clientId:pair.clientId,to:meta.editorName||"Video Editor",
+  editorId:pair.editorId,pkg:"Payment Receiver",price:amount,status:"pending",
+  paymentStatus:"pending",paymentReceiverFlow:true,paymentReceiverAmount:amount,
+  paymentReceiverMsgId:mk,at:m.at||Date.now()};
+ requests.unshift(req);saveMyRequests();
+ if(user.role==="client"){
+  cloudCreateOrder(req).then(id=>{
+   if(id){req.id=id;saveMyRequests()}
+   completePaymentOrder(req,"paymentReceiver",m,{price:amount});
+   refreshPaymentUI();
+  });
+  return true;
+ }
+ return completePaymentOrder(req,"paymentReceiver",m,{price:amount});
+}
+function syncPaymentReceiverUnlocks(tid){
+ if(!tid||!user)return false;
+ const acts=chatActions(tid),ikeys=msgInstanceKeys(tid);
+ let changed=false;
+ (chats[tid]||[]).forEach(m=>{
+  if(!m||!m.paymentReceiver||isHiddenMsg(m))return;
+  const mk=msgInstKey(tid,m,ikeys);
+  if(acts.prUnlocked[mk]&&completePaymentReceiverOrder(tid,m,mk))changed=true;
+ });
+ if(changed)refreshPaymentUI();
+ return changed;
+}
+function unlockPaymentReceiver(){
+ const mk=menuMsgKey;if(!mk||!chatId)return;
+ const m=chatMsgRegistry[mk];
+ if(!m||!m.paymentReceiver||!(m.from===user.uid||m.from==="me")||user.role!=="editor")return closeMsgMenu();
+ closeMsgMenu();
+ sendMsgAction("prUnlock",mk,{prAmount:+m.prAmount||0});
+ completePaymentReceiverOrder(chatId,m,mk);
+ refreshPaymentUI();
+ toast("Unlocked 🔓 The client can download the video now. Payment History is updated.");
 }
 function openChat(id){
  if(chatMeta[id]){
@@ -4010,7 +4181,9 @@ function paintChat(){
    const ready=mediaInAppReady(chatId,m);
    if(ready&&!chatVideoCache[m.id])hydrateInAppMedia(chatId,m);
    const src=ready?(chatVideoCache[m.id]||chatVideoSrc(chatId,m)):"";
-   chatMediaRegistry[key]={kind:"file",src:src,name:m.name||"file",mime:m.mime||"application/octet-stream",size:m.size||0,msgId:m.id,tid:chatId};
+   const prLocked=prLockedForMe(chatId,m,mk);
+   chatMediaRegistry[key]={kind:"file",src:src,name:m.name||"file",mime:m.mime||"application/octet-stream",size:m.size||0,msgId:m.id,tid:chatId,
+    paymentReceiver:!!m.paymentReceiver,prLocked:prLocked,prAmount:+m.prAmount||0,prScanner:m.prScanner||""};
    /* Files se bheja video/photo document bankar dikhega. Pehle gol circle
       dabane par woh sirf app ke andar download hoga (ghumta ring + %),
       gallery mein nahi. Complete hone par click karne se app ke andar
@@ -4021,7 +4194,8 @@ function paintChat(){
    const prog=src?null:chatMediaProgress(chatId,m);
    const downloading=!!inAppDownloading[m.id];
    const status=(src||ready)?"Tap to open":downloading?((prog||0)+"%"):"";
-   const inner=`<span class="fic">📄</span><span class="fmain"><span class="fname">${esc(m.name||"File")}</span><small>${esc(meta)}${meta&&status?" • ":""}${esc(status)}</small></span>${(src||ready)?"":dlCircleHTML(downloading,downloading?prog:null)}`;
+   const prLine=m.paymentReceiver?`<span class="pr-badge">${prUnlocked(chatId,m,mk)?"🔓 Unlocked":"🔒 Locked"} • Payment Receiver • ₹${esc(m.prAmount||0)}</span>`:"";
+   const inner=`<span class="fic">${m.paymentReceiver?(prUnlocked(chatId,m,mk)?"🔓":"🔒"):"📄"}</span><span class="fmain"><span class="fname">${esc(m.name||"File")}</span><small>${esc(meta)}${meta&&status?" • ":""}${esc(status)}</small>${prLine}</span>${(src||ready)?"":dlCircleHTML(downloading,downloading?prog:null)}`;
    const body=src?`<div class="msg-file" onclick="openChatMedia('${key}')">${inner}</div>`
     :ready?`<div class="msg-file" onclick="openReadyMedia('${key}')">${inner}</div>`
     :`<div class="msg-file" onclick="startInAppDownload('${key}')">${inner}</div>`;
@@ -4148,6 +4322,7 @@ function openMsgMenu(mk){
   ${["😀","😁","😂","🤣","😃","😄","😅","😆","😉","😊","😋","😎","😍","😘","🥰","😗","🙂","🤗","🤩","🤔","🤨","😐","😑","😶","🙄","😏","😣","😥","😮","🤐","😯","😪","😫","🥱","😴","😌","😛","😜","😝","🤤","😒","😓","😔","😕","🙃","🤑","😲","☹️","🙁","😖","😞","😟","😤","😢","😭","😦","😧","😨","😩","🤯","😬","😰","😱","🥵","🥶","😳","🤪","😵","😡","😠","🤬","😷","🤒","🤕","🤢","🤮","🥴","😇","🥳","🥸","🤠","🤡","🤥","🤫","🤭","🧐","🤓","😈","👿","💀","👻","👽","🤖","💩","😺","😸","😹","😻","😼","😽","🙀","😿","😾","❤️","🧡","💛","💚","💙","💜","🖤","🤍","🤎","💔","❤️‍🔥","💕","💞","💓","💗","💖","💘","💝","💟","👍","👎","👏","🙌","🙏","🤝","💪","👌","✌️","🤞","🤟","🤘","👊","✊","👋","🫡","🔥","⭐","🌟","✨","💯","✅","❌","🎉","🎊","🚀","💐","🌹","🍀","☀️","🌙","⚡","🎵","🎬","📸","💰","🏆","🥇","⚽","🏏"].map(e=>`<button onclick="reactMsg('${e}')">${e}</button>`).join("")}</div>
  <div class="msg-menu-card" id="msgMenuCard">
   <button onclick="replyMsg()"><span class="mi">↩</span>Reply</button>
+  ${m.paymentReceiver&&mine&&user.role==="editor"&&!prUnlocked(chatId,m,mk)?`<button onclick="unlockPaymentReceiver()"><span class="mi">🔓</span>Unlock</button>`:""}
   ${mine&&isEditableText(m)?`<button onclick="editMsg()"><span class="mi">✏️</span>Edit</button>`:""}
   ${canSaveMsg(m,mine)?`<button onclick="saveMsg()"><span class="mi">⬇</span>Save</button>`:""}
   <button onclick="pinMsg()"><span class="mi">📌</span>${isPinned?"Unpin":"Pin"}</button>
@@ -4256,7 +4431,9 @@ function deleteMsgForAll(){
  toast("Deleted for all.");
 }
 function saveMsg(){
- const m=chatMsgRegistry[menuMsgKey];closeMsgMenu();if(!m)return;
+ const mk=menuMsgKey;
+ const m=chatMsgRegistry[mk];closeMsgMenu();if(!m)return;
+ if(prLockedForMe(chatId,m,mk))return openPrScanner(+m.prAmount||0,m.prScanner||"");
  const mine=(m.from===user.uid||m.from==="me");
  if(!canSaveMsg(m,mine))return;
  if(isChatImage(m.image))return downloadItem({kind:"image",src:m.image,name:"photo",mime:"",size:0});
@@ -4279,6 +4456,7 @@ function mediaFileName(item){
 }
 function downloadChatMedia(key){downloadItem(chatMediaRegistry[key])}
 async function downloadItem(item){
+ if(item&&item.prLocked)return openPrScanner(item.prAmount,item.prScanner);
  if(!item||!item.src)return toast("This is still loading. Please wait and try again.");
  try{
   let url;
@@ -4309,10 +4487,10 @@ function openChatMedia(key){
  /* File app ke andar hi khulegi: video chalega, photo dikhega.
     Upar sirf neeche wala arrow hai, usi se gallery mein save hoga. */
  const body=isImg?`<img src="${item.src}" alt="Photo"><p>Tap the arrow above to save it to your gallery.${item.kind==="image"?" To pay, scan this QR code with your payment app.":""}</p>`
-  :isVid?`<video src="${item.src}" controls playsinline autoplay></video><p>Tap the arrow above to save it to your gallery.</p>`
+  :isVid?`<video src="${item.src}" controls playsinline autoplay></video><p>${item.prLocked?`🔒 Locked • Payment Receiver • ₹${esc(item.prAmount||0)}<br>Tap the download arrow above to open the payment scanner.`:"Tap the arrow above to save it to your gallery."}</p>`
   :isAud?`<div class="mv-file"><span class="fic">🎵</span><b>${esc(item.name||"Audio")}</b><small>${kb}</small></div><audio src="${item.src}" controls autoplay style="width:min(420px,90vw);margin-top:18px"></audio><p>Tap the arrow above to save it to your gallery.</p>`
   :`<div class="mv-file"><span class="fic">📄</span><b>${esc(item.name||"File")}</b><small>${kb}</small></div><p>Tap the arrow above to save it to your gallery.</p>`;
- v.innerHTML=`<div class="mv-top"><div class="mv-name">${esc(title)}</div><div class="mv-actions"><button class="mv-dl" aria-label="Save to gallery" title="Save to gallery" onclick="downloadChatMedia('${key}')">${DL_ARROW_SVG}</button><button class="mv-close" aria-label="Close" onclick="this.closest('.media-viewer').remove()">✕</button></div></div><div class="mv-body">${body}</div>`;
+ v.innerHTML=`<div class="mv-top"><div class="mv-name">${esc(title)}</div><div class="mv-actions"><button class="mv-dl" aria-label="Save to gallery" title="Save to gallery" onclick="prDownloadClick('${key}')">${DL_ARROW_SVG}</button><button class="mv-close" aria-label="Close" onclick="this.closest('.media-viewer').remove()">✕</button></div></div><div class="mv-body">${body}</div>`;
  v.querySelector(".mv-body").addEventListener("click",e=>{if(e.target===e.currentTarget)v.remove()});
  document.body.appendChild(v);
 }
@@ -6225,7 +6403,7 @@ try{
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="3.3";
+var LATEST_APP_VERSION="3.4";
 var APK_DOWNLOAD_URL="https://drive.usercontent.google.com/download?id=19AKfB6Cl6-kC4SSzUZXGTCkuhDN3ZkQe&export=download&confirm=t";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
