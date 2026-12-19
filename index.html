@@ -1222,9 +1222,11 @@ function resumeAlertSoundsIfNeeded(){
    callState.ringInt=setInterval(()=>{if(appVisible())try{navigator.vibrate([400,200,400])}catch(e){}},2000)}}catch(e){}
  }
 }
-window.__skilAppBackground=function(){appInBackground=true;stopAlertSounds()};
+let appBackgroundAt=0;
+window.__skilAppBackground=function(){appInBackground=true;appBackgroundAt=Date.now();stopAlertSounds();try{clearMyActivity();markOffline()}catch(e){}};
 window.__skilAppForeground=function(){
  appInBackground=false;
+ try{if(appBackgroundAt&&Date.now()-appBackgroundAt>20000)reconnectCloud();heartbeatPresence();updateChatPresence()}catch(e){}
  if(silentPendingIncoming){
   const p=silentPendingIncoming;silentPendingIncoming=null;
   if(!callState&&!finishedCalls.has(p.m.callId)&&Date.now()-(p.m.at||0)<=25000){
@@ -1958,7 +1960,7 @@ function startCloud(){
   },()=>{}));
  });
  /* Public editor directory - dusre phone ke editors/packages */
- cloudUnsubs.push(fbDb.collection("editors").onSnapshot(snap=>{
+ cloudUnsubs.push(fbDb.collection("editors").onSnapshot(snap=>{noteCloudSnap(snap);
   const firstDir=!editorsDirectoryLoaded;
   sharedEditors=snap.docs.map(d=>{const x=d.data();return{...x,id:d.id,uid:d.id,role:"editor"}}).filter(e=>e.role==="editor"&&!bannedUids.has(e.id));
   editorsDirectoryLoaded=true;
@@ -2058,7 +2060,7 @@ function startCloud(){
     ko woh editorId wali query se milega; opposite query se sirf apne
     naam wali warning hi andar aayegi, normal chat nahi. */
  const chatFields=user.role?[field,field==="editorId"?"clientId":"editorId"]:[];
- chatFields.forEach(queryField=>{cloudUnsubs.push(fbDb.collection("chats").where(queryField,"==",user.uid).onSnapshot(snap=>{
+ chatFields.forEach(queryField=>{cloudUnsubs.push(fbDb.collection("chats").where(queryField,"==",user.uid).onSnapshot(snap=>{noteCloudSnap(snap);
   let metaMeaningful=false;
   snap.docChanges().forEach(ch=>{
    const d=ch.doc;
@@ -2089,7 +2091,8 @@ function startCloud(){
     ||actKey(prevMeta.editorActivity)!==actKey(m.editorActivity))metaMeaningful=true;
    if(!chatUnsubs[d.id]){
     if(!chats[d.id])chats[d.id]=[];
-    chatUnsubs[d.id]=fbDb.collection("chats").doc(d.id).collection("messages").orderBy("at").onSnapshot(ms=>{
+    const ingestMsgs=(ms)=>{
+     noteCloudSnap(ms);
      /* Poori chat har snapshot par dobara mat banao (badi video ke
         hazaaron chunk ke saath yahi sabse badi deri thi). Sirf badle
         hue message jodo/badlo. */
@@ -2132,7 +2135,16 @@ function startCloud(){
       scheduleChunkPaintChat();
      }
      if(chatId===d.id){updateChatPresence();renderActivityBubble()}
-    },cloudFail);
+    };
+    const msgCol=fbDb.collection("chats").doc(d.id).collection("messages");
+    const unsubs=[msgCol.orderBy("at").onSnapshot(ingestMsgs,cloudFail)];
+    /* Fast lane: poori purani chat (video chunks samet) load hone ka
+       wait kiye bina naya message aur call signal turant aaye.
+       Isi wait mein message 15 minute late ho raha tha. Dono lane
+       ek hi ingest se guzarte hain, duplicate _id/cid se rukta hai. */
+    unsubs.push(msgCol.orderBy("at").startAt(Date.now()-180000).onSnapshot(ingestMsgs,()=>{}));
+    unsubs.push(msgCol.where("type","==","callSignal").onSnapshot(ingestMsgs,()=>{}));
+    chatUnsubs[d.id]=()=>unsubs.forEach(u=>{try{u()}catch(e){}});
    }
   });
   schedulePersistChatMeta();
@@ -2169,7 +2181,18 @@ function cloudEnsureThread(tid,includeState){
     Accept ko kuchal kar editor/client dono ko phir lock kar deti thi. */
  if(!includeState){delete meta.requestState;delete meta.requestUpdatedAt;delete meta.hireRequestAt}
  return fbDb.collection("chats").doc(tid).set(meta,{merge:true})
-  .then(()=>{cloudChatDocs.add(tid)}).catch(cloudFail);
+  .then(()=>{cloudChatDocs.add(tid)})
+  .catch(()=>{
+   /* Poora meta (photo samet) reject ho to halka identity meta bhejo —
+      chat doc banna zaroori hai, warna message/call kabhi nahi jayega. */
+   const m=chatMeta[tid]||{};
+   const light={clientId:m.clientId,editorId:m.editorId,clientName:m.clientName||"Client",
+    editorName:m.editorName||"Editor",initiatedByRole:"client",initiatedByUid:m.clientId,
+    createdAt:m.createdAt||Date.now()};
+   if(includeState){light.requestState=m.requestState||"primary";light.requestUpdatedAt=m.requestUpdatedAt||Date.now();light.hireRequestAt=m.hireRequestAt||0}
+   return fbDb.collection("chats").doc(tid).set(light,{merge:true})
+    .then(()=>{cloudChatDocs.add(tid)}).catch(cloudFail);
+  });
 }
 /* Online/Offline sach mein: app saamne khula ho tabhi har 5 second
    mein "seenAt" heartbeat likha jata hai. App band, background ya
@@ -2181,8 +2204,8 @@ function cloudEnsureThread(tid,includeState){
    second se purana heartbeat apne aap Offline maan liya jata hai. */
 let presenceInt=null;
 const cloudChatDocs=new Set();/* cloud par maujood chat docs */
-const PRESENCE_FRESH_MS=20000;
-function seenFresh(ts){if(!ts)return false;const age=Date.now()-ts;return age>=-120000&&age<PRESENCE_FRESH_MS}
+const PRESENCE_FRESH_MS=35000;/* heartbeat 10s ka hai; network late ho to bhi Online jhalke nahi */
+function seenFresh(ts,ms){if(!ts)return false;const age=Date.now()-ts;return age>=-120000&&age<(ms||PRESENCE_FRESH_MS)}
 function mySeenField(){return user&&user.role==="editor"?"editorSeenAt":"clientSeenAt"}
 function myOnlineField(){return user&&user.role==="editor"?"editorOnline":"clientOnline"}
 function otherOnlineField(){return user&&user.role==="editor"?"clientOnline":"editorOnline"}
@@ -2200,13 +2223,20 @@ function isOtherOnline(tid){
     heartbeat offlineAt se aage hoga to Online. Boolean online flag
     par bharosa nahi karna - wahi ulta (offline ko Online, online ko
     Offline) dikha raha tha, kyunki alag-alag writes race karti thi. */
- if(!seen||seen<=(m[otherOfflineField()]||0))return false;
- return seenFresh(seen);
+ if(seen&&seen>(m[otherOfflineField()]||0)&&seenFresh(seen))return true;
+ /* Chat heartbeat kisi wajah se na pahunche par editor ka public
+    heartbeat taaza ho to bhi Online dikhao — banda asal mein app
+    mein hai, Offline dikhana galat hoga. */
+ if(user&&user.role==="client"&&m.editorId){
+  const e=(sharedEditors||[]).find(x=>x.id===m.editorId);
+  if(e&&e.seenAt>(e.offlineAt||0)&&seenFresh(e.seenAt,150000))return true;
+ }
+ return false;
 }
 /* App band/background/logout par apni haalat Offline likh do,
    taaki dusri taraf turant Offline dikhe, wait na karna pade. */
 function markOffline(){
- lastHeartbeatAt=0;/* wapas aate hi heartbeat turant jaye, gap wala rukawat na bane */
+ lastHeartbeatAt=0;lastEditorDocHeartbeatAt=0;/* wapas aate hi heartbeat turant jaye, gap wala rukawat na bane */
  if(!fbDb||!user||!user.role)return Promise.resolve();
  const now=Date.now(),ofield=myOnlineField(),offField=myOfflineField(),jobs=[];
  /* seenAt ko haath mat lagao: use abhi ka time karne se band banda
@@ -2293,7 +2323,7 @@ function setMyActivity(kind){
     hai, dusri taraf signal pahunchne ke 8 second tak taaza rehta
     hai, isliye beech mein network late ho to bhi indicator
     jhalak kar gayab nahi hoga. */
- if(myActivity&&myActivity.tid===chatId&&myActivity.kind===kind&&now-myActivity.at<1500)return;
+ if(myActivity&&myActivity.tid===chatId&&myActivity.kind===kind&&now-myActivity.at<3000)return;
  myActivity={tid:chatId,kind:kind,at:now};
  writeActivity(chatId,kind);
 }
@@ -2363,7 +2393,7 @@ setInterval(()=>{
   if(sig!==activityListSig){activityListSig=sig;renderMessages()}
  }
 },1000);
-let lastHeartbeatAt=0;const heartbeatProfileSig={};
+let lastHeartbeatAt=0,lastEditorDocHeartbeatAt=0;const heartbeatProfileSig={};
 function heartbeatPresence(minGap){
  if(!fbDb||!user||!user.role)return;
  if(document.hidden)return;/* background mein Online mat dikhao */
@@ -2374,7 +2404,14 @@ function heartbeatPresence(minGap){
  /* Editor card par Online/Offline: editor apne public doc mein
     seenAt heartbeat likhta hai, client wahi padh kar card par
     Online (20 second ke andar) ya Offline dikhata hai. */
- if(user.role==="editor")fbDb.collection("editors").doc(user.uid).update({seenAt:now,online:true}).catch(()=>{});
+ /* Editors doc mein portfolio samet ~1MB data hai. Har heartbeat par
+    use chhune se woh poora doc har signed-in phone ko dobara jaata tha
+    aur message/call usi bheed mein 15 minute late ho jaata tha.
+    Card wala Online 60 second mein ek baar kaafi hai. */
+ if(user.role==="editor"&&now-lastEditorDocHeartbeatAt>=60000){
+  lastEditorDocHeartbeatAt=now;
+  fbDb.collection("editors").doc(user.uid).update({seenAt:now,online:true}).catch(()=>{});
+ }
  Object.keys(chatMeta).forEach(tid=>{
   if(!canAccessThread(tid))return;
   /* Nayi khaali chat (abhi message nahi gaya) cloud par mat banao:
@@ -2392,7 +2429,8 @@ function heartbeatPresence(minGap){
    /* Heartbeat mein sirf seenAt bhejo. Naam/photo har baar bhejne
       se har 10 second mein badi photo dono taraf ghumti thi aur
       message/online late hota tha. Profile badle tabhi bhejo. */
-   const meta={};meta[field]=now;meta[ofield]=true;
+   const meta={clientId:m.clientId,editorId:m.editorId,initiatedByRole:"client",initiatedByUid:m.clientId};
+   meta[field]=now;meta[ofield]=true;
    const profSig=user.role==="client"
     ?[m.clientName||"",m.clientUsername||"",String(m.clientPhoto||"").length+":"+String(m.clientPhoto||"").slice(-24),m.clientBio||""].join("|")
     :[m.editorName||"",m.editorUsername||"",String(m.editorPhoto||"").length+":"+String(m.editorPhoto||"").slice(-24)].join("|");
@@ -2413,14 +2451,31 @@ function heartbeatPresence(minGap){
 function startPresence(){
  clearInterval(presenceInt);
  heartbeatPresence();
- presenceInt=setInterval(()=>{heartbeatPresence();updateChatPresence()},5000);
+ presenceInt=setInterval(()=>{heartbeatPresence();updateChatPresence()},10000);
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){heartbeatPresence();updateChatPresence()}else{clearMyActivity();markOffline()}});
 window.addEventListener("pagehide",()=>{markOffline()});
 window.addEventListener("beforeunload",()=>{markOffline()});
 window.addEventListener("focus",()=>{heartbeatPresence(1000);updateChatPresence()});
 window.addEventListener("pageshow",()=>{heartbeatPresence(1000);updateChatPresence()});
-window.addEventListener("online",()=>{heartbeatPresence();updateChatPresence()});
+window.addEventListener("online",()=>{reconnectCloud();heartbeatPresence();updateChatPresence()});
+/* WebView background se wapas aane par Firestore ka connection kabhi
+   chup-chaap mar jaata hai: writes phone mein queue ho jaate hain aur
+   message 15 minute baad jaata hai. Aisi haalat mein connection
+   zabardasti dobara banao taaki queue turant flush ho. */
+let lastCloudServerSnapAt=Date.now(),lastReconnectAt=0;
+function noteCloudSnap(snap){if(snap&&snap.metadata&&!snap.metadata.fromCache)lastCloudServerSnapAt=Date.now()}
+function reconnectCloud(){
+ if(!fbDb)return;
+ const now=Date.now();
+ if(now-lastReconnectAt<20000)return;
+ lastReconnectAt=now;
+ try{fbDb.disableNetwork().then(()=>fbDb.enableNetwork()).then(()=>{heartbeatPresence()}).catch(()=>{})}catch(e){}
+}
+setInterval(()=>{
+ if(document.hidden||!fbDb||!user)return;
+ if(Date.now()-lastCloudServerSnapAt>90000){lastCloudServerSnapAt=Date.now();reconnectCloud()}
+},30000);
 async function cloudPushMsg(tid,msg,skipEnsure){
  if(!fbDb)throw new Error("no-db");
  /* Chat doc pehle pakka karo, phir message: doc bane bina message
@@ -2437,16 +2492,25 @@ async function cloudPushMsg(tid,msg,skipEnsure){
      isi se jaanti hai kis chat mein naya message/call aaya, taaki
      app band ho tab bhi popup aaye. Chunk par nahi likhte. */
   if(msg.type!=="chunk"&&msg.type!=="videoChunk"&&msg.type!=="msgAction"){
-   fbDb.collection("chats").doc(tid).set({lastMsgAt:msg.at||Date.now()},{merge:true}).catch(()=>{});
+   const m=chatMeta[tid]||{};
+   fbDb.collection("chats").doc(tid).set({lastMsgAt:msg.at||Date.now(),clientId:m.clientId,editorId:m.editorId,initiatedByRole:"client",initiatedByUid:m.clientId},{merge:true}).catch(()=>{});
   }
   return ref;
  };
  try{
   return await send();
  }catch(e){
-  await new Promise(r=>setTimeout(r,900));
+  /* Pehli koshish server tak pahunch gayi ho par jawab kho gaya ho to
+     dobara bhejne se duplicate banega. cid se pehle check kar lo. */
+  if(msg.cid){
+   try{
+    const dup=await fbDb.collection("chats").doc(tid).collection("messages").where("cid","==",msg.cid).limit(1).get();
+    if(!dup.empty)return dup.docs[0].ref;
+   }catch(e2){}
+  }
+  await new Promise(r=>setTimeout(r,700));
   cloudChatDocs.delete(tid);
-  if(!skipEnsure)await cloudEnsureThread(tid);
+  await cloudEnsureThread(tid);
   return send();
  }
 }
@@ -3118,7 +3182,7 @@ function startPrice(e){const ps=(e.packages||[]).map(p=>+p.price).filter(x=>x>0)
 function isEditorOnline(e){
  if(!e)return false;
  if(user&&e.id===user.uid)return true;/* apna card: app khula hai matlab Online */
- if(e.seenAt>(e.offlineAt||0)&&seenFresh(e.seenAt))return true;
+ if(e.seenAt>(e.offlineAt||0)&&seenFresh(e.seenAt,150000))return true;
  /* Chat heartbeat se bhi Online maan lo, lekin sirf taaza heartbeat
     par aur woh band hone ke offlineAt se baad ka ho tab. Boolean
     flag par bharosa nahi, wahi ulta dikha raha tha. */
@@ -3552,7 +3616,7 @@ function pushMsg(tid,text,media,opts){
   await cloudPushMsg(tid,msg);
  };
  const runUpload=()=>uploadJob().catch(e=>{if(upState&&upState.cancelled)return;cloudFail(e);clearUploadPct(tid,msg);
-  if(media)toast("This could not be sent online. Please check your connection and try again.");});
+  toast("Message could not be sent. Please check your connection and send it again.");});
  if(media&&(uploadFile||chunks))chatUploadQueue=chatUploadQueue.then(runUpload,runUpload);
  else runUpload();
  return true;
@@ -4997,7 +5061,7 @@ function callVideoSender(){
 }
 function sendSignal(tid,obj){
  if(!fbDb)return Promise.reject(new Error("offline"));
- return cloudPushMsg(tid,{from:user.uid,fromRole:user.role,text:"",at:Date.now(),type:"callSignal",...obj},true);
+ return cloudPushMsg(tid,{cid:"s"+Date.now()+Math.random().toString(36).slice(2,9),from:user.uid,fromRole:user.role,text:"",at:Date.now(),type:"callSignal",...obj});
 }
 function callCtl(id,label,icon,on,fn){
  return`<div class="call-ctl"><button id="${id}" class="${on?"on":""}" title="${label}" aria-label="${label}" onclick="${fn}">${icon}</button><span>${label}</span></div>`;
@@ -6658,11 +6722,11 @@ async function adminFetchChatsFor(uid){
  if(!fbDb||!uid)return[];
  const grabQuiet=async(q)=>{try{const sn=await q.get();return sn.docs.map(d=>({id:d.id,...d.data()}))}catch(e){return[]}};
  const col=fbDb.collection("chats");
+ /* Do query kaafi hain — compound wali do aur query sirf deri karti thi,
+    unke result inhi do mein pehle se aa jaate hain. */
  const lists=await Promise.all([
   grabQuiet(col.where("clientId","==",uid).limit(200)),
-  grabQuiet(col.where("editorId","==",uid).limit(200)),
-  grabQuiet(col.where("clientId","==",uid).where("editorId","==",user.uid).limit(50)),
-  grabQuiet(col.where("clientId","==",user.uid).where("editorId","==",uid).limit(50))]);
+  grabQuiet(col.where("editorId","==",uid).limit(200))]);
  return lists.flat();
 }
 async function openAdminPanel(){
@@ -6846,7 +6910,7 @@ function paintAdminAccount(uid){
   const otherAcc=adminData.accounts.find(x=>x.uid===otherId);
   const warn=!!(c.warningThread||otherId==="customer-support");
   const otherName=warn?"Customer Support (Warning)":(c.clientId===uid?(c.editorName||(otherAcc&&otherAcc.name)||"Editor"):(c.clientName||(otherAcc&&otherAcc.name)||"Client"));
-  return`<div class="pay-item"><div class="pay-main" onclick="adminOpenChat('${c.id}')" style="cursor:pointer"><b>${esc(otherName)}</b><small>Tap to see what was talked</small></div></div>`;
+  return`<div class="pay-item"><div class="pay-main" onpointerdown="adminPrefetchChat('${c.id}')" onclick="adminOpenChat('${c.id}')" style="cursor:pointer"><b>${esc(otherName)}</b><small>Tap to see what was talked</small></div></div>`;
  }).join(""):`<p class="sub">No chats yet.</p>`;
  openSheet(`${adminHead(name,"adminOpenAccounts('"+role+"')")}
  <p class="sub">${role==="editor"?"Editor":"Client"}${isAppDeveloper(uid)?" • 👑 Admin":""}${a.username?" • @"+esc(a.username):""}${adminData.bans[uid]&&adminData.bans[uid].banned?" • 🚫 Banned":""}</p>
@@ -6867,26 +6931,50 @@ function adminMsgText(m){
  if(m.type==="msgAction")return"• "+(m.action||"action");
  return"• Message";
 }
-async function adminOpenChat(chatDocId){
- if(!isAdmin()||!fbDb)return;
- const c=adminData.chats.find(x=>x.id===chatDocId)||{};
- openSheet(`${adminHead((c.clientName||"Client")+" ↔ "+(c.editorName||"Editor"),lastAdminAccountUid?"adminOpenAccount('"+lastAdminAccountUid+"')":null)}<p class="sub">Loading chat...</p>`,true);
- let msgs=[];let chatDenied=false;
- try{
-  const sn=await fbDb.collection("chats").doc(chatDocId).collection("messages").orderBy("at").limit(300).get();
-  msgs=sn.docs.map(d=>({id:d.id,...d.data()})).filter(m=>adminMsgText(m));
- }catch(e){chatDenied=true}
- /* Cloud se na mile (purane rules) par Admin khud is chat mein hai
-    to phone par load hue messages dikhao — chat khaali nahi lagegi. */
- if(!msgs.length&&Array.isArray(chats[chatDocId])&&chats[chatDocId].length){
-  msgs=chats[chatDocId].filter(m=>adminMsgText(m)).slice().sort((a,b)=>(a.at||0)-(b.at||0));
-  chatDenied=false;
- }
- const html=msgs.length?msgs.map(m=>{
+const adminChatCache={};/* chatDocId -> {msgs,at,promise} dobara kholne par turant */
+function adminChatHTML(c,msgs,chatDenied){
+ return msgs.length?msgs.map(m=>{
   const who=m.from===c.clientId?(c.clientName||"Client"):m.from===c.editorId?(c.editorName||"Editor"):m.from==="customer-support"||(m.support&&isAppDeveloper(m.from))?"Customer Support":isAppDeveloper(m.from)?"Admin":"User";
   return`<div class="pay-item"><div class="pay-main"><b>${esc(who)}</b><small>${esc(fmtPayDateTime(m.at))}</small><span>${esc(adminMsgText(m))}</span></div></div>`;
  }).join(""):`<p class="sub">${chatDenied?"Chat could not load. Please publish the new Firestore rules first.":"No messages in this chat."}</p>`;
- openSheet(`${adminHead((c.clientName||"Client")+" ↔ "+(c.editorName||"Editor"),lastAdminAccountUid?"adminOpenAccount('"+lastAdminAccountUid+"')":null)}${html}`,true);
+}
+function adminFetchChatMsgs(chatDocId){
+ const hit=adminChatCache[chatDocId];
+ if(hit&&hit.promise)return hit.promise;
+ const promise=(async()=>{
+  /* Sabse naye 120 message pehle: purane order mein 300 lene se video
+     ke bade chunk pehle download hote the aur chat khulne mein bahut
+     deri hoti thi. Chunk filter karke asal baat-cheet dikhao. */
+  const sn=await fbDb.collection("chats").doc(chatDocId).collection("messages").orderBy("at","desc").limit(120).get();
+  const msgs=sn.docs.map(d=>({id:d.id,...d.data()})).filter(m=>adminMsgText(m)).reverse();
+  adminChatCache[chatDocId]={msgs:msgs,at:Date.now()};
+  return msgs;
+ })();
+ adminChatCache[chatDocId]={msgs:(hit&&hit.msgs)||null,at:(hit&&hit.at)||0,promise:promise};
+ promise.catch(()=>{if(adminChatCache[chatDocId])delete adminChatCache[chatDocId].promise});
+ return promise;
+}
+function adminPrefetchChat(chatDocId){
+ if(!isAdmin()||!fbDb)return;
+ const hit=adminChatCache[chatDocId];
+ if(hit&&hit.msgs&&Date.now()-hit.at<30000)return;
+ adminFetchChatMsgs(chatDocId).catch(()=>{});
+}
+async function adminOpenChat(chatDocId){
+ if(!isAdmin()||!fbDb)return;
+ const c=adminData.chats.find(x=>x.id===chatDocId)||{};
+ const head=adminHead((c.clientName||"Client")+" ↔ "+(c.editorName||"Editor"),lastAdminAccountUid?"adminOpenAccount('"+lastAdminAccountUid+"')":null);
+ /* Phone par pehle se load chat / cache turant dikhao, cloud peeche se
+    taaza laakar badal dega — Loading par atke mat raho. */
+ const local=(Array.isArray(chats[chatDocId])&&chats[chatDocId].length)
+  ?chats[chatDocId].filter(m=>adminMsgText(m)).slice().sort((a,b)=>(a.at||0)-(b.at||0)):[];
+ const cached=(adminChatCache[chatDocId]&&adminChatCache[chatDocId].msgs)||[];
+ const first=cached.length>=local.length?cached:local;
+ openSheet(head+(first.length?adminChatHTML(c,first,false):`<p class="sub">Loading chat...</p>`),true);
+ let msgs=[];let chatDenied=false;
+ try{msgs=await adminFetchChatMsgs(chatDocId)}catch(e){chatDenied=true}
+ if(!msgs.length&&first.length){msgs=first;chatDenied=false}
+ openSheet(head+adminChatHTML(c,msgs,chatDenied),true);
 }
 const ADMIN_WARNING_PRESETS=[
  {label:"🚫 Cheat / Scam",text:"⚠ Warning: Cheating or scam activity is not allowed on SKIL Edits. If this happens again, your account will be banned."},
@@ -7094,7 +7182,7 @@ window.__skilHandleBack=function(){
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="4.7";
+var LATEST_APP_VERSION="4.8";
 var APK_DOWNLOAD_URL="https://sksahil77668844-crypto.github.io/skil-developer-website/#app/skil-edits";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
