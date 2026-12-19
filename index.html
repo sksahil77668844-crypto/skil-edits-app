@@ -882,10 +882,19 @@ try{
      Offline dikhne lage aur message 30-40 minute tak nahi gaya,
      jabki isse pehle message time par aa jata tha. Default
      connection hi sahi chalta hai. */
-  /* Offline cache ON: refresh par editors/chats/messages ka pehla
-     snapshot phone ke cache se turant aayega, network ka wait nahi
-     hoga. Baad mein taaza data peeche se update ho jayega. */
-  fbDb.enablePersistence({synchronizeTabs:true}).catch(()=>{});
+  /* NOTE (5.1): enablePersistence (IndexedDB offline cache) yahan
+     MAT lagao. Android WebView mein ye do tarah se todta tha:
+     (1) connection atke to har 5-second heartbeat aur message
+     IndexedDB ki mutation queue mein jama hota gaya; queue FIFO
+     hai, isliye naya message/warning sainkadon purani heartbeat
+     writes ke peeche atak kar 15-40 minute late pahuncha, aur
+     purane timestamp wale heartbeat der se pahunchne par banda
+     Online hote hue Offline dikha. (2) synchronizeTabs ka leader
+     chunaav WebView mein atak sakta hai. Memory cache hi sahi
+     hai: refresh par chat list localStorage cache se turant
+     dikhti hai, taaza data network se peeche se aa jata hai.
+     Purani IndexedDB queue ab ignore hogi — atke hue purane
+     writes naye message ko nahi rokengi. */
  }catch(e){fbDb=null}
  try{fbStorage=firebase.storage()}catch(e){fbStorage=null}
 }catch(e){fbAuth=null}
@@ -2142,13 +2151,25 @@ function startCloud(){
      if(chatId===d.id){updateChatPresence();renderActivityBubble()}
     };
     const msgCol=fbDb.collection("chats").doc(d.id).collection("messages");
-    const unsubs=[msgCol.orderBy("at").onSnapshot(ingestMsgs,cloudFail)];
-    /* Fast lane: poori purani chat (video chunks samet) load hone ka
-       wait kiye bina naya message aur call signal turant aaye.
-       Isi wait mein message 15 minute late ho raha tha. Dono lane
+    /* Fast lane pehle: aakhri 60 message/signal turant. startAt
+       (apni ghadi ka time) mat use karo — bhejne wale phone ki
+       ghadi peeche ho to naya message/call signal fast lane se
+       bahar reh jata tha aur ring/message late aata tha (5.1).
+       limitToLast ghadi par nirbhar nahi hai. */
+    const unsubs=[msgCol.orderBy("at").limitToLast(60).onSnapshot(ingestMsgs,cloudFail)];
+    chatSignalLiveAt[d.id]=Date.now()+6000;
+    /* Poori purani chat (badi video ke hazaaron chunk samet) thoda
+       ruk kar load karo, taaki app khulte hi woh bheed naye
+       message, call aur presence ko peeche na dhakele. Dono lane
        ek hi ingest se guzarte hain, duplicate _id/cid se rukta hai. */
-    unsubs.push(msgCol.orderBy("at").startAt(Date.now()-180000).onSnapshot(ingestMsgs,()=>{}));
-    chatUnsubs[d.id]=()=>unsubs.forEach(u=>{try{u()}catch(e){}});
+    let historyTimer=setTimeout(()=>{
+     historyTimer=null;
+     unsubs.push(msgCol.orderBy("at").onSnapshot(ingestMsgs,()=>{}));
+    },5000);
+    chatUnsubs[d.id]=()=>{
+     if(historyTimer){clearTimeout(historyTimer);historyTimer=null}
+     unsubs.forEach(u=>{try{u()}catch(e){}});
+    };
    }
   });
   schedulePersistChatMeta();
@@ -2208,6 +2229,7 @@ function cloudEnsureThread(tid,includeState){
    second se purana heartbeat apne aap Offline maan liya jata hai. */
 let presenceInt=null;
 const cloudChatDocs=new Set();/* cloud par maujood chat docs */
+const chatSignalLiveAt={};/* is samay ke baad aaya call signal live hai, ghadi ka farak use purana nahi manega */
 const PRESENCE_FRESH_MS=35000;/* heartbeat 10s ka hai; network late ho to bhi Online jhalke nahi */
 function seenFresh(ts,ms){if(!ts)return false;const age=Date.now()-ts;return age>=-120000&&age<(ms||PRESENCE_FRESH_MS)}
 function mySeenField(){return user&&user.role==="editor"?"editorSeenAt":"clientSeenAt"}
@@ -2219,21 +2241,40 @@ function otherSeenAt(tid){
  const m=chatMeta[tid]||{};
  return (user&&user.role==="editor"?m.clientSeenAt:m.editorSeenAt)||0;
 }
+/* Presence ka faisla bhejne wale phone ki ghadi se MAT naapo (5.1).
+   Dono phone ki ghadi mein farak ho to ek taraf banda hamesha
+   Offline dikhta tha aur dusri taraf Online — bilkul wahi shikayat
+   aayi: client phone par editor Online, editor phone par client
+   Offline, jabki dono app mein baithe the. Typing indicator ki
+   tarah yahan bhi yaad rakho ki naya heartbeat yahan kab pahuncha
+   (apni ghadi): seenAt badalta rahe to banda Online hai, chahe
+   uske phone ki ghadi kitni bhi aage-peeche ho. Pehli baar mila
+   heartbeat tabhi live maano jab woh apni ghadi se bahut purana
+   na ho; ghadi peeche ho to agla heartbeat (5 second mein) badla
+   hua aate hi Online ho jayega. Band hone ka offlineAt aakhri
+   heartbeat se baad ka ho (dono ek hi phone ki ghadi ke hain) to
+   turant Offline. Heartbeat aana band ho jaye to 45 second mein
+   apne aap Offline. */
+const presenceReceipt={};
+function heartbeatLive(key,seen,offlineAt,freshMs,firstAgeMs){
+ if(!seen||seen<=(offlineAt||0)){delete presenceReceipt[key];return false}
+ const now=Date.now();let rec=presenceReceipt[key];
+ if(!rec||rec.seen!==seen){
+  const age=now-seen;
+  rec={seen:seen,at:now,live:!!rec||(age>=-600000&&age<firstAgeMs)};
+  presenceReceipt[key]=rec;
+ }
+ return !!(rec.live&&now-rec.at<freshMs);
+}
 function isOtherOnline(tid){
  const m=chatMeta[tid]||{},seen=otherSeenAt(tid);
- /* Asli faisla timestamp se hoga: band hone ka offlineAt aakhri
-    heartbeat (seenAt) se baad ka hai to Offline, chahe purani
-    online:true wali write der se pahunchi ho. Wapas aane par naya
-    heartbeat offlineAt se aage hoga to Online. Boolean online flag
-    par bharosa nahi karna - wahi ulta (offline ko Online, online ko
-    Offline) dikha raha tha, kyunki alag-alag writes race karti thi. */
- if(seen&&seen>(m[otherOfflineField()]||0)&&seenFresh(seen))return true;
+ if(heartbeatLive("chat|"+tid,seen,m[otherOfflineField()]||0,45000,90000))return true;
  /* Chat heartbeat kisi wajah se na pahunche par editor ka public
     heartbeat taaza ho to bhi Online dikhao — banda asal mein app
     mein hai, Offline dikhana galat hoga. */
  if(user&&user.role==="client"&&m.editorId){
   const e=(sharedEditors||[]).find(x=>x.id===m.editorId);
-  if(e&&e.seenAt>(e.offlineAt||0)&&seenFresh(e.seenAt,150000))return true;
+  if(e&&heartbeatLive("editor|"+e.id,e.seenAt||0,e.offlineAt||0,150000,180000))return true;
  }
  return false;
 }
@@ -2398,12 +2439,19 @@ setInterval(()=>{
  }
 },1000);
 let lastHeartbeatAt=0,lastEditorDocHeartbeatAt=0;const heartbeatProfileSig={};
+let heartbeatInFlight=false;
 function heartbeatPresence(minGap){
  if(!fbDb||!user||!user.role)return;
  if(document.hidden)return;/* background mein Online mat dikhao */
  const now=Date.now();
  if(minGap&&now-lastHeartbeatAt<minGap)return;
+ /* Pichli heartbeat write abhi tak server tak nahi gayi to nayi
+    mat jama karo (5.1). Connection atke par har 5 second ki
+    writes queue mein lag kar naye message/warning ko peeche
+    dhakel deti thi. Ek write jaaye, tabhi agli jayegi. */
+ if(heartbeatInFlight){updateChatPresence();return}
  lastHeartbeatAt=now;
+ const jobs=[];
  const field=mySeenField(),ofield=myOnlineField();
  /* Editor card par Online/Offline: editor apne public doc mein
     seenAt heartbeat likhta hai, client wahi padh kar card par
@@ -2414,7 +2462,7 @@ function heartbeatPresence(minGap){
     Card wala Online 60 second mein ek baar kaafi hai. */
  if(user.role==="editor"&&now-lastEditorDocHeartbeatAt>=60000){
   lastEditorDocHeartbeatAt=now;
-  fbDb.collection("editors").doc(user.uid).update({seenAt:now,online:true}).catch(()=>{});
+  jobs.push(fbDb.collection("editors").doc(user.uid).update({seenAt:now,online:true}).catch(()=>{}));
  }
  Object.keys(chatMeta).forEach(tid=>{
   if(!canAccessThread(tid))return;
@@ -2443,13 +2491,17 @@ function heartbeatPresence(minGap){
     if(user.role==="client"){meta.clientName=m.clientName;meta.clientUsername=m.clientUsername;meta.clientPhoto=m.clientPhoto;meta.clientBio=m.clientBio}
     else{meta.editorName=m.editorName;meta.editorUsername=m.editorUsername;meta.editorPhoto=m.editorPhoto}
    }
-   fbDb.collection("chats").doc(tid).set(meta,{merge:true}).catch(()=>{});
+   jobs.push(fbDb.collection("chats").doc(tid).set(meta,{merge:true}).catch(()=>{}));
   }else{
    const meta={...m};delete meta.clientSeenAt;delete meta.editorSeenAt;delete meta.clientOnline;delete meta.editorOnline;delete meta.clientOfflineAt;delete meta.editorOfflineAt;delete meta.clientActivity;delete meta.editorActivity;delete meta.requestState;delete meta.requestUpdatedAt;delete meta.hireRequestAt;meta[field]=now;meta[ofield]=true;
-   fbDb.collection("chats").doc(tid).set(meta,{merge:true})
-    .then(()=>{cloudChatDocs.add(tid)}).catch(()=>{});
+   jobs.push(fbDb.collection("chats").doc(tid).set(meta,{merge:true})
+    .then(()=>{cloudChatDocs.add(tid)}).catch(()=>{}));
   }
  });
+ if(jobs.length){
+  heartbeatInFlight=true;
+  Promise.all(jobs).then(()=>{heartbeatInFlight=false},()=>{heartbeatInFlight=false});
+ }
  updateChatPresence();
 }
 function startPresence(){
@@ -2471,41 +2523,67 @@ window.addEventListener("online",()=>{heartbeatPresence();updateChatPresence()})
    khud sambhalta hai; yahan sirf heartbeat bhejna kaafi hai. */
 async function cloudPushMsg(tid,msg,skipEnsure){
  if(!fbDb)throw new Error("no-db");
- /* Chat doc pehle pakka karo, phir message: doc bane bina message
-    Firestore rules se ruk jata tha aur bhejne wale ko pata bhi nahi
-    chalta tha. Editor doc bana nahi sakta (sirf client shuru karta
-    hai), isliye client ka doc banana aur editor ka reply dono isi
-    ek raste se pakke honge. Ek retry bhi hai. */
- /* Doc pehle se cloud par hai to seedha message bhejo — beech wala
-    extra round-trip hi message late kar raha tha. */
- if(!skipEnsure&&!cloudChatDocs.has(tid)&&user&&user.role==="client")await cloudEnsureThread(tid);
- const send=async()=>{
-  const ref=await fbDb.collection("chats").doc(tid).collection("messages").add(msg);
-  /* Chat doc par lastMsgAt: APK ki background notification service
-     isi se jaanti hai kis chat mein naya message/call aaya, taaki
-     app band ho tab bhi popup aaye. Chunk par nahi likhte. */
-  if(msg.type!=="chunk"&&msg.type!=="videoChunk"&&msg.type!=="msgAction"){
-   const m=chatMeta[tid]||{};
-   fbDb.collection("chats").doc(tid).set({lastMsgAt:msg.at||Date.now(),clientId:m.clientId,editorId:m.editorId,initiatedByRole:"client",initiatedByUid:m.clientId},{merge:true}).catch(()=>{});
-  }
-  return ref;
- };
- try{
-  return await send();
- }catch(e){
-  /* Pehli koshish server tak pahunch gayi ho par jawab kho gaya ho to
-     dobara bhejne se duplicate banega. cid se pehle check kar lo. */
-  if(msg.cid){
-   try{
-    const dup=await fbDb.collection("chats").doc(tid).collection("messages").where("cid","==",msg.cid).limit(1).get();
-    if(!dup.empty)return dup.docs[0].ref;
-   }catch(e2){}
-  }
-  await new Promise(r=>setTimeout(r,700));
-  cloudChatDocs.delete(tid);
-  await cloudEnsureThread(tid);
-  return send();
+ /* Har message ki id pehle se tay (cid) hai aur wahi Firestore
+    doc id bhi hai (5.1). Isse retry par duplicate kabhi nahi
+    banta: pehli koshish server tak pahunch gayi ho aur jawab
+    kho gaya ho, to dusri koshish wahi doc milega. Chunk ko bhi
+    tay id milti hai (chunkOf + index), taaki video ke hisse
+    dobara jaane par duplicate chunk na banein. */
+ if(!msg.cid){
+  msg.cid=(msg.type==="chunk"||msg.type==="videoChunk")&&msg.chunkOf
+   ?"k"+String(msg.chunkOf).replace(/[^A-Za-z0-9_-]/g,"_")+"_"+msg.index
+   :"m"+Date.now()+Math.random().toString(36).slice(2,9);
  }
+ const docId=String(msg.cid).replace(/[^A-Za-z0-9_-]/g,"_");
+ const ref=fbDb.collection("chats").doc(tid).collection("messages").doc(docId);
+ const withTimeout=(promise,ms)=>Promise.race([promise,
+  new Promise((_,rej)=>setTimeout(()=>rej(Object.assign(new Error("timeout"),{code:"timeout"})),ms))]);
+ /* Chat doc pehle pakka karo, warna message rules se ruk jata tha.
+    Doc pehle se cloud par hai to seedha message bhejo — beech wala
+    extra round-trip hi message late kar raha tha. Doc pakka karne
+    mein der ho to message phir bhi bhej do, woh atke nahi. */
+ if(!skipEnsure&&!cloudChatDocs.has(tid)){
+  try{await withTimeout(cloudEnsureThread(tid),8000)}catch(e){}
+ }
+ const sendOnce=async()=>{
+  try{
+   await ref.set(msg);
+  }catch(e){
+   /* Doc pehle se hai matlab message pahunch chuka hai: dobara
+      likhna update mana jata hai aur rules use rokte hain.
+      Ye galti nahi, safalta hai. */
+   if(e&&e.code==="permission-denied"){
+    const snap=await ref.get().catch(()=>null);
+    if(snap&&snap.exists)return;
+   }
+   throw e;
+  }
+ };
+ const big=msg.type==="chunk"||msg.type==="videoChunk"
+  ||(msg.image&&String(msg.image).length>200000)
+  ||(msg.data&&String(msg.data).length>200000);
+ try{
+  await withTimeout(sendOnce(),big?60000:15000);
+ }catch(e){
+  if(e&&e.code==="permission-denied")throw e;
+  /* Jawab kho gaya ho to pehle dekho message pahuncha ya nahi,
+     phir wahi id se ek baar aur bhejo — duplicate nahi banega
+     aur message queue mein latka bhi nahi rahega. */
+  const snap=await withTimeout(ref.get(),8000).catch(()=>null);
+  if(!(snap&&snap.exists)){
+   await new Promise(r=>setTimeout(r,700));
+   if(!cloudChatDocs.has(tid)){try{await withTimeout(cloudEnsureThread(tid),8000)}catch(e2){}}
+   await withTimeout(sendOnce(),big?60000:20000);
+  }
+ }
+ cloudChatDocs.add(tid);
+ /* Chat doc par lastMsgAt: chat list ka order aur Admin chat
+    list isi se taaza rehta hai. Chunk par nahi likhte. */
+ if(msg.type!=="chunk"&&msg.type!=="videoChunk"&&msg.type!=="msgAction"){
+  const m=chatMeta[tid]||{};
+  fbDb.collection("chats").doc(tid).set({lastMsgAt:msg.at||Date.now(),clientId:m.clientId,editorId:m.editorId,initiatedByRole:"client",initiatedByUid:m.clientId},{merge:true}).catch(()=>{});
+ }
+ return ref;
 }
 let appEntered=false,currentTab="home";
 /* Background popup aur background sound band (Sahil ka faisla):
@@ -3175,12 +3253,11 @@ function startPrice(e){const ps=(e.packages||[]).map(p=>+p.price).filter(x=>x>0)
 function isEditorOnline(e){
  if(!e)return false;
  if(user&&e.id===user.uid)return true;/* apna card: app khula hai matlab Online */
- if(e.seenAt>(e.offlineAt||0)&&seenFresh(e.seenAt,150000))return true;
- /* Chat heartbeat se bhi Online maan lo, lekin sirf taaza heartbeat
-    par aur woh band hone ke offlineAt se baad ka ho tab. Boolean
-    flag par bharosa nahi, wahi ulta dikha raha tha. */
+ if(heartbeatLive("editor|"+e.id,e.seenAt||0,e.offlineAt||0,150000,180000))return true;
+ /* Chat heartbeat se bhi Online maan lo. Faisla heartbeat ke
+    pahunchne ke samay se hoga, bhejne wale ki ghadi se nahi (5.1). */
  return Object.keys(chatMeta).some(tid=>{const m=chatMeta[tid];
-  return m&&m.editorId===e.id&&m.editorSeenAt>(m.editorOfflineAt||0)&&seenFresh(m.editorSeenAt)});
+  return m&&m.editorId===e.id&&heartbeatLive("chat|"+tid,m.editorSeenAt||0,m.editorOfflineAt||0,45000,90000)});
 }
 function editorCardHTML(e,opts){
  opts=opts||{};
@@ -5662,7 +5739,12 @@ function handleCallSignal(tid,m){
   /* Sirf taaza offer par ghanti baje; phone ki ghadi aage-peeche ho to bhi
      (at future mein ho to) call miss na ho. */
   const age=Date.now()-(m.at||0);
-  if(age>180000)return;
+  /* Shuru ki history load mein aaya purana offer ring nahi karega.
+     Uske baad live aaya offer hamesha ring karega, chahe caller ke
+     phone ki ghadi peeche hone se uska "at" purana lage (5.1) —
+     pehle isi wajah se editor ke call par client phone par ring
+     nahi ja rahi thi. */
+  if(age>180000&&Date.now()<(chatSignalLiveAt[tid]||0))return;
   if(callState){pushCallLog(tid,!!m.video,m.at||Date.now(),"declined",m.from,m.callId);sendSignal(tid,{callId:m.callId,signalKind:"reject"}).catch(()=>{});return}
   if(!canAccessThread(tid))return;
   if(!appVisible()){
@@ -7195,7 +7277,7 @@ window.__skilHandleBack=function(){
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="5.0";
+var LATEST_APP_VERSION="5.1";
 var APK_DOWNLOAD_URL="https://sksahil77668844-crypto.github.io/skil-developer-website/#app/skil-edits";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
