@@ -876,12 +876,12 @@ try{
  /* Login yaad rakho: ek baar login ke baad link kholne par seedha andar */
  try{authPersistenceReady=fbAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(()=>{})}catch(e){}
  try{fbDb=firebase.firestore();
-  /* Connection atakne par apne aap long-polling par aa jao: kuch
-     phone/network par Firestore ka seedha connection chup-chaap
-     mar jaata tha, phir har write (message, warning, request)
-     queue mein latka rehta tha aur Sending... par atka dikhta tha.
-     Ye setting sabse pehle lagni chahiye. */
-  try{fbDb.settings({experimentalAutoDetectLongPolling:true})}catch(e){}
+  /* NOTE (5.0): experimentalAutoDetectLongPolling yahan MAT lagao.
+     4.9 mein ye lagaya gaya tha aur Android WebView par Firestore
+     ka connection isi se atak gaya — dono phone online hote hue
+     Offline dikhne lage aur message 30-40 minute tak nahi gaya,
+     jabki isse pehle message time par aa jata tha. Default
+     connection hi sahi chalta hai. */
   /* Offline cache ON: refresh par editors/chats/messages ka pehla
      snapshot phone ke cache se turant aayega, network ka wait nahi
      hoga. Baad mein taaza data peeche se update ho jayega. */
@@ -1232,7 +1232,7 @@ let appBackgroundAt=0;
 window.__skilAppBackground=function(){appInBackground=true;appBackgroundAt=Date.now();stopAlertSounds();try{clearMyActivity();markOffline()}catch(e){}};
 window.__skilAppForeground=function(){
  appInBackground=false;
- try{if(appBackgroundAt&&Date.now()-appBackgroundAt>20000)reconnectCloud();heartbeatPresence();updateChatPresence()}catch(e){}
+ try{heartbeatPresence();updateChatPresence()}catch(e){}
  if(silentPendingIncoming){
   const p=silentPendingIncoming;silentPendingIncoming=null;
   if(!callState&&!finishedCalls.has(p.m.callId)&&Date.now()-(p.m.at||0)<=25000){
@@ -1966,7 +1966,7 @@ function startCloud(){
   },()=>{}));
  });
  /* Public editor directory - dusre phone ke editors/packages */
- cloudUnsubs.push(fbDb.collection("editors").onSnapshot(snap=>{noteCloudSnap(snap);
+ cloudUnsubs.push(fbDb.collection("editors").onSnapshot(snap=>{
   const firstDir=!editorsDirectoryLoaded;
   sharedEditors=snap.docs.map(d=>{const x=d.data();return{...x,id:d.id,uid:d.id,role:"editor"}}).filter(e=>e.role==="editor"&&!bannedUids.has(e.id));
   editorsDirectoryLoaded=true;
@@ -2066,12 +2066,12 @@ function startCloud(){
     ko woh editorId wali query se milega; opposite query se sirf apne
     naam wali warning hi andar aayegi, normal chat nahi. */
  const chatFields=user.role?[field,field==="editorId"?"clientId":"editorId"]:[];
- chatFields.forEach(queryField=>{cloudUnsubs.push(fbDb.collection("chats").where(queryField,"==",user.uid).onSnapshot(snap=>{noteCloudSnap(snap);
+ chatFields.forEach(queryField=>{cloudUnsubs.push(fbDb.collection("chats").where(queryField,"==",user.uid).onSnapshot(snap=>{
   let metaMeaningful=false;
   snap.docChanges().forEach(ch=>{
    const d=ch.doc;
    cloudChatDocs.add(d.id);
-   const m=d.data();if(m.initiatedByRole!=="client")return;
+   const m=d.data();if(m.initiatedByRole&&m.initiatedByRole!=="client")return;
    if(queryField!==field&&!(m.warningThread&&m.warningRecipientId===user.uid&&isAppDeveloper(m.warningSenderId)))return;
    const prevMeta=chatMeta[d.id]||{};
    chatMeta[d.id]={...prevMeta,...m};
@@ -2098,7 +2098,6 @@ function startCloud(){
    if(!chatUnsubs[d.id]){
     if(!chats[d.id])chats[d.id]=[];
     const ingestMsgs=(ms)=>{
-     noteCloudSnap(ms);
      /* Poori chat har snapshot par dobara mat banao (badi video ke
         hazaaron chunk ke saath yahi sabse badi deri thi). Sirf badle
         hue message jodo/badlo. */
@@ -2149,7 +2148,6 @@ function startCloud(){
        Isi wait mein message 15 minute late ho raha tha. Dono lane
        ek hi ingest se guzarte hain, duplicate _id/cid se rukta hai. */
     unsubs.push(msgCol.orderBy("at").startAt(Date.now()-180000).onSnapshot(ingestMsgs,()=>{}));
-    unsubs.push(msgCol.where("type","==","callSignal").onSnapshot(ingestMsgs,()=>{}));
     chatUnsubs[d.id]=()=>unsubs.forEach(u=>{try{u()}catch(e){}});
    }
   });
@@ -2457,31 +2455,20 @@ function heartbeatPresence(minGap){
 function startPresence(){
  clearInterval(presenceInt);
  heartbeatPresence();
- presenceInt=setInterval(()=>{heartbeatPresence();updateChatPresence()},10000);
+ presenceInt=setInterval(()=>{heartbeatPresence();updateChatPresence()},5000);
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){heartbeatPresence();updateChatPresence()}else{clearMyActivity();markOffline()}});
 window.addEventListener("pagehide",()=>{markOffline()});
 window.addEventListener("beforeunload",()=>{markOffline()});
 window.addEventListener("focus",()=>{heartbeatPresence(1000);updateChatPresence()});
 window.addEventListener("pageshow",()=>{heartbeatPresence(1000);updateChatPresence()});
-window.addEventListener("online",()=>{reconnectCloud();heartbeatPresence();updateChatPresence()});
-/* WebView background se wapas aane par Firestore ka connection kabhi
-   chup-chaap mar jaata hai: writes phone mein queue ho jaate hain aur
-   message 15 minute baad jaata hai. Aisi haalat mein connection
-   zabardasti dobara banao taaki queue turant flush ho. */
-let lastCloudServerSnapAt=Date.now(),lastReconnectAt=0;
-function noteCloudSnap(snap){if(snap&&snap.metadata&&!snap.metadata.fromCache)lastCloudServerSnapAt=Date.now()}
-function reconnectCloud(){
- if(!fbDb)return;
- const now=Date.now();
- if(now-lastReconnectAt<20000)return;
- lastReconnectAt=now;
- try{fbDb.disableNetwork().then(()=>fbDb.enableNetwork()).then(()=>{heartbeatPresence()}).catch(()=>{})}catch(e){}
-}
-setInterval(()=>{
- if(document.hidden||!fbDb||!user)return;
- if(Date.now()-lastCloudServerSnapAt>90000){lastCloudServerSnapAt=Date.now();reconnectCloud()}
-},30000);
+window.addEventListener("online",()=>{heartbeatPresence();updateChatPresence()});
+/* NOTE (5.0): disableNetwork/enableNetwork wala "reconnect" yahan
+   MAT lagao. 4.8/4.9 mein 90-second watchdog aur message watchdog
+   baar-baar connection band-chalu karte the, jisse writes queue
+   mein aur atak jaate the — message ghanton nahi jaata tha aur
+   Online banda Offline dikhta tha. Firestore apna connection
+   khud sambhalta hai; yahan sirf heartbeat bhejna kaafi hai. */
 async function cloudPushMsg(tid,msg,skipEnsure){
  if(!fbDb)throw new Error("no-db");
  /* Chat doc pehle pakka karo, phir message: doc bane bina message
@@ -2504,12 +2491,7 @@ async function cloudPushMsg(tid,msg,skipEnsure){
   return ref;
  };
  try{
-  /* Write 12 second se zyada latke to connection mara hua hai:
-     use dobara banao taaki queue turant flush ho, message
-     minuteon baad na jaye. Original write hi chalti rahegi,
-     duplicate nahi banega. */
-  const watchdog=setTimeout(()=>{lastReconnectAt=0;reconnectCloud()},12000);
-  try{return await send()}finally{clearTimeout(watchdog)}
+  return await send();
  }catch(e){
   /* Pehli koshish server tak pahunch gayi ho par jawab kho gaya ho to
      dobara bhejne se duplicate banega. cid se pehle check kar lo. */
@@ -7056,9 +7038,10 @@ async function adminSendSupportMsg(uid,role,presetText){
    await withTimeout(commit(),12000);
   }catch(e){
    if(e&&e.code==="permission-denied")throw e;
-   /* Connection atka hai: zabardasti dobara banao, phir wahi
-      warning ek baar aur bhejo. */
-   try{await fbDb.disableNetwork();await fbDb.enableNetwork()}catch(e2){}
+   /* Ek baar aur wahi warning bhejo (message id wahi hai,
+      duplicate nahi banega). Connection band-chalu mat karo —
+      usse queue aur atakti hai. */
+   await new Promise(r=>setTimeout(r,700));
    await withTimeout(commit(),15000);
   }
   chatMeta[tid]={...(chatMeta[tid]||{}),...meta};
@@ -7212,7 +7195,7 @@ window.__skilHandleBack=function(){
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="4.9";
+var LATEST_APP_VERSION="5.0";
 var APK_DOWNLOAD_URL="https://sksahil77668844-crypto.github.io/skil-developer-website/#app/skil-edits";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
