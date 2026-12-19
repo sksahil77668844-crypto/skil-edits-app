@@ -6619,24 +6619,74 @@ async function sendBanComplaint(){
   if(el)el.value="";
  }catch(e){toast("Could not send. Please try again.")}
 }
+function adminNormChat(c){
+ if(!c||!c.id)return null;
+ const out={...c};
+ if(!out.clientId||!out.editorId){
+  const parts=String(out.id).split("__");
+  if(parts.length===2){out.clientId=out.clientId||parts[0];out.editorId=out.editorId||parts[1]}
+ }
+ if(!out.clientId||!out.editorId)return null;
+ return out;
+}
+function adminMergeChats(list){
+ const byId={};
+ (adminData.chats||[]).forEach(c=>{const n=adminNormChat(c);if(n)byId[n.id]=n});
+ (list||[]).forEach(c=>{const n=adminNormChat(c);if(n)byId[n.id]={...(byId[n.id]||{}),...n}});
+ adminData.chats=Object.values(byId).sort((a,b)=>(b.lastMsgAt||b.createdAt||0)-(a.lastMsgAt||a.createdAt||0));
+ return adminData.chats;
+}
+/* Chats collection ki poori list purane Firestore rules par Admin ko
+   nahi milti (warning wala masla bhi yahi tha) — isliye chat list
+   kai jagah se jodo: jahan Admin khud participant hai woh query
+   hamesha chalegi, phone par load hue chatMeta, orders aur Payment
+   Receiver records se bhi chat banti hai. Isse account page par
+   chat zero nahi dikhega jab asal mein chat hui ho. */
+function adminChatsFromLocal(){
+ const out=[];
+ try{Object.keys(chatMeta||{}).forEach(id=>{const m=chatMeta[id]||{};out.push({id,...m})})}catch(e){}
+ const synth=(clientId,editorId,clientName,editorName,at)=>{
+  if(!clientId||!editorId||clientId===editorId)return;
+  out.push({id:threadIdFor(clientId,editorId),clientId,editorId,clientName:clientName||"Client",editorName:editorName||"Editor",lastMsgAt:at||0});
+ };
+ (adminData.orders||[]).forEach(o=>synth(o.clientId,o.editorId,o.clientName||o.from,o.editorName||o.to,o.at));
+ try{myOrders().forEach(o=>synth(o.clientId,o.editorId,o.clientName||o.from,o.editorName||o.to,o.at))}catch(e){}
+ (adminData.records||[]).forEach(r=>synth(r.clientId,r.editorId,r.clientName,r.editorName,r.at));
+ return out;
+}
+async function adminFetchChatsFor(uid){
+ if(!fbDb||!uid)return[];
+ const grabQuiet=async(q)=>{try{const sn=await q.get();return sn.docs.map(d=>({id:d.id,...d.data()}))}catch(e){return[]}};
+ const col=fbDb.collection("chats");
+ const lists=await Promise.all([
+  grabQuiet(col.where("clientId","==",uid).limit(200)),
+  grabQuiet(col.where("editorId","==",uid).limit(200)),
+  grabQuiet(col.where("clientId","==",uid).where("editorId","==",user.uid).limit(50)),
+  grabQuiet(col.where("clientId","==",user.uid).where("editorId","==",uid).limit(50))]);
+ return lists.flat();
+}
 async function openAdminPanel(){
  if(!isAdmin())return;
  openSheet(`<div class="sheet-head"><h2>Admin Panel</h2><button class="sheet-x" aria-label="Back to settings" onclick="openSettings()">✕</button></div>
  <p class="sub">Loading...</p>`,true);
  adminData={tickets:[],records:[],accounts:[],bans:{},orders:[],chats:[],denied:false};
  const grab=async(q)=>{try{const sn=await q.get();return sn.docs.map(d=>({id:d.id,...d.data()}))}catch(e){adminData.denied=true;return[]}};
+ const grabQuiet=async(q)=>{try{const sn=await q.get();return sn.docs.map(d=>({id:d.id,...d.data()}))}catch(e){return[]}};
  if(fbDb){
-  const [tickets,records,accounts,bans,orders,chats]=await Promise.all([
+  const [tickets,records,accounts,bans,orders,chats,myClientChats,myEditorChats]=await Promise.all([
    grab(fbDb.collection("supportTickets").orderBy("at","desc").limit(200)),
    grab(fbDb.collection("paymentReceiverRecords").orderBy("at","desc").limit(200)),
    grab(fbDb.collection("accounts").limit(1000)),
    grab(fbDb.collection("bans")),
    grab(fbDb.collection("orders").limit(1000)),
-   grab(fbDb.collection("chats").limit(500))]);
-  adminData.tickets=tickets;adminData.records=records;adminData.accounts=accounts;
+   grabQuiet(fbDb.collection("chats").limit(500)),
+   grabQuiet(fbDb.collection("chats").where("clientId","==",user.uid).limit(200)),
+   grabQuiet(fbDb.collection("chats").where("editorId","==",user.uid).limit(200))]);
+  adminData.tickets=tickets;adminData.records=records;
+  adminData.accounts=accounts.map(a=>({...a,uid:a.uid||a.id}));
   /* Trial wale purane order admin count mein bhi zero: sab zero se start. */
   adminData.orders=orders.filter(o=>o&&!o.trialReset&&!(o.at&&o.at<TRIAL_RESET_BEFORE));
-  adminData.chats=chats;
+  adminMergeChats([...chats,...myClientChats,...myEditorChats,...adminChatsFromLocal()]);
   bans.forEach(b=>{adminData.bans[b.id]=b});
  }
  paintAdminPanel();
@@ -6770,9 +6820,20 @@ function adminOrderStats(uid,role){
  };
 }
 let lastAdminAccountUid=null;
-function adminOpenAccount(uid){
+async function adminOpenAccount(uid){
  if(!isAdmin()||!uid)return;
  lastAdminAccountUid=uid;
+ paintAdminAccount(uid);
+ /* Account ki chats taaza lao — poori chats list na mile tab bhi
+    is account wali query/local/order se chat dikhegi. */
+ const before=adminData.chats.filter(c=>c.clientId===uid||c.editorId===uid).length;
+ const fetched=await adminFetchChatsFor(uid);
+ adminMergeChats([...fetched,...adminChatsFromLocal()]);
+ const after=adminData.chats.filter(c=>c.clientId===uid||c.editorId===uid).length;
+ if(lastAdminAccountUid===uid&&(after!==before||fetched.length))paintAdminAccount(uid);
+}
+function paintAdminAccount(uid){
+ if(!isAdmin()||!uid)return;
  const a=adminData.accounts.find(x=>x.uid===uid)||{uid,name:"User",role:"client"};
  const ed=sharedEditors.find(e=>e.id===uid);
  const role=ed?"editor":(a.role||"client");
@@ -6782,7 +6843,9 @@ function adminOpenAccount(uid){
  const stat=(label,n)=>`<div style="flex:1;min-width:0;text-align:center;background:#161616;border:1px solid #262626;border-radius:14px;padding:12px 4px"><div style="font-size:21px;font-weight:800;white-space:nowrap">${n}</div><small style="color:#8a8a8a;font-size:11px">${label}</small></div>`;
  const chatHTML=myChats.length?myChats.map(c=>{
   const otherId=c.clientId===uid?c.editorId:c.clientId;
-  const otherName=c.clientId===uid?(c.editorName||"Editor"):(c.clientName||"Client");
+  const otherAcc=adminData.accounts.find(x=>x.uid===otherId);
+  const warn=!!(c.warningThread||otherId==="customer-support");
+  const otherName=warn?"Customer Support (Warning)":(c.clientId===uid?(c.editorName||(otherAcc&&otherAcc.name)||"Editor"):(c.clientName||(otherAcc&&otherAcc.name)||"Client"));
   return`<div class="pay-item"><div class="pay-main" onclick="adminOpenChat('${c.id}')" style="cursor:pointer"><b>${esc(otherName)}</b><small>Tap to see what was talked</small></div></div>`;
  }).join(""):`<p class="sub">No chats yet.</p>`;
  openSheet(`${adminHead(name,"adminOpenAccounts('"+role+"')")}
@@ -6808,34 +6871,56 @@ async function adminOpenChat(chatDocId){
  if(!isAdmin()||!fbDb)return;
  const c=adminData.chats.find(x=>x.id===chatDocId)||{};
  openSheet(`${adminHead((c.clientName||"Client")+" ↔ "+(c.editorName||"Editor"),lastAdminAccountUid?"adminOpenAccount('"+lastAdminAccountUid+"')":null)}<p class="sub">Loading chat...</p>`,true);
- let msgs=[];
+ let msgs=[];let chatDenied=false;
  try{
   const sn=await fbDb.collection("chats").doc(chatDocId).collection("messages").orderBy("at").limit(300).get();
   msgs=sn.docs.map(d=>({id:d.id,...d.data()})).filter(m=>adminMsgText(m));
- }catch(e){adminData.denied=true}
+ }catch(e){chatDenied=true}
+ /* Cloud se na mile (purane rules) par Admin khud is chat mein hai
+    to phone par load hue messages dikhao — chat khaali nahi lagegi. */
+ if(!msgs.length&&Array.isArray(chats[chatDocId])&&chats[chatDocId].length){
+  msgs=chats[chatDocId].filter(m=>adminMsgText(m)).slice().sort((a,b)=>(a.at||0)-(b.at||0));
+  chatDenied=false;
+ }
  const html=msgs.length?msgs.map(m=>{
-  const who=m.from===c.clientId?(c.clientName||"Client"):m.from===c.editorId?(c.editorName||"Editor"):m.from==="customer-support"?"Customer Support":"User";
+  const who=m.from===c.clientId?(c.clientName||"Client"):m.from===c.editorId?(c.editorName||"Editor"):m.from==="customer-support"||(m.support&&isAppDeveloper(m.from))?"Customer Support":isAppDeveloper(m.from)?"Admin":"User";
   return`<div class="pay-item"><div class="pay-main"><b>${esc(who)}</b><small>${esc(fmtPayDateTime(m.at))}</small><span>${esc(adminMsgText(m))}</span></div></div>`;
- }).join(""):`<p class="sub">${adminData.denied?"Chat could not load. Please publish the new Firestore rules first.":"No messages in this chat."}</p>`;
+ }).join(""):`<p class="sub">${chatDenied?"Chat could not load. Please publish the new Firestore rules first.":"No messages in this chat."}</p>`;
  openSheet(`${adminHead((c.clientName||"Client")+" ↔ "+(c.editorName||"Editor"),lastAdminAccountUid?"adminOpenAccount('"+lastAdminAccountUid+"')":null)}${html}`,true);
 }
+const ADMIN_WARNING_PRESETS=[
+ {label:"🚫 Cheat / Scam",text:"⚠ Warning: Cheating or scam activity is not allowed on SKIL Edits. If this happens again, your account will be banned."},
+ {label:"📩 Spam",text:"⚠ Warning: Sending spam messages is not allowed on SKIL Edits. Please stop, or your account will be banned."},
+ {label:"😠 Bad behaviour",text:"⚠ Warning: Your behaviour with other users is not acceptable. Please behave respectfully, or your account will be banned."},
+ {label:"🗣️ Abusive language",text:"⚠ Warning: Abusive or bad language is not allowed on SKIL Edits. If this happens again, your account will be banned."},
+ {label:"💸 Payment issue",text:"⚠ Warning: A payment complaint has been received against your account. Please complete the payment / unlock the video, or your account will be banned."},
+ {label:"🎭 Fake account",text:"⚠ Warning: Using a fake account or fake details is not allowed on SKIL Edits. If this happens again, your account will be banned."}
+];
 function adminSupportMsgForm(uid,role){
  if(!isAdmin())return;
+ const presetBtns=ADMIN_WARNING_PRESETS.map((p,i)=>`<button class="btn ghost admin-warn-preset" style="flex:1 1 44%;padding:12px 8px" onclick="adminSendPresetWarning('${uid}','${role}',${i})">${esc(p.label)}</button>`).join("");
  openSheet(`${adminHead("Message as Customer Support","adminOpenAccount('"+uid+"')")}
  <p class="sub">This warning will go from the Customer Support account and will appear in Messages → Warning. Your real account will not be shown.</p>
+ <h3 style="margin:14px 0 8px">Ready warning — tap to send</h3>
+ <div style="display:flex;flex-wrap:wrap;gap:10px">${presetBtns}</div>
+ <h3 style="margin:18px 0 8px">Or type your own warning</h3>
  <textarea id="adminSupportText" placeholder="Type message or warning..." style="width:100%;min-height:110px;border-radius:14px;padding:12px;background:#161616;color:#fff;border:1px solid #333;font:inherit"></textarea>
  <button class="btn" id="adminSupportSend" style="margin-top:12px" onclick="adminSendSupportMsg('${uid}','${role}')">Send warning</button>`,true);
- const t=$("adminSupportText");if(t)t.focus();
 }
-async function adminSendSupportMsg(uid,role){
+function adminSendPresetWarning(uid,role,idx){
+ const p=ADMIN_WARNING_PRESETS[idx];if(!p)return;
+ adminSendSupportMsg(uid,role,p.text);
+}
+async function adminSendSupportMsg(uid,role,presetText){
  if(!isAdmin()||!fbDb)return;
- const el=$("adminSupportText");const text=el?el.value.trim():"";
+ const el=$("adminSupportText");const text=(presetText||(el?el.value:"")).trim();
  if(!text)return toast("Please type the message first.");
  const authUid=fbAuth&&fbAuth.currentUser?fbAuth.currentUser.uid:"";
  if(authUid!==user.uid)return toast("Please log out and log in again with your Admin account, then send the warning.");
  const a=adminData.accounts.find(x=>x.uid===uid)||{};
  const now=Date.now();
  const btn=$("adminSupportSend");if(btn){btn.disabled=true;btn.textContent="Sending..."}
+ document.querySelectorAll(".admin-warn-preset").forEach(b=>{b.disabled=true});
  const sendTo=async(tid,meta,from)=>{
   await fbDb.collection("chats").doc(tid).set(meta,{merge:true});
   await fbDb.collection("chats").doc(tid).collection("messages").add({cid:"w"+now+Math.random().toString(36).slice(2,9),from:from,fromRole:"support",text:text,at:now,type:"text",support:true,warning:true});
@@ -6865,6 +6950,7 @@ async function adminSendSupportMsg(uid,role){
   adminOpenAccount(uid);
  }catch(e){
   if(btn){btn.disabled=false;btn.textContent="Send warning"}
+  document.querySelectorAll(".admin-warn-preset").forEach(b=>{b.disabled=false});
   toast(e&&e.code==="permission-denied"?"Could not send. Please log out and log in again with your Admin account.":"Could not send. Please check your internet and try again.");
  }
 }
@@ -7008,7 +7094,7 @@ window.__skilHandleBack=function(){
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="4.6";
+var LATEST_APP_VERSION="4.7";
 var APK_DOWNLOAD_URL="https://sksahil77668844-crypto.github.io/skil-developer-website/#app/skil-edits";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
