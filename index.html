@@ -1946,36 +1946,14 @@ function editorDirectorySig(list){
   (e.portfolio||[]).map(w=>(w.id||w.title||"")+"|"+(w.title||"")+"|"+(w.mediaData?String(w.mediaData).length:0)+"|"+(w.chunks||0)).join(",")
  ].join("~")).join("||");
 }
-function startCloud(){
- stopCloud();
- if(!fbDb||!user)return;
- /* Admin counts ke liye minimal account record (naam/role/username).
-    Private chat/data ismein kabhi nahi jata. */
- fbDb.collection("accounts").doc(user.uid).set({uid:user.uid,role:user.role||"",name:(profile&&profile.fullName)||user.name||"",username:(profile&&profile.username)||"",updatedAt:Date.now()},{merge:true}).catch(()=>{});
- /* Ban list: ban wala editor Explore/Home mein nahi dikhega,
-    aur ban wala khud app use nahi kar payega. */
- cloudUnsubs.push(fbDb.collection("bans").onSnapshot(snap=>{
-  bannedUids=new Set(snap.docs.filter(d=>d.data()&&d.data().banned).map(d=>d.id));
-  sharedEditors=sharedEditors.filter(e=>!bannedUids.has(e.id));
-  if(user&&bannedUids.has(user.uid)&&!isAdmin())showBannedScreen();
-  if(!$("tab-discover").classList.contains("hidden"))renderDiscover();
-  if(!$("tab-home").classList.contains("hidden"))renderHome();
- },()=>{}));
- /* Admin unlock: Payment Receiver record unlock ho to client ko
-    download mil jaye, chahe editor ne unlock na kiya ho. */
- ["clientId","editorId"].forEach(f=>{
-  cloudUnsubs.push(fbDb.collection("paymentReceiverRecords").where(f,"==",user.uid).onSnapshot(snap=>{
-   let changed=false;
-   snap.docs.forEach(d=>{const r=d.data();if(r&&r.unlocked&&r.chatId&&r.msgKey){
-    if(!chats[r.chatId])chats[r.chatId]=[];
-    const has=(chats[r.chatId]||[]).some(m=>m.type==="msgAction"&&m.action==="prUnlock"&&m.target===r.msgKey&&m.from===r.editorId);
-    if(!has){chats[r.chatId].push({type:"msgAction",action:"prUnlock",target:r.msgKey,from:r.editorId,at:r.unlockedAt||Date.now(),adminUnlock:!!r.adminUnlocked});changed=true}
-   }});
-   if(changed){Object.keys(chats).forEach(t=>syncPaymentReceiverUnlocks(t));if(chatId)paintChat();refreshPaymentUI()}
-  },()=>{}));
- });
- /* Public editor directory - dusre phone ke editors/packages */
- cloudUnsubs.push(fbDb.collection("editors").onSnapshot(snap=>{
+let editorsDirRefreshing=false,lastEditorsDirAt=0;
+function refreshEditorsDirectory(force){
+ if(!fbDb||!user||editorsDirRefreshing)return;
+ const now=Date.now();
+ if(!force&&now-lastEditorsDirAt<30000)return;
+ editorsDirRefreshing=true;lastEditorsDirAt=now;
+ fbDb.collection("editors").get().then(snap=>{
+  editorsDirRefreshing=false;
   const firstDir=!editorsDirectoryLoaded;
   sharedEditors=snap.docs.map(d=>{const x=d.data();return{...x,id:d.id,uid:d.id,role:"editor"}}).filter(e=>e.role==="editor"&&!bannedUids.has(e.id));
   editorsDirectoryLoaded=true;
@@ -2005,7 +1983,45 @@ function startCloud(){
   scheduleRenderMessages();
   if(!$("tab-orders").classList.contains("hidden"))renderOrders();
   if(chatId)refreshChatRequestUI();
- },cloudFail));
+ }).catch(e=>{editorsDirRefreshing=false;cloudFail(e)});
+}
+function startCloud(){
+ stopCloud();
+ if(!fbDb||!user)return;
+ /* Admin counts ke liye minimal account record (naam/role/username).
+    Private chat/data ismein kabhi nahi jata. */
+ fbDb.collection("accounts").doc(user.uid).set({uid:user.uid,role:user.role||"",name:(profile&&profile.fullName)||user.name||"",username:(profile&&profile.username)||"",updatedAt:Date.now()},{merge:true}).catch(()=>{});
+ /* Ban list: ban wala editor Explore/Home mein nahi dikhega,
+    aur ban wala khud app use nahi kar payega. */
+ cloudUnsubs.push(fbDb.collection("bans").onSnapshot(snap=>{
+  bannedUids=new Set(snap.docs.filter(d=>d.data()&&d.data().banned).map(d=>d.id));
+  sharedEditors=sharedEditors.filter(e=>!bannedUids.has(e.id));
+  if(user&&bannedUids.has(user.uid)&&!isAdmin())showBannedScreen();
+  if(!$("tab-discover").classList.contains("hidden"))renderDiscover();
+  if(!$("tab-home").classList.contains("hidden"))renderHome();
+ },()=>{}));
+ /* Admin unlock: Payment Receiver record unlock ho to client ko
+    download mil jaye, chahe editor ne unlock na kiya ho. */
+ ["clientId","editorId"].forEach(f=>{
+  cloudUnsubs.push(fbDb.collection("paymentReceiverRecords").where(f,"==",user.uid).onSnapshot(snap=>{
+   let changed=false;
+   snap.docs.forEach(d=>{const r=d.data();if(r&&r.unlocked&&r.chatId&&r.msgKey){
+    if(!chats[r.chatId])chats[r.chatId]=[];
+    const has=(chats[r.chatId]||[]).some(m=>m.type==="msgAction"&&m.action==="prUnlock"&&m.target===r.msgKey&&m.from===r.editorId);
+    if(!has){chats[r.chatId].push({type:"msgAction",action:"prUnlock",target:r.msgKey,from:r.editorId,at:r.unlockedAt||Date.now(),adminUnlock:!!r.adminUnlocked});changed=true}
+   }});
+   if(changed){Object.keys(chats).forEach(t=>syncPaymentReceiverUnlocks(t));if(chatId)paintChat();refreshPaymentUI()}
+  },()=>{}));
+ });
+ /* Public editor directory - dusre phone ke editors/packages.
+    Continuous listener MAT lagao (5.2): Sahil ke editor doc mein
+    portfolio samet ~1MB hai aur 60-second heartbeat par woh poora
+    doc har signed-in phone ko dobara jaata tha — chat ke beech
+    mein bhi, aur message/call usi bheed mein late hota tha.
+    Ab directory ek baar load hoti hai aur Home/Explore khulne par
+    (30 second throttle ke saath) taaza hoti hai. Chat wala
+    Online/Offline chat heartbeat se chalta hai, isse nahi. */
+ refreshEditorsDirectory(true);
  /* Apna private profile cloud se wapas (dusra phone login) */
  Promise.all([
   fbDb.collection("users").doc(user.uid).get(),
@@ -2151,29 +2167,29 @@ function startCloud(){
      if(chatId===d.id){updateChatPresence();renderActivityBubble()}
     };
     const msgCol=fbDb.collection("chats").doc(d.id).collection("messages");
-    /* Fast lane pehle: aakhri 60 message/signal turant. startAt
-       (apni ghadi ka time) mat use karo — bhejne wale phone ki
-       ghadi peeche ho to naya message/call signal fast lane se
-       bahar reh jata tha aur ring/message late aata tha (5.1).
-       limitToLast ghadi par nirbhar nahi hai. */
-    const unsubs=[msgCol.orderBy("at").limitToLast(60).onSnapshot(ingestMsgs,cloudFail)];
+    /* Live lane sirf liveAt wale message (5.2). Pehle orderBy("at")
+       ke aakhri 60 mein aksar video ke bade chunk hi hote the
+       (15-36MB download), phir 5 second baad poori purani chat ka
+       listener saare chunk dobara lata tha — isi bheed mein text,
+       call ring aur Online/Offline sab 15-40 minute late/atka
+       dikhta tha. Chunk par liveAt hota hi nahi, isliye woh is
+       lane mein kabhi aayenge hi nahi; purane chunk bhi nahi.
+       File/video ke chunk sirf download dabane par chunkOf query
+       se aayenge (fetchChatChunks). 5.2 se pehle ke message naye
+       phone/reinstall par history mein nahi dikhenge; phone par
+       save aakhri ~50 message dikhte rahenge aur naye message
+       hamesha turant aayenge. limitToLast ghadi par nirbhar nahi
+       hai, isliye ghadi peeche ho to bhi naya message/ring
+       lane se bahar nahi rahega. */
+    const unsubs=[msgCol.orderBy("liveAt").limitToLast(80).onSnapshot(ingestMsgs,cloudFail)];
     chatSignalLiveAt[d.id]=Date.now()+6000;
-    /* Poori purani chat (badi video ke hazaaron chunk samet) thoda
-       ruk kar load karo, taaki app khulte hi woh bheed naye
-       message, call aur presence ko peeche na dhakele. Dono lane
-       ek hi ingest se guzarte hain, duplicate _id/cid se rukta hai. */
-    let historyTimer=setTimeout(()=>{
-     historyTimer=null;
-     unsubs.push(msgCol.orderBy("at").onSnapshot(ingestMsgs,()=>{}));
-    },5000);
     chatUnsubs[d.id]=()=>{
-     if(historyTimer){clearTimeout(historyTimer);historyTimer=null}
      unsubs.forEach(u=>{try{u()}catch(e){}});
     };
    }
   });
   schedulePersistChatMeta();
-  heartbeatPresence(3000);
+  heartbeatPresence(9000);
   if(chatId){updateChatPresence();renderActivityBubble();if(metaMeaningful)refreshChatRequestUI()}
   if(metaMeaningful)scheduleRenderMessages();
  },cloudFail))});
@@ -2507,13 +2523,13 @@ function heartbeatPresence(minGap){
 function startPresence(){
  clearInterval(presenceInt);
  heartbeatPresence();
- presenceInt=setInterval(()=>{heartbeatPresence();updateChatPresence()},5000);
+ presenceInt=setInterval(()=>{heartbeatPresence();updateChatPresence()},10000);
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){heartbeatPresence();updateChatPresence()}else{clearMyActivity();markOffline()}});
 window.addEventListener("pagehide",()=>{markOffline()});
 window.addEventListener("beforeunload",()=>{markOffline()});
-window.addEventListener("focus",()=>{heartbeatPresence(1000);updateChatPresence()});
-window.addEventListener("pageshow",()=>{heartbeatPresence(1000);updateChatPresence()});
+window.addEventListener("focus",()=>{heartbeatPresence(9000);updateChatPresence()});
+window.addEventListener("pageshow",()=>{heartbeatPresence(9000);updateChatPresence()});
 window.addEventListener("online",()=>{heartbeatPresence();updateChatPresence()});
 /* NOTE (5.0): disableNetwork/enableNetwork wala "reconnect" yahan
    MAT lagao. 4.8/4.9 mein 90-second watchdog aur message watchdog
@@ -2534,6 +2550,12 @@ async function cloudPushMsg(tid,msg,skipEnsure){
    ?"k"+String(msg.chunkOf).replace(/[^A-Za-z0-9_-]/g,"_")+"_"+msg.index
    :"m"+Date.now()+Math.random().toString(36).slice(2,9);
  }
+ /* Chunk ke alawa har message par liveAt (5.2): chat listener sirf
+    liveAt wale message sunta hai, isliye video/file ke bade chunk
+    (har ek ~600KB) kabhi live lane mein aate hi nahi aur text,
+    call signal, warning turant pahunchta hai. Chunk sirf download
+    dabane par chunkOf query se aayenge. */
+ if(msg.type!=="chunk"&&msg.type!=="videoChunk"&&!msg.liveAt)msg.liveAt=msg.at||Date.now();
  const docId=String(msg.cid).replace(/[^A-Za-z0-9_-]/g,"_");
  const ref=fbDb.collection("chats").doc(tid).collection("messages").doc(docId);
  const withTimeout=(promise,ms)=>Promise.race([promise,
@@ -2577,8 +2599,8 @@ async function cloudPushMsg(tid,msg,skipEnsure){
   }
  }
  cloudChatDocs.add(tid);
- /* Chat doc par lastMsgAt: chat list ka order aur Admin chat
-    list isi se taaza rehta hai. Chunk par nahi likhte. */
+ /* Chat doc par lastMsgAt: chat list ka order isi se taaza
+    rehta hai. Chunk par nahi likhte. */
  if(msg.type!=="chunk"&&msg.type!=="videoChunk"&&msg.type!=="msgAction"){
   const m=chatMeta[tid]||{};
   fbDb.collection("chats").doc(tid).set({lastMsgAt:msg.at||Date.now(),clientId:m.clientId,editorId:m.editorId,initiatedByRole:"client",initiatedByUid:m.clientId},{merge:true}).catch(()=>{});
@@ -2644,6 +2666,7 @@ function showTab(t){
  ["home","discover","messages","services","orders","profile"].forEach(x=>$("tab-"+x).classList.toggle("hidden",x!==t));
  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.tab===t));
  window.scrollTo(0,0);
+ if(t==="home"||t==="discover")refreshEditorsDirectory(false);
  if(t==="home")renderHome();if(t==="discover")renderDiscover();if(t==="messages")renderMessages();if(t==="services")renderPackages();if(t==="orders")renderOrders();if(t==="profile")renderProfile();
 }
 let orderFilter="All";
@@ -3771,6 +3794,32 @@ function dlCircleHTML(downloading,prog,cancelId,paused){
   return`<span class="dl-circle${paused?" paused":""}" aria-label="${paused?"Paused":"Sending"}" ${tap}><span class="dl-ring"></span><span class="dl-mid">${icon}<span class="dl-pct">${prog!==null&&prog!==undefined?prog+"%":""}</span></span></span>`}
  return`<span class="dl-circle" aria-label="Download in app">${DL_ARROW_SVG}</span>`;
 }
+/* File/video ke chunk sirf download dabane par lao (5.2).
+   Pehle poori chat ka listener saare chunk har baar lata tha aur
+   message/call usi bheed mein atak jata tha. Ab chunkOf query se
+   sirf isi file ke hisse aayenge; progress % bhi yahi se badhega. */
+async function fetchChatChunks(tid,m,state){
+ if(!fbDb||!m||!m.id)return;
+ const total=m.chunks||m.videoChunks||0;if(!total)return;
+ try{
+  const snap=await fbDb.collection("chats").doc(tid).collection("messages")
+   .where("chunkOf","==",m.id).get();
+  if(state&&state.cancelled)return;
+  const list=chats[tid]||(chats[tid]=[]);
+  const idx=chatMsgIndex(tid,list);
+  snap.docs.forEach(d=>{
+   if(idx.byId.has(d.id))return;
+   list.push({...d.data(),_id:d.id});
+   idx.byId.set(d.id,list.length-1);
+  });
+  idx.size=list.length;
+  if(state){
+   const have=list.filter(x=>(x.type==="chunk"||x.type==="videoChunk")&&x.chunkOf===m.id).length;
+   state.pct=Math.min(99,Math.floor(have/total*100));
+  }
+  if(chatId===tid&&$("chatBody"))paintChat();
+ }catch(e){}
+}
 function startInAppDownload(key){
  const item=chatMediaRegistry[key];if(!item||!item.msgId)return;
  const id=item.msgId,tid=item.tid;
@@ -3791,10 +3840,18 @@ function startInAppDownload(key){
     if(chatId===tid&&$("chatBody"))paintChat();
     return;
    }
+   let lastChunkFetch=0;
    while(!state.cancelled){
     const m=(chats[tid]||[]).find(x=>x.id===id&&!isHiddenMsg(x));
     if(!m)break;
     const src=chatVideoSrc(tid,m);
+    /* Chunk ab live lane mein nahi aate: download ke samay hi
+       chunkOf query se lao. Fail ho to 4 second baad phir try. */
+    if(!src&&fbDb&&(m.chunks||m.videoChunks)&&Date.now()-lastChunkFetch>4000){
+     lastChunkFetch=Date.now();
+     await fetchChatChunks(tid,m,state);
+     continue;
+    }
     if(src){
      /* App ke andar save karo, gallery mein nahi. Storage wali badi file
         hisso mein laakar percentage dikhao; phone ki jagah kam pad jaye
@@ -6715,10 +6772,11 @@ async function sendSupportProblem(){
 
 /* ===== Admin Panel: sirf Sahil ke real account par.
    Support complaints, Payment Receiver records, packages,
-   accounts, ban/delete aur complaint check ke liye chat view.
+   accounts aur ban/delete. Chat dekhne wala option Sahil ne
+   hatwa diya hai — kisi ki chat yahan nahi khulti.
    Admin ke message Customer Support account se jate hain,
    Sahil ka asli account saamne wale ko nahi dikhta. ===== */
-let adminData={tickets:[],records:[],accounts:[],bans:{},orders:[],chats:[],denied:false};
+let adminData={tickets:[],records:[],accounts:[],bans:{},orders:[],denied:false};
 let adminTab="editor";
 function adminTicketCategory(text){
  const t=String(text||"").toLowerCase();
@@ -6758,74 +6816,23 @@ async function sendBanComplaint(){
   if(el)el.value="";
  }catch(e){toast("Could not send. Please try again.")}
 }
-function adminNormChat(c){
- if(!c||!c.id)return null;
- const out={...c};
- if(!out.clientId||!out.editorId){
-  const parts=String(out.id).split("__");
-  if(parts.length===2){out.clientId=out.clientId||parts[0];out.editorId=out.editorId||parts[1]}
- }
- if(!out.clientId||!out.editorId)return null;
- return out;
-}
-function adminMergeChats(list){
- const byId={};
- (adminData.chats||[]).forEach(c=>{const n=adminNormChat(c);if(n)byId[n.id]=n});
- (list||[]).forEach(c=>{const n=adminNormChat(c);if(n)byId[n.id]={...(byId[n.id]||{}),...n}});
- adminData.chats=Object.values(byId).sort((a,b)=>(b.lastMsgAt||b.createdAt||0)-(a.lastMsgAt||a.createdAt||0));
- return adminData.chats;
-}
-/* Chats collection ki poori list purane Firestore rules par Admin ko
-   nahi milti (warning wala masla bhi yahi tha) — isliye chat list
-   kai jagah se jodo: jahan Admin khud participant hai woh query
-   hamesha chalegi, phone par load hue chatMeta, orders aur Payment
-   Receiver records se bhi chat banti hai. Isse account page par
-   chat zero nahi dikhega jab asal mein chat hui ho. */
-function adminChatsFromLocal(){
- const out=[];
- try{Object.keys(chatMeta||{}).forEach(id=>{const m=chatMeta[id]||{};out.push({id,...m})})}catch(e){}
- const synth=(clientId,editorId,clientName,editorName,at)=>{
-  if(!clientId||!editorId||clientId===editorId)return;
-  out.push({id:threadIdFor(clientId,editorId),clientId,editorId,clientName:clientName||"Client",editorName:editorName||"Editor",lastMsgAt:at||0});
- };
- (adminData.orders||[]).forEach(o=>synth(o.clientId,o.editorId,o.clientName||o.from,o.editorName||o.to,o.at));
- try{myOrders().forEach(o=>synth(o.clientId,o.editorId,o.clientName||o.from,o.editorName||o.to,o.at))}catch(e){}
- (adminData.records||[]).forEach(r=>synth(r.clientId,r.editorId,r.clientName,r.editorName,r.at));
- return out;
-}
-async function adminFetchChatsFor(uid){
- if(!fbDb||!uid)return[];
- const grabQuiet=async(q)=>{try{const sn=await q.get();return sn.docs.map(d=>({id:d.id,...d.data()}))}catch(e){return[]}};
- const col=fbDb.collection("chats");
- /* Do query kaafi hain — compound wali do aur query sirf deri karti thi,
-    unke result inhi do mein pehle se aa jaate hain. */
- const lists=await Promise.all([
-  grabQuiet(col.where("clientId","==",uid).limit(200)),
-  grabQuiet(col.where("editorId","==",uid).limit(200))]);
- return lists.flat();
-}
 async function openAdminPanel(){
  if(!isAdmin())return;
  openSheet(`<div class="sheet-head"><h2>Admin Panel</h2><button class="sheet-x" aria-label="Back to settings" onclick="openSettings()">✕</button></div>
  <p class="sub">Loading...</p>`,true);
- adminData={tickets:[],records:[],accounts:[],bans:{},orders:[],chats:[],denied:false};
+ adminData={tickets:[],records:[],accounts:[],bans:{},orders:[],denied:false};
  const grab=async(q)=>{try{const sn=await q.get();return sn.docs.map(d=>({id:d.id,...d.data()}))}catch(e){adminData.denied=true;return[]}};
- const grabQuiet=async(q)=>{try{const sn=await q.get();return sn.docs.map(d=>({id:d.id,...d.data()}))}catch(e){return[]}};
  if(fbDb){
-  const [tickets,records,accounts,bans,orders,chats,myClientChats,myEditorChats]=await Promise.all([
+  const [tickets,records,accounts,bans,orders]=await Promise.all([
    grab(fbDb.collection("supportTickets").orderBy("at","desc").limit(200)),
    grab(fbDb.collection("paymentReceiverRecords").orderBy("at","desc").limit(200)),
    grab(fbDb.collection("accounts").limit(1000)),
    grab(fbDb.collection("bans")),
-   grab(fbDb.collection("orders").limit(1000)),
-   grabQuiet(fbDb.collection("chats").limit(500)),
-   grabQuiet(fbDb.collection("chats").where("clientId","==",user.uid).limit(200)),
-   grabQuiet(fbDb.collection("chats").where("editorId","==",user.uid).limit(200))]);
+   grab(fbDb.collection("orders").limit(1000))]);
   adminData.tickets=tickets;adminData.records=records;
   adminData.accounts=accounts.map(a=>({...a,uid:a.uid||a.id}));
   /* Trial wale purane order admin count mein bhi zero: sab zero se start. */
   adminData.orders=orders.filter(o=>o&&!o.trialReset&&!(o.at&&o.at<TRIAL_RESET_BEFORE));
-  adminMergeChats([...chats,...myClientChats,...myEditorChats,...adminChatsFromLocal()]);
   bans.forEach(b=>{adminData.bans[b.id]=b});
  }
  paintAdminPanel();
@@ -6908,7 +6915,7 @@ function paintAdminPanel(){
  ${adminMenuItem("🔒","Payment Receiver complaints",prTickets.length+" complaints","adminOpenSection('pr')")}
  ${adminMenuItem("🛟","Support complaints",otherTickets.length+" complaints","adminOpenSection('support')")}
  ${ADMIN_CATEGORIES.filter(c=>c!=="Payment Receiver").map(c=>adminMenuItem("⚠",c,adminData.tickets.filter(t=>adminCatOf(t)===c).length+" complaints","adminOpenSection('cat:"+c+"')")).join("")}
- <p class="settings-note">Chat view is only for checking complaints. Messages from here go as Customer Support.</p>`,true);
+ <p class="settings-note">Messages from here go as Customer Support.</p>`,true);
 }
 function adminOpenSection(kind){
  if(!isAdmin())return;
@@ -6955,21 +6962,13 @@ function adminOrderStats(uid,role){
   accepted:mine.filter(o=>["accepted","in progress","in_progress","delivered","payment_sent"].includes(st(o))).length,
   rejected:mine.filter(o=>["rejected","declined","cancelled","canceled"].includes(st(o))).length,
   completed:completed.length,
+  people:new Set(mine.map(o=>role==="editor"?o.clientId:o.editorId).filter(Boolean)).size,
   money:completed.reduce((n,o)=>n+(+o.price||0),0)
  };
 }
-let lastAdminAccountUid=null;
-async function adminOpenAccount(uid){
+function adminOpenAccount(uid){
  if(!isAdmin()||!uid)return;
- lastAdminAccountUid=uid;
  paintAdminAccount(uid);
- /* Account ki chats taaza lao — poori chats list na mile tab bhi
-    is account wali query/local/order se chat dikhegi. */
- const before=adminData.chats.filter(c=>c.clientId===uid||c.editorId===uid).length;
- const fetched=await adminFetchChatsFor(uid);
- adminMergeChats([...fetched,...adminChatsFromLocal()]);
- const after=adminData.chats.filter(c=>c.clientId===uid||c.editorId===uid).length;
- if(lastAdminAccountUid===uid&&(after!==before||fetched.length))paintAdminAccount(uid);
 }
 function paintAdminAccount(uid){
  if(!isAdmin()||!uid)return;
@@ -6978,82 +6977,13 @@ function paintAdminAccount(uid){
  const role=ed?"editor":(a.role||"client");
  const name=(ed&&ed.name)||a.name||"User";
  const stats=adminOrderStats(uid,role);
- const myChats=adminData.chats.filter(c=>c.clientId===uid||c.editorId===uid);
  const stat=(label,n)=>`<div style="flex:1;min-width:0;text-align:center;background:#161616;border:1px solid #262626;border-radius:14px;padding:12px 4px"><div style="font-size:21px;font-weight:800;white-space:nowrap">${n}</div><small style="color:#8a8a8a;font-size:11px">${label}</small></div>`;
- const chatHTML=myChats.length?myChats.map(c=>{
-  const otherId=c.clientId===uid?c.editorId:c.clientId;
-  const otherAcc=adminData.accounts.find(x=>x.uid===otherId);
-  const warn=!!(c.warningThread||otherId==="customer-support");
-  const otherName=warn?"Customer Support (Warning)":(c.clientId===uid?(c.editorName||(otherAcc&&otherAcc.name)||"Editor"):(c.clientName||(otherAcc&&otherAcc.name)||"Client"));
-  return`<div class="pay-item"><div class="pay-main" onpointerdown="adminPrefetchChat('${c.id}')" onclick="adminOpenChat('${c.id}')" style="cursor:pointer"><b>${esc(otherName)}</b><small>Tap to see what was talked</small></div></div>`;
- }).join(""):`<p class="sub">No chats yet.</p>`;
  openSheet(`${adminHead(name,"adminOpenAccounts('"+role+"')")}
  <p class="sub">${role==="editor"?"Editor":"Client"}${isAppDeveloper(uid)?" • 👑 Admin":""}${a.username?" • @"+esc(a.username):""}${adminData.bans[uid]&&adminData.bans[uid].banned?" • 🚫 Banned":""}</p>
  <div style="display:flex;gap:8px;margin:12px 0">${stat(role==="editor"?"Requests received":"Requests sent",stats.sent)}${stat("Accepted",stats.accepted)}${stat("Rejected",stats.rejected)}${stat("Completed",stats.completed)}</div>
- <div style="display:flex;gap:8px;margin:12px 0">${stat("Videos edited",stats.completed)}${stat(role==="editor"?"Money received":"Money paid","₹"+Number(stats.money).toLocaleString("en-IN"))}${stat("People talked",myChats.length)}</div>
+ <div style="display:flex;gap:8px;margin:12px 0">${stat("Videos edited",stats.completed)}${stat(role==="editor"?"Money received":"Money paid","₹"+Number(stats.money).toLocaleString("en-IN"))}${stat("People talked",stats.people)}</div>
  ${isAppDeveloper(uid)?"":`<div style="display:flex;gap:10px;margin:14px 0"><button class="btn" style="flex:1" onclick="adminSupportMsgForm('${uid}','${role}')">💬 Message / Warning</button>${adminBanBtn(uid)}${adminDeleteBtn(uid)}</div>`}
- <h3 style="margin:18px 0 8px">Chats (${myChats.length})</h3>${chatHTML}`,true);
-}
-function adminMsgText(m){
- if(m.type==="chunk"||m.type==="videoChunk"||m.type==="callSignal")return"";
- if(m.deleted)return"🚫 Message deleted";
- if(m.text)return m.text;
- if(m.type==="voice")return"🎙️ Voice message";
- if(m.type==="photo"||m.photo)return"🖼️ Photo";
- if(m.type==="video"||m.video)return"🎬 Video"+(m.paymentReceiver?" (Payment Receiver ₹"+(m.amount||0)+")":"");
- if(m.type==="file"||m.fileName)return"📄 "+(m.fileName||"File");
- if(m.type==="callLog")return"📞 "+(m.text||"Call");
- if(m.type==="msgAction")return"• "+(m.action||"action");
- return"• Message";
-}
-const adminChatCache={};/* chatDocId -> {msgs,at,promise} dobara kholne par turant */
-function adminChatHTML(c,msgs,chatDenied){
- return msgs.length?msgs.map(m=>{
-  const who=m.from===c.clientId?(c.clientName||"Client"):m.from===c.editorId?(c.editorName||"Editor"):m.from==="customer-support"||(m.support&&isAppDeveloper(m.from))?"Customer Support":isAppDeveloper(m.from)?"Admin":"User";
-  return`<div class="pay-item"><div class="pay-main"><b>${esc(who)}</b><small>${esc(fmtPayDateTime(m.at))}</small><span>${esc(adminMsgText(m))}</span></div></div>`;
- }).join(""):`<p class="sub">${chatDenied?"Chat could not load. Please publish the new Firestore rules first.":"No messages in this chat."}</p>`;
-}
-function adminFetchChatMsgs(chatDocId){
- const hit=adminChatCache[chatDocId];
- if(hit&&hit.promise)return hit.promise;
- const promise=(async()=>{
-  /* Sabse naye 120 message pehle: purane order mein 300 lene se video
-     ke bade chunk pehle download hote the aur chat khulne mein bahut
-     deri hoti thi. Chunk filter karke asal baat-cheet dikhao. */
-  const q=fbDb.collection("chats").doc(chatDocId).collection("messages").orderBy("at","desc").limit(80);
-  let sn=null;
-  try{sn=await q.get({source:"cache"})}catch(e){}
-  if(!sn||sn.empty)sn=await q.get();
-  const msgs=sn.docs.map(d=>({id:d.id,...d.data()})).filter(m=>adminMsgText(m)).reverse();
-  adminChatCache[chatDocId]={msgs:msgs,at:Date.now()};
-  return msgs;
- })();
- adminChatCache[chatDocId]={msgs:(hit&&hit.msgs)||null,at:(hit&&hit.at)||0,promise:promise};
- promise.catch(()=>{if(adminChatCache[chatDocId])delete adminChatCache[chatDocId].promise});
- return promise;
-}
-function adminPrefetchChat(chatDocId){
- if(!isAdmin()||!fbDb)return;
- const hit=adminChatCache[chatDocId];
- if(hit&&hit.msgs&&Date.now()-hit.at<30000)return;
- adminFetchChatMsgs(chatDocId).catch(()=>{});
-}
-async function adminOpenChat(chatDocId){
- if(!isAdmin()||!fbDb)return;
- const c=adminData.chats.find(x=>x.id===chatDocId)||{};
- const head=adminHead((c.clientName||"Client")+" ↔ "+(c.editorName||"Editor"),lastAdminAccountUid?"adminOpenAccount('"+lastAdminAccountUid+"')":null);
- /* Phone par pehle se load chat / cache turant dikhao, cloud peeche se
-    taaza laakar badal dega — Loading par atke mat raho. */
- const local=(Array.isArray(chats[chatDocId])&&chats[chatDocId].length)
-  ?chats[chatDocId].filter(m=>adminMsgText(m)).slice().sort((a,b)=>(a.at||0)-(b.at||0)):[];
- const cached=(adminChatCache[chatDocId]&&adminChatCache[chatDocId].msgs)||[];
- const first=cached.length>=local.length?cached:local;
- openSheet(head+(first.length?adminChatHTML(c,first,false):`<p class="sub">Loading chat...</p>`),true);
- let msgs=[];let chatDenied=false;
- try{msgs=await Promise.race([adminFetchChatMsgs(chatDocId),
-  new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),8000))])}catch(e){chatDenied=!first.length}
- if(!msgs.length&&first.length){msgs=first;chatDenied=false}
- openSheet(head+adminChatHTML(c,msgs,chatDenied),true);
+`,true);
 }
 const ADMIN_WARNING_PRESETS=[
  {label:"🚫 Cheat / Scam",text:"⚠ Warning: Cheating or scam activity is not allowed on SKIL Edits. If this happens again, your account will be banned."},
@@ -7110,7 +7040,7 @@ async function adminSendSupportMsg(uid,role,presetText){
   const batch=fbDb.batch();
   batch.set(fbDb.collection("chats").doc(tid),meta,{merge:true});
   batch.set(fbDb.collection("chats").doc(tid).collection("messages").doc(msgId),
-   {cid:msgId,from:user.uid,fromRole:"support",text:text,at:now,type:"text",support:true,warning:true});
+   {cid:msgId,from:user.uid,fromRole:"support",text:text,at:now,liveAt:now,type:"text",support:true,warning:true});
   return batch.commit();
  };
  const withTimeout=(promise,ms)=>Promise.race([promise,
@@ -7277,7 +7207,7 @@ window.__skilHandleBack=function(){
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="5.1";
+var LATEST_APP_VERSION="5.2";
 var APK_DOWNLOAD_URL="https://sksahil77668844-crypto.github.io/skil-developer-website/#app/skil-edits";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
