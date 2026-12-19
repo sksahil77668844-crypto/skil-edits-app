@@ -901,14 +901,17 @@ function devBadgeHTML(id,cls){return isAppDeveloper(id)?`<span class="dev-badge$
    woh kisi ko message ya call kare. Kisi dusre editor ke saath
    wali chat/call normal black hi rahegi - premium sirf Sahil ke
    account se juda hai, naam/photo copy karne se nahi milta. */
-function isDeveloperChat(tid){return isAppDeveloper(threadPair(tid).editorId)}
+function isDeveloperChat(tid){return !isWarningThread(tid)&&isAppDeveloper(threadPair(tid).editorId)}
 /* Warning thread: Admin ka message Customer Support account se aata hai.
    Ye account aam jagah (Primary/Requests/Home/Explore) kabhi nahi
    dikhega — uska message sirf Messages > Warning mein aayega. */
 function isWarningThread(tid){
  const m=chatMeta[tid]||{};
- return !!(m.warningThread||m.supportThread||m.clientId==="customer-support"||m.editorId==="customer-support"
+ return !!(m.warningThread||m.supportThread||m.warningRecipientId||m.clientId==="customer-support"||m.editorId==="customer-support"
   ||String(tid||"").split("__").includes("customer-support"));
+}
+function isVerifiedWarningMsg(tid,m){
+ return !!(m&&m.support&&m.warning&&(m.from==="customer-support"||isAppDeveloper(m.from)));
 }
 let role="",cat="All categories",availOnly=false,editPkgIdx=-1;
 const store={
@@ -1237,6 +1240,7 @@ document.addEventListener("visibilitychange",()=>{
 window.addEventListener("pagehide",()=>{appInBackground=true;stopAlertSounds()});
 function notifOther(tid){
  const m=chatMeta[tid]||{};const isEd=user&&user.role==="editor";
+ if(isWarningThread(tid))return{name:"Customer Support",photo:""};
  return{name:(isEd?m.clientName:m.editorName)||"SKIL Edits",photo:(isEd?m.clientPhoto:m.editorPhoto)||""};
 }
 function playNotifSound(){
@@ -1266,6 +1270,7 @@ function showMsgNotification(tid,m){
     karne se chat khulegi, Reply dabane se likhne wala box khulega. */
  el.innerHTML=`<div class="mn-row" id="mnOpen"><span class="mn-av">${other.photo?`<img src="${esc(other.photo)}" alt="">`:esc(String(other.name).trim()[0]||"S")}</span><span class="mn-main"><span class="mn-top"><span class="mn-name">${esc(other.name)}</span><span class="mn-app">SKIL EDITS • now</span></span><span class="mn-text">${esc(preview)}</span></span></div><div class="mn-actions" id="mnActions"><button class="mn-reply-btn" id="mnReplyBtn">Reply</button><button class="mn-close" id="mnClose" aria-label="Close">✕</button></div><div class="mn-reply-row" id="mnReplyRow"><input id="mnReplyText" placeholder="Reply..." autocomplete="off"><button class="mn-send" id="mnSend">Send</button></div>`;
  const hideNotif=()=>{clearTimeout(notifTimer);el.classList.remove("show")};
+ if(isWarningThread(tid))$("mnActions").style.display="none";
  $("mnOpen").onclick=()=>{hideNotif();openChat(tid)};
  $("mnClose").onclick=hideNotif;
  $("mnReplyBtn").onclick=()=>{
@@ -2048,13 +2053,18 @@ function startCloud(){
   if(!$("tab-profile").classList.contains("hidden"))renderPreviousOrders();
   if(chatId)refreshChatRequestUI();
  },cloudFail));
- /* Chats jahan main client ya editor hoon */
- if(user.role)cloudUnsubs.push(fbDb.collection("chats").where(field,"==",user.uid).onSnapshot(snap=>{
+ /* Chats jahan main client ya editor hoon. Warning ka backup rasta
+    Admin ko client-side participant rakhta hai, isliye client recipient
+    ko woh editorId wali query se milega; opposite query se sirf apne
+    naam wali warning hi andar aayegi, normal chat nahi. */
+ const chatFields=user.role?[field,field==="editorId"?"clientId":"editorId"]:[];
+ chatFields.forEach(queryField=>{cloudUnsubs.push(fbDb.collection("chats").where(queryField,"==",user.uid).onSnapshot(snap=>{
   let metaMeaningful=false;
   snap.docChanges().forEach(ch=>{
    const d=ch.doc;
    cloudChatDocs.add(d.id);
    const m=d.data();if(m.initiatedByRole!=="client")return;
+   if(queryField!==field&&!(m.warningThread&&m.warningRecipientId===user.uid&&isAppDeveloper(m.warningSenderId)))return;
    const prevMeta=chatMeta[d.id]||{};
    chatMeta[d.id]={...prevMeta,...m};
    /* Purani cloud copy (dusre phone ka heartbeat) nayi Accept/Decline
@@ -2129,7 +2139,7 @@ function startCloud(){
   heartbeatPresence(3000);
   if(chatId){updateChatPresence();renderActivityBubble();if(metaMeaningful)refreshChatRequestUI()}
   if(metaMeaningful)scheduleRenderMessages();
- },cloudFail));
+ },cloudFail))});
  startPresence();
 }
 async function cloudCreateOrder(req){
@@ -3297,6 +3307,11 @@ function ensureClientThread(e,opts){
 function canAccessThread(tid){
  if(!user||!tid)return false;
  const m=chatMeta[tid];
+ if(m&&isWarningThread(tid)){
+  if(m.warningRecipientId)return m.warningRecipientId===user.uid;
+  if(m.clientId==="customer-support")return user.role==="editor"&&m.editorId===user.uid;
+  if(m.editorId==="customer-support")return user.role==="client"&&m.clientId===user.uid;
+ }
  if(m&&m.initiatedByRole==="client"&&(m.clientId||m.editorId)){
   /* Meta mein ek id adhoori reh gayi ho to thread id
      (clientId__editorId) se pehchano — warna ek taraf chat
@@ -3777,6 +3792,7 @@ function visibleMsgs(tid){
      Delete ke baad aaya naya message hi chat ko wapas layega. */
   if(deletedThrough&&(m.at||0)<=deletedThrough)return false;
   const ik=msgInstKey(tid,m,ikeys);
+  if(isWarningThread(tid)&&!isVerifiedWarningMsg(tid,m))return false;
   if(isHiddenMsg(m)||acts.deletedAll[ik]||acts.deletedForMe[ik])return false;
   /* Ek hi call ka record dono phone se pad gaya ho to popup ek hi dikhe */
   if(m.type==="callLog"){
@@ -3840,7 +3856,7 @@ function renderMessages(){
   const pinned=!!prefs.pinned[id];
   const av=warn?`<div class="avatar">🛟</div>`:isEd?`<div class="avatar">${esc(String(otherName||"C").trim()[0]||"C")}</div>`:avatarHTML(findEditor(m.editorId)||{name:otherName,photo:m.editorPhoto||""});
   const d=new Date(r.lastAt||Date.now()).toLocaleDateString("en-IN",{day:"numeric",month:"short"});
-  const reqLine=r.state!=="primary"&&order?`<div class="conv-req">${isEd?"Hire request":"Request sent — waiting for editor"} • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}</div><div class="conv-req-msg">${esc(hireRequestText(order))}</div>`:"";
+  const reqLine=r.state==="request"&&order?`<div class="conv-req">${isEd?"Hire request":"Request sent — waiting for editor"} • ${esc(order.pkg||"Package")} • ₹${esc(order.price||0)}</div><div class="conv-req-msg">${esc(hireRequestText(order))}</div>`:"";
   const actions=r.state==="request"&&isEd?`<div class="conv-actions"><button class="btn" onclick="event.stopPropagation();acceptHireRequest('${id}')">Accept</button><button class="btn danger" onclick="event.stopPropagation();declineHireRequest('${id}')">Decline</button></div>`:"";
   return`<div class="conv${isDeveloperChat(id)?" dev-golden-conv":""}" data-tid="${esc(id)}" onclick="openChat('${id}')">${av}
   <div style="flex:1;min-width:0"><div class="conv-name">${esc(otherName)}${!isEd?devBadgeHTML(m.editorId,"small"):""}</div>${warn?`<div class="presence">⚠ Admin • App Developer</div>`:`<div class="presence${on?" online":""}">● ${on?"Online":"Offline"}</div>`}${reqLine?"":`<div class="conv-last"${act?' style="color:#22c55e;font-weight:700"':""}>${esc(lastText||(last&&last.type==="video"?"🎥 Video":last&&last.type==="voice"?"🎙️ Voice message":last&&last.type==="file"?"📄 "+(last.name||"File"):last&&last.image?"📷 Photo":""))}</div>`}${reqLine}${actions}</div>
@@ -4050,7 +4066,7 @@ function refreshChatRequestUI(){
 function openChatProfile(){
  if(!chatId)return;
  const m=chatMeta[chatId]||{};
- if(m.clientId==="customer-support"||m.editorId==="customer-support"){
+ if(isWarningThread(chatId)){
   openSheet(`<div class="sheet-head"><h2>Profile</h2><button class="sheet-x" aria-label="Close profile" onclick="closeSheet()">✕</button></div>
   <div style="text-align:center;margin-top:18px"><div class="avatar" style="width:110px;height:110px;font-size:44px;margin:0 auto">🛟</div>
   <div class="p-name" style="margin-top:16px">Customer Support</div>
@@ -4273,7 +4289,8 @@ function openChat(id){
  if(chatMeta[id]){
   if(!canAccessThread(id))return toast("Only clients can start a conversation.");
   chatId=id;const m=chatMeta[id];
-  if(user.role==="editor")openChatUI(m.clientName,"",avatarHTML({name:m.clientName||"Client",photo:m.clientPhoto||""}));
+  if(isWarningThread(id))openChatUI("Customer Support","","<div class=\"avatar\">🛟</div>");
+  else if(user.role==="editor")openChatUI(m.clientName,"",avatarHTML({name:m.clientName||"Client",photo:m.clientPhoto||""}));
   else{const e=findEditor(m.editorId)||{name:m.editorName,photo:m.editorPhoto||""};openChatUI(m.editorName,"",avatarHTML(e))}
   return;
  }
@@ -6814,21 +6831,41 @@ async function adminSendSupportMsg(uid,role){
  if(!isAdmin()||!fbDb)return;
  const el=$("adminSupportText");const text=el?el.value.trim():"";
  if(!text)return toast("Please type the message first.");
+ const authUid=fbAuth&&fbAuth.currentUser?fbAuth.currentUser.uid:"";
+ if(authUid!==user.uid)return toast("Please log out and log in again with your Admin account, then send the warning.");
  const a=adminData.accounts.find(x=>x.uid===uid)||{};
- const tid=role==="editor"?"customer-support__"+uid:uid+"__customer-support";
  const now=Date.now();
- const meta=role==="editor"
-  ?{clientId:"customer-support",clientName:"Customer Support",clientUsername:"",clientPhoto:"",clientBio:"Admin • App Developer",editorId:uid,editorName:a.name||"Editor",editorUsername:a.username||"",editorPhoto:"",editorBio:"",initiatedByRole:"client",initiatedByUid:"customer-support",warningThread:true,supportThread:true,requestState:"warning",createdAt:now,lastMsgAt:now}
-  :{clientId:uid,clientName:a.name||"Client",clientUsername:a.username||"",clientPhoto:"",clientBio:a.bio||"",editorId:"customer-support",editorName:"Customer Support",editorUsername:"",editorPhoto:"",editorBio:"Admin • App Developer",initiatedByRole:"client",initiatedByUid:uid,warningThread:true,supportThread:true,requestState:"warning",createdAt:now,lastMsgAt:now};
  const btn=$("adminSupportSend");if(btn){btn.disabled=true;btn.textContent="Sending..."}
- try{
+ const sendTo=async(tid,meta,from)=>{
   await fbDb.collection("chats").doc(tid).set(meta,{merge:true});
-  await fbDb.collection("chats").doc(tid).collection("messages").add({cid:"w"+now+Math.random().toString(36).slice(2,9),from:"customer-support",fromRole:"support",text:text,at:now,type:"text",support:true,warning:true});
+  await fbDb.collection("chats").doc(tid).collection("messages").add({cid:"w"+now+Math.random().toString(36).slice(2,9),from:from,fromRole:"support",text:text,at:now,type:"text",support:true,warning:true});
+ };
+ try{
+  /* Pehla rasta: asli Customer Support identity. Naye rules mein
+     Admin ko iski permission hai. */
+  const tid=role==="editor"?"customer-support__"+uid:uid+"__customer-support";
+  const meta=role==="editor"
+   ?{clientId:"customer-support",clientName:"Customer Support",clientUsername:"",clientPhoto:"",clientBio:"Admin • App Developer",editorId:uid,editorName:a.name||"Editor",editorUsername:a.username||"",editorPhoto:"",editorBio:"",initiatedByRole:"client",initiatedByUid:"customer-support",warningThread:true,supportThread:true,warningSenderId:user.uid,warningRecipientId:uid,warningRecipientRole:role,requestState:"warning",createdAt:now,lastMsgAt:now}
+   :{clientId:uid,clientName:a.name||"Client",clientUsername:a.username||"",clientPhoto:"",clientBio:a.bio||"",editorId:"customer-support",editorName:"Customer Support",editorUsername:"",editorPhoto:"",editorBio:"Admin • App Developer",initiatedByRole:"client",initiatedByUid:uid,warningThread:true,supportThread:true,warningSenderId:user.uid,warningRecipientId:uid,warningRecipientRole:role,requestState:"warning",createdAt:now,lastMsgAt:now};
+  try{
+   await sendTo(tid,meta,"customer-support");
+  }catch(e){
+   if(!e||e.code!=="permission-denied")throw e;
+   /* Backup rasta: live rules purane nikle to warning Admin ke
+      verified participant account se jayegi, lekin recipient ko
+      har jagah Customer Support hi dikhega aur Warning tab mein
+      aayega. Dedicated thread hai, normal chat se nahi milega.
+      Message ka from Admin uid hai, isliye koi dusra user nakli
+      Customer Support warning nahi bana sakta. */
+   const fallbackTid=user.uid+"__warning_"+uid;
+   const fallbackMeta={clientId:user.uid,clientName:"Customer Support",clientUsername:"",clientPhoto:"",clientBio:"Admin • App Developer",editorId:uid,editorName:a.name||(role==="editor"?"Editor":"Client"),editorUsername:a.username||"",editorPhoto:"",editorBio:a.bio||"",initiatedByRole:"client",initiatedByUid:user.uid,warningThread:true,supportThread:true,warningSenderId:user.uid,warningRecipientId:uid,warningRecipientRole:role,requestState:"warning",createdAt:now,lastMsgAt:now};
+   await sendTo(fallbackTid,fallbackMeta,user.uid);
+  }
   toast("Warning sent as Customer Support");
   adminOpenAccount(uid);
  }catch(e){
   if(btn){btn.disabled=false;btn.textContent="Send warning"}
-  toast(e&&e.code==="permission-denied"?"Could not send. Please publish the new Firestore rules first.":"Could not send. Please check your internet and try again.");
+  toast(e&&e.code==="permission-denied"?"Could not send. Please log out and log in again with your Admin account.":"Could not send. Please check your internet and try again.");
  }
 }
 function openSheet(html,full,extraCls){stopPortfolioVideos();$("sheetRoot").innerHTML=`<div class="sheet-bg${full?" full":""}${extraCls?" "+extraCls:""}" onclick="if(event.target===this)closeSheet()"><div class="sheet${full?" full":""}">${html}</div></div>`}
@@ -6971,7 +7008,7 @@ window.__skilHandleBack=function(){
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="4.5";
+var LATEST_APP_VERSION="4.6";
 var APK_DOWNLOAD_URL="https://sksahil77668844-crypto.github.io/skil-developer-website/#app/skil-edits";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");

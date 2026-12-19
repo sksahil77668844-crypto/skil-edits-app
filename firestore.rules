@@ -104,11 +104,6 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
-    // Admin orders count dekh sakta hai (private chat phir bhi nahi).
-    match /orders/{orderId} {
-      allow read: if isAdmin();
-    }
-
     // Orders: client banata hai, client/editor dono dekhte hain,
     // status editor badalta hai (client cancel kar sakta hai).
     match /orders/{orderId} {
