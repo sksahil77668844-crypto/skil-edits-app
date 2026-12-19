@@ -876,6 +876,12 @@ try{
  /* Login yaad rakho: ek baar login ke baad link kholne par seedha andar */
  try{authPersistenceReady=fbAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(()=>{})}catch(e){}
  try{fbDb=firebase.firestore();
+  /* Connection atakne par apne aap long-polling par aa jao: kuch
+     phone/network par Firestore ka seedha connection chup-chaap
+     mar jaata tha, phir har write (message, warning, request)
+     queue mein latka rehta tha aur Sending... par atka dikhta tha.
+     Ye setting sabse pehle lagni chahiye. */
+  try{fbDb.settings({experimentalAutoDetectLongPolling:true})}catch(e){}
   /* Offline cache ON: refresh par editors/chats/messages ka pehla
      snapshot phone ke cache se turant aayega, network ka wait nahi
      hoga. Baad mein taaza data peeche se update ho jayega. */
@@ -2498,7 +2504,12 @@ async function cloudPushMsg(tid,msg,skipEnsure){
   return ref;
  };
  try{
-  return await send();
+  /* Write 12 second se zyada latke to connection mara hua hai:
+     use dobara banao taaki queue turant flush ho, message
+     minuteon baad na jaye. Original write hi chalti rahegi,
+     duplicate nahi banega. */
+  const watchdog=setTimeout(()=>{lastReconnectAt=0;reconnectCloud()},12000);
+  try{return await send()}finally{clearTimeout(watchdog)}
  }catch(e){
   /* Pehli koshish server tak pahunch gayi ho par jawab kho gaya ho to
      dobara bhejne se duplicate banega. cid se pehle check kar lo. */
@@ -6945,7 +6956,10 @@ function adminFetchChatMsgs(chatDocId){
   /* Sabse naye 120 message pehle: purane order mein 300 lene se video
      ke bade chunk pehle download hote the aur chat khulne mein bahut
      deri hoti thi. Chunk filter karke asal baat-cheet dikhao. */
-  const sn=await fbDb.collection("chats").doc(chatDocId).collection("messages").orderBy("at","desc").limit(120).get();
+  const q=fbDb.collection("chats").doc(chatDocId).collection("messages").orderBy("at","desc").limit(80);
+  let sn=null;
+  try{sn=await q.get({source:"cache"})}catch(e){}
+  if(!sn||sn.empty)sn=await q.get();
   const msgs=sn.docs.map(d=>({id:d.id,...d.data()})).filter(m=>adminMsgText(m)).reverse();
   adminChatCache[chatDocId]={msgs:msgs,at:Date.now()};
   return msgs;
@@ -6972,7 +6986,8 @@ async function adminOpenChat(chatDocId){
  const first=cached.length>=local.length?cached:local;
  openSheet(head+(first.length?adminChatHTML(c,first,false):`<p class="sub">Loading chat...</p>`),true);
  let msgs=[];let chatDenied=false;
- try{msgs=await adminFetchChatMsgs(chatDocId)}catch(e){chatDenied=true}
+ try{msgs=await Promise.race([adminFetchChatMsgs(chatDocId),
+  new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),8000))])}catch(e){chatDenied=!first.length}
  if(!msgs.length&&first.length){msgs=first;chatDenied=false}
  openSheet(head+adminChatHTML(c,msgs,chatDenied),true);
 }
@@ -7007,38 +7022,53 @@ async function adminSendSupportMsg(uid,role,presetText){
  if(authUid!==user.uid)return toast("Please log out and log in again with your Admin account, then send the warning.");
  const a=adminData.accounts.find(x=>x.uid===uid)||{};
  const now=Date.now();
- const btn=$("adminSupportSend");if(btn){btn.disabled=true;btn.textContent="Sending..."}
- document.querySelectorAll(".admin-warn-preset").forEach(b=>{b.disabled=true});
- const sendTo=async(tid,meta,from)=>{
-  await fbDb.collection("chats").doc(tid).set(meta,{merge:true});
-  await fbDb.collection("chats").doc(tid).collection("messages").add({cid:"w"+now+Math.random().toString(36).slice(2,9),from:from,fromRole:"support",text:text,at:now,type:"text",support:true,warning:true});
+ const btn=$("adminSupportSend");
+ const setBusy=busy=>{
+  if(btn){btn.disabled=busy;btn.textContent=busy?"Sending...":"Send warning"}
+  document.querySelectorAll(".admin-warn-preset").forEach(b=>{b.disabled=busy});
  };
+ setBusy(true);
+ /* Warning seedha usi thread se jayega jismein Admin khud
+    participant hai (clientId = Admin), isliye purane ya naye,
+    dono Firestore rules mein ye write rukta nahi. Recipient ko
+    har jagah Customer Support hi dikhega aur message sirf
+    Messages > Warning mein aayega. Pehle Customer Support
+    identity wala rasta pehle try hota tha — woh permission par
+    rukta tha aur connection atka ho to Sending... par latka
+    rehta tha, warning kabhi pahunchta hi nahi tha.
+    Chat doc + message ek hi batch mein: ek round-trip, aadha
+    kaam kabhi nahi hoga. Message ki id pehle se tay hai, isliye
+    retry par duplicate warning nahi banega. */
+ const tid=user.uid+"__warning_"+uid;
+ const meta={clientId:user.uid,clientName:"Customer Support",clientUsername:"",clientPhoto:"",clientBio:"Admin • App Developer",editorId:uid,editorName:a.name||(role==="editor"?"Editor":"Client"),editorUsername:a.username||"",editorPhoto:"",editorBio:a.bio||"",initiatedByRole:"client",initiatedByUid:user.uid,warningThread:true,supportThread:true,warningSenderId:user.uid,warningRecipientId:uid,warningRecipientRole:role,requestState:"warning",createdAt:now,lastMsgAt:now};
+ const msgId="w"+now+Math.random().toString(36).slice(2,9);
+ const commit=()=>{
+  const batch=fbDb.batch();
+  batch.set(fbDb.collection("chats").doc(tid),meta,{merge:true});
+  batch.set(fbDb.collection("chats").doc(tid).collection("messages").doc(msgId),
+   {cid:msgId,from:user.uid,fromRole:"support",text:text,at:now,type:"text",support:true,warning:true});
+  return batch.commit();
+ };
+ const withTimeout=(promise,ms)=>Promise.race([promise,
+  new Promise((_,rej)=>setTimeout(()=>rej(Object.assign(new Error("timeout"),{code:"timeout"})),ms))]);
  try{
-  /* Pehla rasta: asli Customer Support identity. Naye rules mein
-     Admin ko iski permission hai. */
-  const tid=role==="editor"?"customer-support__"+uid:uid+"__customer-support";
-  const meta=role==="editor"
-   ?{clientId:"customer-support",clientName:"Customer Support",clientUsername:"",clientPhoto:"",clientBio:"Admin • App Developer",editorId:uid,editorName:a.name||"Editor",editorUsername:a.username||"",editorPhoto:"",editorBio:"",initiatedByRole:"client",initiatedByUid:"customer-support",warningThread:true,supportThread:true,warningSenderId:user.uid,warningRecipientId:uid,warningRecipientRole:role,requestState:"warning",createdAt:now,lastMsgAt:now}
-   :{clientId:uid,clientName:a.name||"Client",clientUsername:a.username||"",clientPhoto:"",clientBio:a.bio||"",editorId:"customer-support",editorName:"Customer Support",editorUsername:"",editorPhoto:"",editorBio:"Admin • App Developer",initiatedByRole:"client",initiatedByUid:uid,warningThread:true,supportThread:true,warningSenderId:user.uid,warningRecipientId:uid,warningRecipientRole:role,requestState:"warning",createdAt:now,lastMsgAt:now};
   try{
-   await sendTo(tid,meta,"customer-support");
+   await withTimeout(commit(),12000);
   }catch(e){
-   if(!e||e.code!=="permission-denied")throw e;
-   /* Backup rasta: live rules purane nikle to warning Admin ke
-      verified participant account se jayegi, lekin recipient ko
-      har jagah Customer Support hi dikhega aur Warning tab mein
-      aayega. Dedicated thread hai, normal chat se nahi milega.
-      Message ka from Admin uid hai, isliye koi dusra user nakli
-      Customer Support warning nahi bana sakta. */
-   const fallbackTid=user.uid+"__warning_"+uid;
-   const fallbackMeta={clientId:user.uid,clientName:"Customer Support",clientUsername:"",clientPhoto:"",clientBio:"Admin • App Developer",editorId:uid,editorName:a.name||(role==="editor"?"Editor":"Client"),editorUsername:a.username||"",editorPhoto:"",editorBio:a.bio||"",initiatedByRole:"client",initiatedByUid:user.uid,warningThread:true,supportThread:true,warningSenderId:user.uid,warningRecipientId:uid,warningRecipientRole:role,requestState:"warning",createdAt:now,lastMsgAt:now};
-   await sendTo(fallbackTid,fallbackMeta,user.uid);
+   if(e&&e.code==="permission-denied")throw e;
+   /* Connection atka hai: zabardasti dobara banao, phir wahi
+      warning ek baar aur bhejo. */
+   try{await fbDb.disableNetwork();await fbDb.enableNetwork()}catch(e2){}
+   await withTimeout(commit(),15000);
   }
+  chatMeta[tid]={...(chatMeta[tid]||{}),...meta};
+  cloudChatDocs.add(tid);
+  schedulePersistChatMeta();
+  setBusy(false);
   toast("Warning sent as Customer Support");
   adminOpenAccount(uid);
  }catch(e){
-  if(btn){btn.disabled=false;btn.textContent="Send warning"}
-  document.querySelectorAll(".admin-warn-preset").forEach(b=>{b.disabled=false});
+  setBusy(false);
   toast(e&&e.code==="permission-denied"?"Could not send. Please log out and log in again with your Admin account.":"Could not send. Please check your internet and try again.");
  }
 }
@@ -7182,7 +7212,7 @@ window.__skilHandleBack=function(){
    bina marker matlab purana version, use bhi popup dikhega.
    Browser (Chrome) mein SkilNative nahi hota, wahan popup kabhi
    nahi aayega kyunki browser hamesha latest web par hai. */
-var LATEST_APP_VERSION="4.8";
+var LATEST_APP_VERSION="4.9";
 var APK_DOWNLOAD_URL="https://sksahil77668844-crypto.github.io/skil-developer-website/#app/skil-edits";
 function skilVersionOlder(installed,latest){
   var a=String(installed).split("."),b=String(latest).split(".");
